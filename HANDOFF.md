@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, and M4.3 are complete (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md), [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md), [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md), and [docs/m4_3_pixel_launcher.md](docs/m4_3_pixel_launcher.md)). Replay: `.\patches\apply_m3_all.ps1` + `.\patches\m4_0\01_fix_quick_settings.ps1` + `.\patches\m4_1\apply_m4_1.ps1` + `.\patches\m4_2\apply_m4_2.ps1` + `.\patches\m4_3\apply_m4_3.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, and M4.4 are complete (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md), [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md), [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md), [docs/m4_3_pixel_launcher.md](docs/m4_3_pixel_launcher.md), and [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)). Replay: `.\patches\apply_m3_all.ps1` + `.\patches\m4_0\01_fix_quick_settings.ps1` + `.\patches\m4_1\apply_m4_1.ps1` + `.\patches\m4_2\apply_m4_2.ps1` + `.\patches\m4_3\apply_m4_3.ps1` + `.\patches\m4_4\apply_m4_4.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-**Milestone 4.4** - Mini Pixel Settings + "Wallpaper & Style" Customization Hub, Dialer/Contacts & Flat Dark LatinIME Skin on `tassve_kk_mod`: build on [docs/m4_design_system.md](docs/m4_design_system.md), checkpoint the slot first, patch, benchmark with `bench_rom.ps1`, and document in `docs/`.
+**Milestone 4.5** - Lean Modern Daily Utilities on `tassve_kk_mod` (followed by **M4.6** Final Visual Polish & Bugfix Pass): build on [docs/m4_design_system.md](docs/m4_design_system.md), checkpoint the slot first, patch, benchmark with `bench_rom.ps1`, and document in `docs/`.
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.

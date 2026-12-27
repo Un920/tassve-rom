@@ -258,7 +258,7 @@ $activities = @(
     @{ name = 'Settings';   component = 'com.android.settings/.Settings' },
     @{ name = 'Dialer';     component = 'com.android.dialer/.DialtactsActivity' },
     @{ name = 'Calculator'; component = 'com.android.calculator2/.Calculator' },
-    @{ name = 'Launcher';   component = 'com.android.launcher/com.android.launcher2.Launcher' }
+    @{ name = 'Launcher';   component = 'com.tassve.launcher/.TassveLauncherActivity' }
 )
 $launchResults = New-Object System.Collections.Generic.List[object]
 foreach ($app in $activities) {
