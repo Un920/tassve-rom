@@ -3,7 +3,8 @@
 - **Milestone 3 (under-the-hood optimization): COMPLETE** (M3.1 audit, M3.2 baseline, M3.3 Tier 1, M3.4a core engine, M3.4b UI/apps, M3.5 bug fix and soak).
 - **Milestone 4.0 (pre-M4 repo-bridge verification & Quick Settings fix): COMPLETE** (see [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md)).
 - **Milestone 4.1 (Mini Pixel design system, hinted LDPI font & global `framework-res` theme): COMPLETE** (see [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md) and [docs/m4_design_system.md](docs/m4_design_system.md)).
-- **Next atomic step: Milestone 4.2** (Mini Pixel 2-Stage Notification Bar, Wide-Pill Quick Settings, Material Symbols Icons & Lockscreen).
+- **Milestone 4.2 (Mini Pixel 2-stage shade, Material Symbols icons, Recents & Lockscreen): COMPLETE** (see [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md)).
+- **Next atomic step: Milestone 4.3** (Custom Ultra-Lean Pixel Launcher — Home Page Manager, Selectable Icon Shapes, Pre-Blurred Frosted App Drawer & Native Pixel Clocks/At a Glance Widgets).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
 
@@ -24,3 +25,4 @@ See the headline table in [README.md](README.md) and full detail in [docs/m3_5_b
 - [docs/m3_5_bugfix_soak_results.md](docs/m3_5_bugfix_soak_results.md)
 - [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md)
 - [docs/m4_design_system.md](docs/m4_design_system.md), [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md)
+- [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md)
