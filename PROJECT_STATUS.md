@@ -1,7 +1,8 @@
 # TassVE ROM - Project Status
 
 - **Milestone 3 (under-the-hood optimization): COMPLETE** (M3.1 audit, M3.2 baseline, M3.3 Tier 1, M3.4a core engine, M3.4b UI/apps, M3.5 bug fix and soak).
-- **Next atomic step: Milestone 4.1** (UI/UX overhaul, first pass).
+- **Milestone 4.0 (pre-M4 repo-bridge verification & Quick Settings fix): COMPLETE** (see [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md)).
+- **Next atomic step: Milestone 4.1** (Mini One UI Design System, Crisp LDPI Font & Global `framework-res` Overhaul).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
 
