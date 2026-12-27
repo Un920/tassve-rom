@@ -257,7 +257,7 @@ Start-Sleep -Seconds 2
 $activities = @(
     @{ name = 'Settings';   component = 'com.android.settings/.Settings' },
     @{ name = 'Dialer';     component = 'com.android.dialer/.DialtactsActivity' },
-    @{ name = 'Calculator'; component = 'com.android.calculator2/.Calculator' },
+    @{ name = 'Calculator'; component = 'com.tassve.calculator/.CalculatorActivity' },
     @{ name = 'Launcher';   component = 'com.tassve.launcher/.TassveLauncherActivity' }
 )
 $launchResults = New-Object System.Collections.Generic.List[object]

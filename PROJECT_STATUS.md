@@ -6,7 +6,8 @@
 - **Milestone 4.2 (Mini Pixel 2-stage shade, Material Symbols icons, Recents & Lockscreen): COMPLETE** (see [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md)).
 - **Milestone 4.3 (Custom Ultra-Lean Mini Pixel Launcher & Native Pixel Widgets): COMPLETE** (see [docs/m4_3_pixel_launcher.md](docs/m4_3_pixel_launcher.md)).
 - **Milestone 4.4 (Pixel "Wallpaper & Style" Hub, Mini Pixel Settings, Dialer/Contacts & Flat Dark LatinIME Skin): COMPLETE** (see [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)).
-- **Next atomic step: Milestone 4.5** (Lean Modern Daily Utilities), followed by **Milestone 4.6** (Final Visual Polish & Bugfix Pass).
+- **Milestone 4.5 (Essential Stock System Apps Overhaul & GitHub Benchmark Suite): COMPLETE** (see [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md) and [docs/benchmarks.md](docs/benchmarks.md)).
+- **Next atomic step: Milestone 4.6** (Final Visual Polish, Window Transitions & Bugfix Pass — includes widening `TassVEMusic` `SeekBar` height `18 -> 26 px`).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
 
@@ -29,3 +30,4 @@ See the headline table in [README.md](README.md) and full detail in [docs/m3_5_b
 - [docs/m4_design_system.md](docs/m4_design_system.md), [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md)
 - [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md), [docs/m4_3_pixel_launcher.md](docs/m4_3_pixel_launcher.md)
 - [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)
+- [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md), [docs/benchmarks.md](docs/benchmarks.md)

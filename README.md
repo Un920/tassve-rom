@@ -11,6 +11,22 @@ Modernization of **Android 4.4.4 KitKat** for the **Samsung Galaxy Mini Plus (GT
 - Display: 240x320 @ 120 dpi (LDPI)
 - Storage: 512 MB NAND, about 180 MB `/data`
 
+## Headline Benchmark — Stock KitKat vs. TassVE Mini Pixel (`M4.5`)
+
+| Metric | Stock KitKat (`M3.2`) | TassVE Mini Pixel (`M4.5`) | Delta |
+| --- | ---: | ---: | ---: |
+| **Idle Total PSS** | `107.64 MB` | **`87.98 MB`** | **`-19.66 MB (-18.3%)`** |
+| **Idle ActiveUsed RAM** | `77.25 MB` | **`67.45 MB`** | **`-9.80 MB (-12.7%)`** |
+| **270 MB Cap Headroom (Total PSS)** | `162.36 MB` | **`182.02 MB`** | **`+19.66 MB (+12.1%)`** |
+| **Post-Stress Total PSS** | `124.69 MB` | **`103.06 MB`** | **`-21.63 MB (-17.3%)`** |
+| **Launch: `Settings` / `Dialer` / `Calculator`** | `2234 / 1903 / 1546 ms` | `2121` / **`1648`** / **`1152 ms`** | `-113 / -255 / -394 ms` |
+| **`/system` Used / Free** | `261.9M` / `280.0M` | **`169.0M` / `372.9M`** | **`-92.9M (-35.5%)`** |
+| **Launcher / Clock / Calc / Music APK** | `14.7M / 2.4M / 318K / 770K` | **`111K / 33K / 21K / 25K`** | **`-93%` to `-99%`** |
+| **CA Certs / TLS 1.2 Default** | `156` / No | **`174` / Yes** | Modern HTTPS works |
+| **Crashes (`fatal/anr/native/strict/sysui`)** | `0/0/0/4/0` | **`0/0/0/0/0`** | Clean |
+
+Full milestone-by-milestone tables, APK footprints, and 270 MB hardware-cap methodology: **[docs/benchmarks.md](docs/benchmarks.md)**.
+
 ## Milestone Tracker
 
 | Milestone | Scope | Status |
@@ -20,23 +36,14 @@ Modernization of **Android 4.4.4 KitKat** for the **Samsung Galaxy Mini Plus (GT
 | M3.3 | Tier 1: Dalvik/build.prop, debloat, kernel VM/LMK/IO tuning, key layout, modern CA roots | Complete |
 | M3.4 | Core engine (Conscrypt TLS 1.2, services.jar memory engine) and UI/apps optimization | Complete |
 | M3.5 | Bug elimination, unsupported-feature purge, locale pruning, soak test | Complete |
-| M4 | UI/UX overhaul and lean replacement system apps | Upcoming |
+| M4.0 | Pre-M4 repo-bridge verification & Quick Settings fix | Complete |
+| M4.1 | Mini Pixel design system, hinted Plus Jakarta Sans LDPI font & `framework-res` theme | Complete |
+| M4.2 | Mini Pixel 2-stage shade, Material Symbols icons, Recents & Lockscreen | Complete |
+| M4.3 | Custom ultra-lean `TassVELauncher` (`111 KB`) & native Pixel widgets | Complete |
+| M4.4 | `TassVEStyle` hub, Mini Pixel `Settings`, `Dialer`/`Contacts` & flat dark `LatinIME` | Complete |
+| M4.5 | Essential apps overhaul (`TassVECalculator`, `TassVEClock`, `TassVEMusic`, `Mms`, `Gallery`) & benchmarks | Complete |
+| M4.6 | Final visual polish, window transitions & bugfix pass | Next |
 | M5 | Real GT-S5570I hardware, CM11 packaging, kernel tuning | Upcoming |
-
-### Headline Results (M3.2 unmodified vs M3.5 final, emulated KitKat slot)
-
-| Metric | Before (M3.2) | After (M3.5) | Delta |
-| --- | --- | --- | --- |
-| Cold boot | 52.2 s | 49.7 s | -2.5 s (-4.8%) |
-| Idle ActiveUsed RAM | 77.25 MB | 74.67 MB | -2.58 MB |
-| Idle Total PSS | 107.64 MB | 101.29 MB | -6.35 MB (-5.9%) |
-| Post-stress Total PSS | 124.69 MB | 106.29 MB | -18.40 MB (-14.8%) |
-| Launch: Settings | 2,234 ms | 1,831 ms | -403 ms (-18.0%) |
-| `/system` used | 261.9 MB | 190.4 MB | -71.5 MB (-27.3%) |
-| CA certificates / TLS 1.2 default | 156 / no | 174 / yes | Modern HTTPS works |
-| Crashes (fatal/anr/native/strict/sysui) | 0/0/0/4/0 | 0/0/0/0/0 | Clean |
-
-Full tables: [docs/m3_5_bugfix_soak_results.md](docs/m3_5_bugfix_soak_results.md).
 
 ## Directory Layout
 
