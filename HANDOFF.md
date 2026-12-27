@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3 and M4.0 are complete (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md)). Replay: `.\patches\apply_m3_all.ps1` + `.\patches\m4_0\01_fix_quick_settings.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, and M4.1 are complete (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md), and [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md)). Replay: `.\patches\apply_m3_all.ps1` + `.\patches\m4_0\01_fix_quick_settings.ps1` + `.\patches\m4_1\apply_m4_1.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-**Milestone 4.1** - Mini One UI Design System, Crisp LDPI Font & Global `framework-res` Overhaul on `tassve_kk_mod`: checkpoint the slot first, patch, benchmark with `bench_rom.ps1`, and document in `docs/`.
+**Milestone 4.2** - Mini Pixel 2-Stage Notification Bar, Wide-Pill Quick Settings, Material Symbols Icons & Lockscreen on `tassve_kk_mod`: build on [docs/m4_design_system.md](docs/m4_design_system.md) (`tassve_*` `Settings.System` contract), checkpoint the slot first, patch, benchmark with `bench_rom.ps1`, and document in `docs/`.
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.
