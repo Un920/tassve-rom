@@ -1,0 +1,22 @@
+# TassVE ROM - Project Status
+
+- **Milestone 3 (under-the-hood optimization): COMPLETE** (M3.1 audit, M3.2 baseline, M3.3 Tier 1, M3.4a core engine, M3.4b UI/apps, M3.5 bug fix and soak).
+- **Next atomic step: Milestone 4.1** (UI/UX overhaul, first pass).
+- **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
+- Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
+
+## Hard Constraints
+
+ARMv6 + VFP only (no ARMv7, no NEON). About 270 MB RAM. 240x320 LDPI. About 180 MB `/data`. Total local artifact budget stays small; never commit binaries.
+
+## M3 Final Metrics
+
+See the headline table in [README.md](README.md) and full detail in [docs/m3_5_bugfix_soak_results.md](docs/m3_5_bugfix_soak_results.md).
+
+## Reports
+
+- [docs/m3_audit_kitkat.md](docs/m3_audit_kitkat.md)
+- [docs/baseline_m1.md](docs/baseline_m1.md), [docs/baseline_m2_4_kitkat.md](docs/baseline_m2_4_kitkat.md)
+- [docs/m3_3_tier1_results.md](docs/m3_3_tier1_results.md)
+- [docs/m3_4a_core_engine.md](docs/m3_4a_core_engine.md), [docs/m3_4b_ui_apps.md](docs/m3_4b_ui_apps.md)
+- [docs/m3_5_bugfix_soak_results.md](docs/m3_5_bugfix_soak_results.md)

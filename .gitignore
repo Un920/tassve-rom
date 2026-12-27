@@ -1,0 +1,41 @@
+# Local dumps, images, and packages (never commit)
+*.img
+*.tar
+*.tar.gz
+*.tgz
+*.md5
+*.zip
+*.7z
+*.rar
+*.xz
+*.apk
+*.jar
+*.dex
+*.odex
+*.so
+*.bin
+*.raw
+*.qcow2
+*.vmdk
+*.png
+
+# Local artifacts, backups, SDKs, AVDs, tool downloads
+artifacts/
+backups/
+audits/
+benchmarks/
+sdk/
+avd/
+*.avd/
+.android/
+tools/
+
+# Logs and caches
+*.log
+logs/
+__pycache__/
+*.pyc
+.codegraph/
+.projectmem/
+.DS_Store
+Thumbs.db
