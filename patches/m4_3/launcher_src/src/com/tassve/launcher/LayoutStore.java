@@ -55,11 +55,21 @@ final class LayoutStore {
         intent.addCategory(Intent.CATEGORY_LAUNCHER);
         List<ResolveInfo> resolved = pm.queryIntentActivities(intent, 0);
         List<AppItem> out = new ArrayList<AppItem>();
+        HashSet<String> presentPkgs = new HashSet<String>();
+        for (ResolveInfo ri : resolved) {
+            if (ri.activityInfo != null) presentPkgs.add(ri.activityInfo.packageName);
+        }
         String selfPkg = mContext.getPackageName();
         for (ResolveInfo ri : resolved) {
             if (ri.activityInfo == null) continue;
             String pkg = ri.activityInfo.packageName;
             if (selfPkg.equals(pkg)) continue;
+            // Hide legacy stock duplicates when TassVE M3 replacements are installed
+            if ("com.android.settings".equals(pkg) && presentPkgs.contains("com.tassve.settings")) continue;
+            if ("com.android.dialer".equals(pkg) && presentPkgs.contains("com.tassve.phone")) continue;
+            if ("com.android.contacts".equals(pkg) && presentPkgs.contains("com.tassve.contacts")) continue;
+            if ("com.android.mms".equals(pkg) && presentPkgs.contains("com.tassve.messages")) continue;
+            if ("com.android.providers.downloads.ui".equals(pkg)) continue;
             String cls = ri.activityInfo.name;
             CharSequence cs = ri.loadLabel(pm);
             String label = cs != null ? cs.toString().trim() : pkg;
@@ -86,12 +96,12 @@ final class LayoutStore {
             if (pages.isEmpty()) addPage();
             while (widgets.size() < pages.size()) widgets.add(new ArrayList<WidgetItem>());
             if (mainPage < 0 || mainPage >= pages.size()) mainPage = 0;
-            // Upgrade old v1 layout without widgets cleanly so Page 0 always has a movable clock widget
+            // Reseed if dock/page0 dropped replaced legacy packages (e.g. M4.6B upgrade)
             boolean anyWidget = false;
             for (List<WidgetItem> wl : widgets) {
                 if (!wl.isEmpty()) { anyWidget = true; break; }
             }
-            if (!anyWidget && !mFileContainsWidgetsKey()) {
+            if ((!anyWidget && !mFileContainsWidgetsKey()) || dock.size() < DOCK_SLOTS || pages.get(0).size() < 6) {
                 seedDefault(installed, byPkg);
                 save();
             }
@@ -218,11 +228,11 @@ final class LayoutStore {
         dock.clear();
         mainPage = 0;
 
-        // Floating 4-icon dock: Phone, Messaging, Browser, Camera
+        // Floating 4-icon dock: Phone, Messages, Contacts, Camera
         AppItem[] dockPrefs = {
-                findByPkgOrClass(installed, "com.android.dialer", "dialtacts"),
-                byPkg.get("com.android.mms"),
-                byPkg.get("com.android.browser"),
+                byPkg.get("com.tassve.phone") != null ? byPkg.get("com.tassve.phone") : findByPkgOrClass(installed, "com.android.dialer", "dialtacts"),
+                byPkg.get("com.tassve.messages") != null ? byPkg.get("com.tassve.messages") : byPkg.get("com.android.mms"),
+                byPkg.get("com.tassve.contacts") != null ? byPkg.get("com.tassve.contacts") : byPkg.get("com.android.contacts"),
                 findByClass(installed, "camera")
         };
         int dSlot = 0;
@@ -242,14 +252,14 @@ final class LayoutStore {
         widgets.add(w0);
 
         AppItem[] page0Prefs = {
+                byPkg.get("com.tassve.files"),
                 byPkg.get("com.android.gallery"),
-                byPkg.get("com.android.providers.downloads.ui"),
-                byPkg.get("com.tassve.music"),
                 byPkg.get("com.tassve.clock"),
                 byPkg.get("com.tassve.calculator"),
-                byPkg.get("com.android.contacts"),
+                byPkg.get("com.android.calendar"),
+                byPkg.get("com.android.soundrecorder"),
                 byPkg.get("com.tassve.style"),
-                byPkg.get("com.android.settings")
+                byPkg.get("com.tassve.settings") != null ? byPkg.get("com.tassve.settings") : byPkg.get("com.android.settings")
         };
         List<AppItem> p0 = new ArrayList<AppItem>();
         int slot = 8; // rows 2 & 3 (below the 4x2 clock widget!)

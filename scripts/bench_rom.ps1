@@ -255,8 +255,8 @@ Write-Output "[4/6] Running multi-app launch-latency micro-benchmark..."
 Sh $Serial 'input keyevent 82' | Out-Null
 Start-Sleep -Seconds 2
 $activities = @(
-    @{ name = 'Settings';   component = 'com.android.settings/.Settings' },
-    @{ name = 'Dialer';     component = 'com.android.dialer/.DialtactsActivity' },
+    @{ name = 'Settings';   component = 'com.tassve.settings/.SettingsActivity' },
+    @{ name = 'Phone';      component = 'com.tassve.phone/.PhoneActivity' },
     @{ name = 'Calculator'; component = 'com.tassve.calculator/.CalculatorActivity' },
     @{ name = 'Launcher';   component = 'com.tassve.launcher/.TassveLauncherActivity' }
 )

@@ -76,11 +76,16 @@ final class IconPackManager {
         mPkgMap.put("com.android.soundrecorder", "recorder");
         mPkgMap.put("com.android.filemanager", "files");
 
-        // Custom TassVE apps (fixes M4.4/M4.5 solid-blob monochrome bug!)
+        // Custom TassVE apps (fixes M4.4/M4.5/M4.6B solid-blob monochrome bug!)
         mPkgMap.put("com.tassve.clock", "clock");
         mPkgMap.put("com.tassve.calculator", "calculator");
         mPkgMap.put("com.tassve.music", "music");
         mPkgMap.put("com.tassve.style", "style");
+        mPkgMap.put("com.tassve.files", "files");
+        mPkgMap.put("com.tassve.settings", "settings");
+        mPkgMap.put("com.tassve.phone", "phone");
+        mPkgMap.put("com.tassve.contacts", "contacts");
+        mPkgMap.put("com.tassve.messages", "messaging");
     }
 
     void syncTheme(ThemeManager theme) {
@@ -191,6 +196,11 @@ final class IconPackManager {
             if (low.contains("clock") || low.contains("alarm")) return "clock";
             if (low.contains("music")) return "music";
             if (low.contains("style") || low.contains("wallpaper")) return "style";
+            if (low.contains("files")) return "files";
+            if (low.contains("settings")) return "settings";
+            if (low.contains("phone")) return "phone";
+            if (low.contains("contacts")) return "contacts";
+            if (low.contains("messages")) return "messaging";
         }
         if (label != null) {
             String ll = label.toLowerCase();
@@ -199,6 +209,10 @@ final class IconPackManager {
             if (ll.contains("clock")) return "clock";
             if (ll.contains("music")) return "music";
             if (ll.contains("files")) return "files";
+            if (ll.contains("settings")) return "settings";
+            if (ll.contains("phone")) return "phone";
+            if (ll.contains("contacts") || ll.contains("people")) return "contacts";
+            if (ll.contains("messages") || ll.contains("messaging")) return "messaging";
         }
         return null;
     }

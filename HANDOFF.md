@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, and M4.5 are complete (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_0_quick_settings_fix.md](docs/m4_0_quick_settings_fix.md), [docs/m4_1_pixel_foundation.md](docs/m4_1_pixel_foundation.md), [docs/m4_2_pixel_systemui.md](docs/m4_2_pixel_systemui.md), [docs/m4_3_pixel_launcher.md](docs/m4_3_pixel_launcher.md), [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md), and [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md)). Replay: `.\patches\apply_m3_all.ps1` + `.\patches\m4_0\01_fix_quick_settings.ps1` + `.\patches\m4_1\apply_m4_1.ps1` + `.\patches\m4_2\apply_m4_2.ps1` + `.\patches\m4_3\apply_m4_3.ps1` + `.\patches\m4_4\apply_m4_4.ps1` + `.\patches\m4_5\apply_m4_5.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, and **M4.6B** are **COMPLETE** (**Milestone 4 COMPLETE**, see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_6a_pixel_shell_overhaul.md](docs/m4_6a_pixel_shell_overhaul.md), and [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)). Replay includes `.\patches\m4_6a\apply_m4_6a.ps1` + `.\patches\m4_6b\apply_m4_6b.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-**Milestone 4.6B** - Core App Visual Polish & Final Pre-M5 QA on `tassve_kk_mod` (followed by **M5** Real GT-S5570I Hardware Port): widen `TassVEMusic` `SeekBar` height (`18 -> 26 px`), inspect remaining core app screens, checkpoint, benchmark with `bench_rom.ps1`, and document in `docs/`.
+Final hands-on review & **Milestone 5** — Real GT-S5570I Hardware Port / CM11 packaging (plus optional dedicated Material 3 Music player pass).
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.

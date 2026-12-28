@@ -46,7 +46,8 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **M4.3 Pixel Launcher** | **`47.4 s`** | **`67.09 MB`** | `91.21 MB` | **`202.91`** / `178.79 MB` | `80.26 MB` | `105.52 MB` | **`1481`** / `2321 / 1395 / n/a†` | `175.0M` / `366.9M` | `0/0/0/0/0` | `0` | `174 / Yes` |
 | **M4.4 Pixel Core Apps** | `64.2 s`‡ | `69.64 MB` | `94.45 MB` | `200.36 / 175.55 MB` | **`72.98 MB`** | **`96.69 MB`** | `1852 / 1797 / 1267 / 0 ms` | `172.5M` / `369.4M` | `0/0/0/0/0` | `0` | `174 / Yes` |
 | **M4.5 Essential Apps** | `65.9 s`* | `67.45 MB` | **`87.98 MB`** | `202.55` / **`182.02 MB`** | `78.78 MB` | `103.06 MB` | `2121` / **`1648`** / **`1152`** / `0 ms` | **`169.0M` / `372.9M`** | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
-| **M4.6A Pixel Shell Overhaul** | **`47.8 s`** | `72.50 MB` | `97.20 MB` | `197.50 / 172.80 MB` | `84.87 MB` | `109.78 MB` | **`1449`** / `1811` / **`1123`** / `0 ms` | `169.0M / 372.9M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
+| **M4.6A Pixel Shell Overhaul** | **`47.8 s`** | `72.50 MB` | `97.20 MB` | `197.50 / 172.80 MB` | `84.87 MB` | `109.78 MB` | **`1449`** / `1811` / `1123` / `0 ms` | `169.0M / 372.9M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
+| **M4.6B Material 3 App Rebuilds** | `52.7 s` | `72.61 MB` | `98.12 MB` | `197.39 / 171.88 MB` | `82.18 MB` | `105.01 MB` | `6801 / 2966 / `**`1027`**` / 0 ms` | **`166.7M / 375.2M`** | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
 
 *†M4.3 probe still targeted removed `launcher2.Launcher`; fixed in M4.4 to `com.tassve.launcher/.TassveLauncherActivity`.*
 *‡M4.4 cold boot was a first-boot post-dexopt run.*
@@ -60,20 +61,24 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | Component | Stock / Pre-M4 APK | Final Mini Pixel APK | Size Change | Notes |
 | --- | ---: | ---: | ---: | --- |
 | **Launcher** (`Launcher2` → `TassVELauncher`) | `15,426,846 B` (`14.71 MB`) | **`113,738 B` (`111.1 KB`)** | **`-99.3%`** | Pure-Java API 19, native Pixel widgets |
-| **Clock** (`DeskClock` → `TassVEClock`) | `2,525,525 B` (`2.41 MB`) | **`33,253 B` (`32.5 KB`)** | **`-98.7%`** | Alarm + Timer + Stopwatch, `5.56 MB` PSS |
-| **Music** (`Music` → `TassVEMusic`) | `788,924 B` (`770.4 KB`) | **`25,061 B` (`24.5 KB`)** | **`-96.8%`** | MediaStore + shade controls, `4.21 MB` PSS |
-| **Calculator** (`Calculator` → `TassVECalculator`) | `325,247 B` (`317.6 KB`) | **`20,965 B` (`20.5 KB`)** | **`-93.6%`** | Live preview + scientific ops, `4.71 MB` PSS |
+| **Clock** (`DeskClock` → `TassVEClock`) | `2,525,525 B` (`2.41 MB`) | **`38,074 B` (`37.2 KB`)** | **`-98.5%`** | M3 4-tab nav + analog/digital, `3.99 MB` PSS |
+| **Music** (`Music` → removed M4.6B) | `788,924 B` (`770.4 KB`) | *Removed* | **`-100%`** | Deferred to dedicated M3 Music pass |
+| **Calculator** (`Calculator` → `TassVECalculator`) | `325,247 B` (`317.6 KB`) | **`25,146 B` (`24.6 KB`)** | **`-92.3%`** | Circular M3 buttons + sci strip, `4.18 MB` PSS |
+| **Files** (`TassVEFiles`, M4.6B) | — | **`38,795 B` (`37.9 KB`)** | `+37.9 KB` | Categories + storage bars + picker |
+| **Settings** (`TassVESettings`, M4.6B) | `6,405,172 B` (`6.11 MB`) | **`46,913 B` (`45.8 KB`)** | **`-99.3%`** | Pure M3 hub + Style/QS/Lock, `4.64 MB` PSS |
+| **Phone** (`Dialer` → `TassVEPhone`, M4.6B) | `1,721,127 B` (`1.64 MB`) | **`30,227 B` (`29.5 KB`)** | **`-98.2%`** | M3 nav + Dialpad sheet, `4.40 MB` PSS |
+| **Contacts** (`Contacts` → `TassVEContacts`, M4.6B) | `1,492,001 B` (`1.42 MB`) | **`30,038 B` (`29.3 KB`)** | **`-98.0%`** | Monogram avatars + CRUD, `3.94 MB` PSS |
+| **Messages** (`Mms` → `TassVEMessages`, M4.6B) | `993,332 B` (`970.1 KB`) | **`25,706 B` (`25.1 KB`)** | **`-97.4%`** | KitKat default-SMS bubbles, `4.03 MB` PSS |
 | **Wallpaper & style** (`TassVEStyle`, new) | — | **`29,157 B` (`28.5 KB`)** | `+28.5 KB` | Live theme hub, `4.18 MB` PSS |
-| **Settings** (`Settings.apk`) | `6,405,172 B` (`6.11 MB`) | **`3,780,359 B` (`3.61 MB`)** | **`-41.0%`** | Deduplicated + Material Symbols badges |
-| **SystemUI** (`SystemUI.apk`) | `2,186,407 B` (`2.09 MB`) | **`1,258,906 B` (`1.20 MB`)** | **`-42.4%`** | 2-stage wide-pill shade + OLED dark |
-| **Keyguard** (`Keyguard.apk`) | `1,414,727 B` (`1.35 MB`) | **`1,402,022 B` (`1.34 MB`)** | `-0.9%` | Native `TextClock` + dark ring lock |
-| **Dialer** (`Dialer.apk`) | `1,721,127 B` (`1.64 MB`) | **`1,652,017 B` (`1.58 MB`)** | `-4.0%` | Mini Pixel dark, green Call button |
-| **Contacts** (`Contacts.apk`) | `1,492,001 B` (`1.42 MB`) | **`1,459,206 B` (`1.39 MB`)** | `-2.2%` | Mini Pixel dark, modern avatars |
-| **Messaging** (`Mms.apk`) | `993,332 B` (`970.1 KB`) | **`967,740 B` (`945.1 KB`)** | `-2.6%` | Dark bubbles + compose pill, telephony intact |
+| **Legacy `Settings.apk` (fallback)** | `6,405,172 B` (`6.11 MB`) | `3,780,359 B` (`3.61 MB`) | `-41.0%` | Deep Android fallback intents only |
+| **SystemUI** (`SystemUI.apk`) | `2,186,407 B` (`2.09 MB`) | **`1,242,224 B` (`1.18 MB`)** | **`-43.2%`** | 2-stage wide-pill shade + OLED dark |
+| **Keyguard** (`Keyguard.apk`) | `1,414,727 B` (`1.35 MB`) | **`1,401,729 B` (`1.34 MB`)** | `-0.9%` | Pixel Lockscreen overlay |
+| **Dialer / Contacts / Mms (fallback)** | `4.03 MB` combined | `4.08 MB` kept internal | — | Hidden in launcher; `TeleService` intact |
 | **Gallery** (`Gallery.apk`) | `651,968 B` (`636.7 KB`) | **`645,043 B` (`629.9 KB`)** | `-1.1%` | Dark surfaces, `android.media` preserved |
 | **Keyboard** (`LatinIME.apk`) | `12,621,985 B` (`12.04 MB`) | **`12,606,673 B` (`12.02 MB`)** | `-0.1%` | Flat dark skin, 252 dicts byte-identical |
-| **Framework** (`framework-res.apk`) | `11,041,175 B` (`10.53 MB`) | **`11,021,724 B` (`10.51 MB`)** | `-0.2%` | 110 compiled `npTc` drawables + 19 colors |
-| **Browser** (`Browser.apk`) | `2,352,942 B` (`2.24 MB`) | `2,352,942 B` (`2.24 MB`) | `0.0%` | Left 100% stock |
+| **Framework** (`framework-res.apk`) | `11,041,175 B` (`10.53 MB`) | **`11,021,724 B` (`10.51 MB`)** | `-0.2%` | 110 compiled `npTc` + 12 Pixel anim XMLs |
+| **Browser** (`Browser.apk`) | `2,352,942 B` (`2.24 MB`) | *Removed* | **`-100%`** | Removed cleanly in M4.6B |
+| **Downloads UI** (`DownloadProviderUi.apk`) | `201,276 B` (`196.6 KB`) | *Removed* | **`-100%`** | Core `DownloadProvider.apk` kept intact |
 
 ---
 

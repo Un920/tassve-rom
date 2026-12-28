@@ -39,6 +39,21 @@ if (Test-Path $GenResDir) { Remove-Item -Path $GenResDir -Recurse -Force }
 & python $GenAssetsPy $GenResDir
 if ($LASTEXITCODE -ne 0) { throw "gen_launcher_assets.py failed" }
 
+# Overlay M4.6A SVG-rasterized icons & transparent monochrome glyphs (fixes solid-blob bug)
+$M46aPy = Join-Path (Split-Path -Parent $ScriptDir) 'm4_6a\gen_m4_6a_assets.py'
+if (Test-Path $M46aPy) {
+    $M46aTmp = Join-Path $WorkDir 'm4_6a_assets'
+    & python $M46aPy $M46aTmp
+    if ($LASTEXITCODE -ne 0) { throw "gen_m4_6a_assets.py failed" }
+    Copy-Item -Path (Join-Path $M46aTmp 'launcher\res\*') -Destination $GenResDir -Recurse -Force
+}
+# Overlay M4.6B launcher icons (Files, Settings, Phone, Contacts, Messages, Calc, Clock, Style)
+$M46bPy = Join-Path (Split-Path -Parent $ScriptDir) 'm4_6b\gen_m4_6b_assets.py'
+if (Test-Path $M46bPy) {
+    & python $M46bPy $GenResDir launcher
+    if ($LASTEXITCODE -ne 0) { throw "gen_m4_6b_assets.py launcher failed" }
+}
+
 # Stage combined res dir inside build work folder (keeps git clean of PNGs)
 Copy-Item -Path (Join-Path $SrcDir 'res\*') -Destination (Join-Path $BuildDir 'res') -Recurse -Force
 Copy-Item -Path (Join-Path $GenResDir '*') -Destination (Join-Path $BuildDir 'res') -Recurse -Force
@@ -75,11 +90,14 @@ if ($javacOut.Trim()) { Write-Host $javacOut.Trim() }
 if ($javacRc -ne 0) { throw "javac failed ($javacRc)" }
 
 Write-Host "=== 4. Dex classes (d8 --min-api 19) ==="
-$ClassFiles = Get-ChildItem -Path (Join-Path $BuildDir 'classes') -Recurse -Filter '*.class' | Select-Object -ExpandProperty FullName
+$ClassesJar = Join-Path $BuildDir 'classes.jar'
+if (Test-Path $ClassesJar) { Remove-Item $ClassesJar -Force }
+& jar cf $ClassesJar -C (Join-Path $BuildDir 'classes') .
+if ($LASTEXITCODE -ne 0) { throw "jar cf failed ($LASTEXITCODE)" }
 $DexOutDir = Join-Path $BuildDir 'dex'
 $prev = $ErrorActionPreference
 $ErrorActionPreference = 'Continue'
-$d8Out = (& $D8Bat --min-api 19 --release --lib $AndroidJar --output $DexOutDir @ClassFiles 2>&1 | Out-String)
+$d8Out = (& $D8Bat --min-api 19 --release --lib $AndroidJar --output $DexOutDir $ClassesJar 2>&1 | Out-String)
 $d8Rc = $LASTEXITCODE
 $ErrorActionPreference = $prev
 if ($d8Out.Trim()) { Write-Host $d8Out.Trim() }
