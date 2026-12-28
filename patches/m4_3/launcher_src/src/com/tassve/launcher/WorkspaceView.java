@@ -100,6 +100,13 @@ final class WorkspaceView extends View {
     private float mLandingProgress = 1f;
     private android.animation.ValueAnimator mLandingAnim;
 
+    // Smooth Pixel gliding drop-zone outline + valid/invalid (red) collision tint
+    private final RectF mDropOutlineCur = new RectF();
+    private final RectF mDropOutlineTarget = new RectF();
+    private boolean mDropOutlineInit = false;
+    private boolean mDropValid = true;
+    private boolean mResizeValid = true;
+
     private final Runnable mEdgeFlipRunnable = new Runnable() {
         @Override
         public void run() {
@@ -218,7 +225,7 @@ final class WorkspaceView extends View {
     }
 
     boolean isDragging() {
-        return mDraggingIcon;
+        return mDraggingIcon || mResizeEdge != RESIZE_NONE;
     }
 
     void cancelEdgeFlip() {
@@ -403,15 +410,16 @@ final class WorkspaceView extends View {
         }
         int sx = Math.max(1, r - l);
         int sy = Math.max(1, b - t);
-        if (mStore.isRectFree(mCurrentPage, l, t, sx, sy, mSelectedWidget)) {
+        mResizeValid = mStore.isRectFree(mCurrentPage, l, t, sx, sy, mSelectedWidget);
+        if (mResizeValid) {
             mResizeCol = l;
             mResizeRow = t;
             mResizeSpanX = sx;
             mResizeSpanY = sy;
         }
-        float pxL = mCurrentPage * getWidth() + 6f + mResizeCol * cw + 3f;
-        float pxT = 4f + mResizeRow * ch + 3f;
-        mResizePreviewRect.set(pxL, pxT, pxL + mResizeSpanX * cw - 6f, pxT + mResizeSpanY * ch - 6f);
+        float pxL = mCurrentPage * getWidth() + 6f + l * cw + 3f;
+        float pxT = 4f + t * ch + 3f;
+        mResizePreviewRect.set(pxL, pxT, pxL + sx * cw - 6f, pxT + sy * ch - 6f);
         invalidate();
     }
 
@@ -588,6 +596,7 @@ final class WorkspaceView extends View {
         mDragFromPage = -1;
         mDragFromSlot = -1;
         mOverRemoveZone = false;
+        mDropOutlineInit = false;
         invalidate();
     }
 
@@ -742,14 +751,15 @@ final class WorkspaceView extends View {
             drawPageContent(canvas, p);
         }
 
-        // Live interactive resize preview outline (when dragging one of the 4 edge pill handles)
+        // Live interactive resize preview outline (turns red when target collides)
         if (mResizeEdge != RESIZE_NONE && mSelectedWidget != null) {
+            int resCol = mResizeValid ? mTheme.accentColor : 0xFFFF5449;
             mPillPaint.setStyle(Paint.Style.FILL);
-            mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x26));
+            mPillPaint.setColor((resCol & 0x00FFFFFF) | 0x2A000000);
             canvas.drawRoundRect(mResizePreviewRect, 14f, 14f, mPillPaint);
             mStrokePaint.setStyle(Paint.Style.STROKE);
             mStrokePaint.setStrokeWidth(2.0f);
-            mStrokePaint.setColor(mTheme.accentColor);
+            mStrokePaint.setColor(resCol);
             canvas.drawRoundRect(mResizePreviewRect, 14f, 14f, mStrokePaint);
         }
 
@@ -787,26 +797,55 @@ final class WorkspaceView extends View {
                 if (mDragItem != null) {
                     int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
                     RectF dropR = iconRectForSlot(mCurrentPage, targetSlot);
-                    mTempRect.set(dropR.left - 4f, dropR.top - 4f, dropR.right + 4f, dropR.bottom + 4f);
-                    mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x24));
-                    canvas.drawRoundRect(mTempRect, 12f, 12f, mPillPaint);
-                    mStrokePaint.setStyle(Paint.Style.STROKE);
-                    mStrokePaint.setStrokeWidth(1.5f);
-                    mStrokePaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0xCC));
-                    canvas.drawRoundRect(mTempRect, 12f, 12f, mStrokePaint);
+                    mDropOutlineTarget.set(dropR.left - 4f, dropR.top - 4f, dropR.right + 4f, dropR.bottom + 4f);
+                    boolean overWidget = false;
+                    if (mCurrentPage < mStore.widgets.size()) {
+                        for (WidgetItem wt : mStore.widgets.get(mCurrentPage)) {
+                            if (wt.occupies(cr[0], cr[1])) { overWidget = true; break; }
+                        }
+                    }
+                    mDropValid = !overWidget;
                 } else if (mDragWidget != null) {
                     int nc = Math.max(0, Math.min(LayoutStore.COLS - mDragWidget.spanX, cr[0]));
                     int nr = Math.max(0, Math.min(LayoutStore.ROWS - mDragWidget.spanY, cr[1]));
                     float pl = mCurrentPage * w + 6f + nc * cw + 3f;
                     float pt = 4f + nr * ch + 3f;
-                    mTempRect.set(pl, pt, pl + mDragWidget.spanX * cw - 6f, pt + mDragWidget.spanY * ch - 6f);
-                    mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x24));
-                    canvas.drawRoundRect(mTempRect, 14f, 14f, mPillPaint);
-                    mStrokePaint.setStyle(Paint.Style.STROKE);
-                    mStrokePaint.setStrokeWidth(1.6f);
-                    mStrokePaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0xCC));
-                    canvas.drawRoundRect(mTempRect, 14f, 14f, mStrokePaint);
+                    mDropOutlineTarget.set(pl, pt, pl + mDragWidget.spanX * cw - 6f, pt + mDragWidget.spanY * ch - 6f);
+                    WidgetItem ignore = (mCurrentPage == mDragFromPage) ? mDragWidget : null;
+                    mDropValid = mStore.isRectFree(mCurrentPage, nc, nr, mDragWidget.spanX, mDragWidget.spanY, ignore);
                 }
+
+                if (!mDropOutlineInit) {
+                    mDropOutlineCur.set(mDropOutlineTarget);
+                    mDropOutlineInit = true;
+                } else {
+                    float k = 0.34f;
+                    mDropOutlineCur.left += (mDropOutlineTarget.left - mDropOutlineCur.left) * k;
+                    mDropOutlineCur.top += (mDropOutlineTarget.top - mDropOutlineCur.top) * k;
+                    mDropOutlineCur.right += (mDropOutlineTarget.right - mDropOutlineCur.right) * k;
+                    mDropOutlineCur.bottom += (mDropOutlineTarget.bottom - mDropOutlineCur.bottom) * k;
+                    float maxDiff = Math.max(
+                            Math.max(Math.abs(mDropOutlineTarget.left - mDropOutlineCur.left),
+                                     Math.abs(mDropOutlineTarget.top - mDropOutlineCur.top)),
+                            Math.max(Math.abs(mDropOutlineTarget.right - mDropOutlineCur.right),
+                                     Math.abs(mDropOutlineTarget.bottom - mDropOutlineCur.bottom)));
+                    if (maxDiff > 0.6f) {
+                        postInvalidateOnAnimation();
+                    } else {
+                        mDropOutlineCur.set(mDropOutlineTarget);
+                    }
+                }
+
+                int outlineCol = mDropValid ? mTheme.accentColor : 0xFFFF5449;
+                float cornerR = (mDragWidget != null) ? 14f : 12f;
+                mPillPaint.setColor((outlineCol & 0x00FFFFFF) | 0x2A000000);
+                canvas.drawRoundRect(mDropOutlineCur, cornerR, cornerR, mPillPaint);
+                mStrokePaint.setStyle(Paint.Style.STROKE);
+                mStrokePaint.setStrokeWidth(mDropValid ? 1.6f : 2.0f);
+                mStrokePaint.setColor((outlineCol & 0x00FFFFFF) | 0xEE000000);
+                canvas.drawRoundRect(mDropOutlineCur, cornerR, cornerR, mStrokePaint);
+            } else {
+                mDropOutlineInit = false;
             }
 
             if (mDragItem != null) {
@@ -850,6 +889,8 @@ final class WorkspaceView extends View {
                         mResizeRow = mSelectedWidget.row;
                         mResizeSpanX = mSelectedWidget.spanX;
                         mResizeSpanY = mSelectedWidget.spanY;
+                        mResizeValid = true;
+                        if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                         updateResizeTarget(x, y);
                         return true;
                     }
@@ -972,6 +1013,7 @@ final class WorkspaceView extends View {
                     mDraggingIcon = false;
                     mDragItem = null;
                     mDragWidget = null;
+                    mDropOutlineInit = false;
                     invalidate();
                 } else if (mDraggingHorizontal) {
                     smoothScrollToPage(mCurrentPage);
