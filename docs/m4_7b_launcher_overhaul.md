@@ -45,3 +45,21 @@ Scope covered exclusively **Issues #4, #5, #6, #7, #8, #9, #17, #18**, and `Tass
   - `m4_7b_overview.png`, `m4_7b_home_settings_sheet.png`, `m4_7b_widgets_sheet.png`
   - `m4_7b_scalloped_clock.png`, `m4_7b_wallpaper_picker.png`, `m4_7b_dock_edited.png`
   - `TassVEFiles` handoff confirmed via `dumpsys activity activities` (`com.tassve.files/.FilesActivity`).
+
+## Follow-Up Fixes (Task 2 Polish)
+
+1. **Frosted Bottom Dock & Lighter Blur:** Replaced flat dock `GradientDrawable` with screen-coordinate cropped `WallpaperBlurHelper.getBlurredWallpaper()` inside a rounded capsule `Path` + light frosted veil (`0x331B1824`) + `1px` `0x48FFFFFF` outline when `tassve_drawer_blur=1`. Lowered drawer blur tint from `0x62` to `0x4E` (~30%) for clearer glass translucency.
+2. **App Drawer Long-Press Threshold:** Added `mItemPointerDown` + `mItemDownTimeMs` guard requiring a continuous hold (`>= max(450ms, getLongPressTimeout())`) within `mTouchSlop` before opening the anchor popup. Quick taps launch apps cleanly; immediate drags cancel the runnable without firing the popup.
+3. **Exported M3 `WallpaperPickerActivity`:** Added [WallpaperPickerActivity.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/WallpaperPickerActivity.java) exported in `AndroidManifest.xml` for `android.intent.action.SET_WALLPAPER` and `com.tassve.launcher.ACTION_WALLPAPER_PICKER` (automatically wired into `TassVEStyle` / Settings `Change wallpaper`).
+4. **Cross-Page Icon & Widget Dragging:** Added 400ms edge-flip detection (`EDGE_ZONE_PX=22f`) inside `WorkspaceView.java` (auto-creates a new page on the right edge up to 8 pages) and cross-page drop/swap for both app icons and widgets. Wired external edge-flip checks during dock/drawer drags.
+5. **Suppress Shade Pull-Down During Drags:** `TassveLauncherActivity.dispatchTouchEvent()` suppresses `expandNotificationShade()` whenever `mDockDragging`, `mWorkspace.isDragging()`, or `mDrawer.isDraggingOut()` is true.
+6. **Dynamic Centered 5-Slot Animated Dock:** Increased `LayoutStore.DOCK_SLOTS` from `4` to `5`, removed empty right-side spacer views, set `Gravity.CENTER` with dynamic slot sizing, and attached an M3 `LayoutTransition` (`220ms`) plus scale entrance animation.
+
+### Follow-Up Verification
+- **Built APK:** `134,064 B` (`130.9 KB`), SHA-256 `DB678A0D28A22C9679D92A21DDD8341AEB84CE061FF0B86104D4CD6CB6D7D479`.
+- **Cold reboot:** `60.5 s`.
+- **TassVELauncher PSS:** `6,835 KB` (~`6.7 MB`).
+- **Stability:** `fatal=0`, `anr=0`, `native=0`, `strict=0`, `lmk=0`.
+- **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+- **Live proof screenshots** (`..\artifacts\screenshots\`): `m4_7b_fix_home.png`, `m4_7b_fix_drawer.png`, `m4_7b_fix_drawer_popup.png`, `m4_7b_fix_wallpaper_exported.png`, `m4_7b_fix_dock_3.png`, `m4_7b_fix_dock_5.png`.
+

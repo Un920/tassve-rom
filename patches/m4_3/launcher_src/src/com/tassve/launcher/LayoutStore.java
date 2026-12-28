@@ -32,7 +32,7 @@ final class LayoutStore {
     static final int COLS = 4;
     static final int ROWS = 4;
     static final int MAX_SLOTS = COLS * ROWS;
-    static final int DOCK_SLOTS = 4;
+    static final int DOCK_SLOTS = 5;
 
     private final Context mContext;
     private final File mFile;

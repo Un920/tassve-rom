@@ -96,10 +96,10 @@ final class WallpaperBlurHelper {
                 blurVertical(tmp, px, BLUR_W, BLUR_H, 4);
             }
 
-            // Lighter translucent dark frosted tint (~38% tint) at full alpha so blurred
-            // wallpaper is unmistakably visible with zero unblurred home icons bleeding through.
+            // Lighter translucent dark frosted tint (~30% tint) at full alpha so blurred
+            // wallpaper shines clearly in both the App Drawer and the bottom dock.
             final int tr = 0x16, tg = 0x14, tb = 0x1D;
-            final int tintA = 0x62;
+            final int tintA = 0x4E;
             final int invA = 255 - tintA;
             for (int i = 0; i < px.length; i++) {
                 int p = px[i];

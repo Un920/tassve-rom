@@ -51,5 +51,21 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".WallpaperPickerActivity"
+            android:exported="true"
+            android:label="TassVE Wallpapers"
+            android:screenOrientation="portrait"
+            android:theme="@style/TassveLauncherTheme">
+            <intent-filter>
+                <action android:name="android.intent.action.SET_WALLPAPER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.tassve.launcher.ACTION_WALLPAPER_PICKER" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

@@ -77,6 +77,29 @@ final class WorkspaceView extends View {
     private int mDragFromSlot = -1;
     private float mDragX, mDragY;
     private boolean mOverRemoveZone = false;
+    private int mEdgeFlipDir = 0; // -1 left, +1 right, 0 none
+    private static final float EDGE_ZONE_PX = 22f;
+    private static final long EDGE_FLIP_DELAY_MS = 400L;
+    private static final int MAX_PAGES = 8;
+
+    private final Runnable mEdgeFlipRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (mEdgeFlipDir == 0) return;
+            if (mEdgeFlipDir < 0 && mCurrentPage > 0) {
+                smoothScrollToPage(mCurrentPage - 1);
+            } else if (mEdgeFlipDir > 0) {
+                if (mCurrentPage < mStore.pages.size() - 1) {
+                    smoothScrollToPage(mCurrentPage + 1);
+                } else if (mStore.pages.size() < MAX_PAGES) {
+                    int np = mStore.addPage();
+                    smoothScrollToPage(np);
+                    if (mCallbacks != null) mCallbacks.onLayoutModified();
+                }
+            }
+            mEdgeFlipDir = 0;
+        }
+    };
 
     private final Paint mBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint mLabelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
@@ -174,6 +197,34 @@ final class WorkspaceView extends View {
 
     int getCurrentPage() {
         return mCurrentPage;
+    }
+
+    boolean isDragging() {
+        return mDraggingIcon;
+    }
+
+    void cancelEdgeFlip() {
+        mEdgeFlipDir = 0;
+        mHandler.removeCallbacks(mEdgeFlipRunnable);
+    }
+
+    void checkExternalEdgeFlip(float rawX) {
+        int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        updateEdgeFlip(rawX - loc[0]);
+    }
+
+    private void updateEdgeFlip(float localX) {
+        int dir = 0;
+        if (localX < EDGE_ZONE_PX && mCurrentPage > 0) dir = -1;
+        else if (localX > getWidth() - EDGE_ZONE_PX && (mCurrentPage < mStore.pages.size() - 1 || mStore.pages.size() < MAX_PAGES)) dir = 1;
+        if (dir != mEdgeFlipDir) {
+            mHandler.removeCallbacks(mEdgeFlipRunnable);
+            mEdgeFlipDir = dir;
+            if (dir != 0) {
+                mHandler.postDelayed(mEdgeFlipRunnable, EDGE_FLIP_DELAY_MS);
+            }
+        }
     }
 
     void clearWidgetSelection() {
@@ -316,10 +367,15 @@ final class WorkspaceView extends View {
     }
 
     private void finishDrag(float x, float y) {
+        cancelEdgeFlip();
+        int targetPage = mCurrentPage;
+        while (mStore.widgets.size() < mStore.pages.size()) {
+            mStore.widgets.add(new java.util.ArrayList<WidgetItem>());
+        }
         if (mDragWidget != null && mDragFromPage >= 0 && mDragFromPage < mStore.widgets.size()) {
-            List<WidgetItem> wl = mStore.widgets.get(mDragFromPage);
+            List<WidgetItem> srcWl = mStore.widgets.get(mDragFromPage);
             if (mOverRemoveZone) {
-                wl.remove(mDragWidget);
+                srcWl.remove(mDragWidget);
                 mSelectedWidget = null;
                 mStore.save();
                 if (mCallbacks != null) mCallbacks.onLayoutModified();
@@ -327,17 +383,41 @@ final class WorkspaceView extends View {
                 int[] cr = cellAt(x, y);
                 int nc = Math.max(0, Math.min(LayoutStore.COLS - mDragWidget.spanX, cr[0]));
                 int nr = Math.max(0, Math.min(LayoutStore.ROWS - mDragWidget.spanY, cr[1]));
-                if (mStore.isRectFree(mDragFromPage, nc, nr, mDragWidget.spanX, mDragWidget.spanY, mDragWidget)) {
+                WidgetItem ignore = (targetPage == mDragFromPage) ? mDragWidget : null;
+                if (mStore.isRectFree(targetPage, nc, nr, mDragWidget.spanX, mDragWidget.spanY, ignore)) {
+                    if (targetPage != mDragFromPage) {
+                        srcWl.remove(mDragWidget);
+                        mStore.widgets.get(targetPage).add(mDragWidget);
+                    }
                     mDragWidget.col = nc;
                     mDragWidget.row = nr;
                     mStore.save();
                     if (mCallbacks != null) mCallbacks.onLayoutModified();
+                } else if (targetPage != mDragFromPage) {
+                    // Find any free slot on target page
+                    for (int r = 0; r <= LayoutStore.ROWS - mDragWidget.spanY; r++) {
+                        boolean placed = false;
+                        for (int c = 0; c <= LayoutStore.COLS - mDragWidget.spanX; c++) {
+                            if (mStore.isRectFree(targetPage, c, r, mDragWidget.spanX, mDragWidget.spanY, null)) {
+                                srcWl.remove(mDragWidget);
+                                mDragWidget.col = c;
+                                mDragWidget.row = r;
+                                mStore.widgets.get(targetPage).add(mDragWidget);
+                                mStore.save();
+                                if (mCallbacks != null) mCallbacks.onLayoutModified();
+                                placed = true;
+                                break;
+                            }
+                        }
+                        if (placed) break;
+                    }
                 }
             }
         } else if (mDragItem != null && mDragFromPage >= 0 && mDragFromPage < mStore.pages.size()) {
-            List<AppItem> page = mStore.pages.get(mDragFromPage);
+            List<AppItem> srcPage = mStore.pages.get(mDragFromPage);
+            List<AppItem> dstPage = mStore.pages.get(targetPage);
             if (mOverRemoveZone) {
-                page.remove(mDragItem);
+                srcPage.remove(mDragItem);
                 mStore.save();
                 if (mCallbacks != null) mCallbacks.onLayoutModified();
             } else if (y > getHeight() - 4f && mCallbacks != null) {
@@ -348,14 +428,47 @@ final class WorkspaceView extends View {
             } else {
                 int[] cr = cellAt(x, y);
                 int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
-                if (targetSlot != mDragFromSlot && mStore.isCellFree(mDragFromPage, cr[0], cr[1], null, mDragItem)) {
+                if (targetPage != mDragFromPage) {
+                    if (mStore.isCellFree(targetPage, cr[0], cr[1], null, null)) {
+                        srcPage.remove(mDragItem);
+                        mDragItem.slot = targetSlot;
+                        dstPage.add(mDragItem);
+                        mStore.save();
+                        if (mCallbacks != null) mCallbacks.onLayoutModified();
+                    } else {
+                        // Swap across pages if occupied by an app icon (not widget)
+                        AppItem occ = null;
+                        for (AppItem it : dstPage) {
+                            if (it.slot == targetSlot) { occ = it; break; }
+                        }
+                        if (occ != null) {
+                            srcPage.remove(mDragItem);
+                            dstPage.remove(occ);
+                            occ.slot = mDragFromSlot;
+                            mDragItem.slot = targetSlot;
+                            srcPage.add(occ);
+                            dstPage.add(mDragItem);
+                            mStore.save();
+                            if (mCallbacks != null) mCallbacks.onLayoutModified();
+                        } else {
+                            int free = mStore.firstFreeSlot(targetPage);
+                            if (free >= 0) {
+                                srcPage.remove(mDragItem);
+                                mDragItem.slot = free;
+                                dstPage.add(mDragItem);
+                                mStore.save();
+                                if (mCallbacks != null) mCallbacks.onLayoutModified();
+                            }
+                        }
+                    }
+                } else if (targetSlot != mDragFromSlot && mStore.isCellFree(mDragFromPage, cr[0], cr[1], null, mDragItem)) {
                     mDragItem.slot = targetSlot;
                     mStore.save();
                     if (mCallbacks != null) mCallbacks.onLayoutModified();
                 } else if (targetSlot != mDragFromSlot) {
                     // Swap with another icon if not occupied by a widget
                     AppItem occ = null;
-                    for (AppItem it : page) {
+                    for (AppItem it : srcPage) {
                         if (it != mDragItem && it.slot == targetSlot) { occ = it; break; }
                     }
                     if (occ != null) {
@@ -582,6 +695,7 @@ final class WorkspaceView extends View {
                     mDragX = x;
                     mDragY = y;
                     mOverRemoveZone = y < 26f;
+                    updateEdgeFlip(x);
                     invalidate();
                     return true;
                 }
@@ -656,6 +770,7 @@ final class WorkspaceView extends View {
 
             case MotionEvent.ACTION_CANCEL:
                 mHandler.removeCallbacks(mLongPressRunnable);
+                cancelEdgeFlip();
                 if (mDraggingIcon) {
                     mDraggingIcon = false;
                     mDragItem = null;

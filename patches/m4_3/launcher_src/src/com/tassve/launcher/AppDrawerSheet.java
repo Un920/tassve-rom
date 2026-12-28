@@ -96,14 +96,18 @@ final class AppDrawerSheet extends LinearLayout {
     private AppItem mPendingItem;
     private View mPendingAnchor;
     private float mItemDownRawX, mItemDownRawY;
+    private long mItemDownTimeMs = 0L;
+    private boolean mItemPointerDown = false;
     private boolean mItemLongPressed = false;
     private boolean mDraggingOut = false;
     private View mActivePopup;
+    private final int mLongPressMs;
 
     private final Runnable mItemLongPressRunnable = new Runnable() {
         @Override
         public void run() {
-            if (mPendingItem == null || mPendingAnchor == null || mDraggingOut) return;
+            if (!mItemPointerDown || mPendingItem == null || mPendingAnchor == null || mDraggingOut) return;
+            if (android.os.SystemClock.uptimeMillis() - mItemDownTimeMs < mLongPressMs - 20) return;
             mItemLongPressed = true;
             showAnchorPopupFor(mPendingItem, mPendingAnchor);
         }
@@ -119,6 +123,7 @@ final class AppDrawerSheet extends LinearLayout {
         mTheme = theme;
         mCallbacks = callbacks;
         mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
+        mLongPressMs = Math.max(450, ViewConfiguration.getLongPressTimeout());
 
         setOrientation(VERTICAL);
         setWillNotDraw(false);
@@ -339,6 +344,10 @@ final class AppDrawerSheet extends LinearLayout {
 
     boolean isOpen() {
         return mOpen;
+    }
+
+    boolean isDraggingOut() {
+        return mDraggingOut;
     }
 
     void open(boolean focusSearch) {
@@ -570,15 +579,19 @@ final class AppDrawerSheet extends LinearLayout {
                         mPendingAnchor = cellRef;
                         mItemDownRawX = ev.getRawX();
                         mItemDownRawY = ev.getRawY();
+                        mItemDownTimeMs = android.os.SystemClock.uptimeMillis();
+                        mItemPointerDown = true;
                         mItemLongPressed = false;
                         mHandler.removeCallbacks(mItemLongPressRunnable);
-                        mHandler.postDelayed(mItemLongPressRunnable, ViewConfiguration.getLongPressTimeout());
+                        mHandler.postDelayed(mItemLongPressRunnable, mLongPressMs);
                     } else if (act == MotionEvent.ACTION_MOVE) {
                         float dx = ev.getRawX() - mItemDownRawX;
                         float dy = ev.getRawY() - mItemDownRawY;
                         if (!mItemLongPressed && (dx * dx + dy * dy > mTouchSlop * mTouchSlop)) {
+                            mItemPointerDown = false;
                             mHandler.removeCallbacks(mItemLongPressRunnable);
                         } else if (mItemLongPressed && !mDraggingOut && (dx * dx + dy * dy > mTouchSlop * mTouchSlop)) {
+                            mItemPointerDown = false;
                             dismissActivePopup();
                             mDraggingOut = true;
                             if (mCallbacks != null) mCallbacks.onStartDragOut(item, ev.getRawX(), ev.getRawY());
@@ -586,10 +599,13 @@ final class AppDrawerSheet extends LinearLayout {
                             return true;
                         }
                     } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                        mItemPointerDown = false;
                         mHandler.removeCallbacks(mItemLongPressRunnable);
                         if (mItemLongPressed) {
                             return true;
                         }
+                        mPendingItem = null;
+                        mPendingAnchor = null;
                     }
                     return false;
                 }

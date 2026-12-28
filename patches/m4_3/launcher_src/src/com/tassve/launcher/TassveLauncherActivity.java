@@ -92,6 +92,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             if (Intent.ACTION_WALLPAPER_CHANGED.equals(action)) {
                 mBlur.invalidate();
                 if (mDrawer != null) mDrawer.refreshBlur();
+                if (mDockCapsule != null) mDockCapsule.invalidate();
             } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
                 int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                 int sc = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
@@ -293,11 +294,72 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mHomeLayer.addView(indicatorRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 16));
 
-        // Floating rounded 4-icon dock capsule
-        mDockCapsule = new LinearLayout(this);
+        // Floating frosted rounded 5-icon dynamic centered dock capsule
+        mDockCapsule = new LinearLayout(this) {
+            private final Paint mWpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+            private final Paint mTintPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint mRimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Path mClip = new Path();
+            private final android.graphics.RectF mRect = new android.graphics.RectF();
+            private final Rect mSrc = new Rect();
+            private final Rect mDst = new Rect();
+            private final int[] mLoc = new int[2];
+            {
+                setWillNotDraw(false);
+                mTintPaint.setStyle(Paint.Style.FILL);
+                mRimPaint.setStyle(Paint.Style.STROKE);
+                mRimPaint.setStrokeWidth(1.0f);
+                mRimPaint.setColor(0x48FFFFFF);
+            }
+            @Override
+            protected void onDraw(Canvas canvas) {
+                int w = getWidth();
+                int h = getHeight();
+                if (w <= 0 || h <= 0) return;
+                float r = 18f;
+                mRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f);
+                mClip.reset();
+                mClip.addRoundRect(mRect, r, r, Path.Direction.CW);
+                canvas.save();
+                canvas.clipPath(mClip);
+                Bitmap blurred = (mTheme != null && mTheme.drawerBlur && mBlur != null)
+                        ? mBlur.getBlurredWallpaper() : null;
+                if (blurred != null && !blurred.isRecycled()) {
+                    getLocationOnScreen(mLoc);
+                    int screenW = getResources().getDisplayMetrics().widthPixels;
+                    int screenH = getResources().getDisplayMetrics().heightPixels;
+                    if (screenW <= 0) screenW = 240;
+                    if (screenH <= 0) screenH = 320;
+                    int bw = blurred.getWidth();
+                    int bh = blurred.getHeight();
+                    int sx0 = Math.max(0, Math.min(bw - 1, Math.round(mLoc[0] * bw / (float) screenW)));
+                    int sy0 = Math.max(0, Math.min(bh - 1, Math.round(mLoc[1] * bh / (float) screenH)));
+                    int sx1 = Math.max(sx0 + 1, Math.min(bw, Math.round((mLoc[0] + w) * bw / (float) screenW)));
+                    int sy1 = Math.max(sy0 + 1, Math.min(bh, Math.round((mLoc[1] + h) * bh / (float) screenH)));
+                    mSrc.set(sx0, sy0, sx1, sy1);
+                    mDst.set(0, 0, w, h);
+                    canvas.drawBitmap(blurred, mSrc, mDst, mWpPaint);
+                    // Light frosted veil so wallpaper shines clearly behind dock icons
+                    mTintPaint.setColor(0x331B1824);
+                    canvas.drawRect(0, 0, w, h, mTintPaint);
+                } else {
+                    mTintPaint.setColor(0xB81D1B24);
+                    canvas.drawRect(0, 0, w, h, mTintPaint);
+                }
+                canvas.restore();
+                canvas.drawRoundRect(mRect, r, r, mRimPaint);
+            }
+        };
         mDockCapsule.setOrientation(LinearLayout.HORIZONTAL);
-        mDockCapsule.setGravity(Gravity.CENTER_VERTICAL);
+        mDockCapsule.setGravity(Gravity.CENTER);
         mDockCapsule.setPadding(6, 5, 6, 5);
+        android.animation.LayoutTransition dockAnim = new android.animation.LayoutTransition();
+        dockAnim.setDuration(220L);
+        dockAnim.setInterpolator(android.animation.LayoutTransition.CHANGE_APPEARING, PixelPathInterpolator.emphasizedDecel());
+        dockAnim.setInterpolator(android.animation.LayoutTransition.CHANGE_DISAPPEARING, PixelPathInterpolator.emphasizedDecel());
+        dockAnim.setInterpolator(android.animation.LayoutTransition.APPEARING, PixelPathInterpolator.emphasizedDecel());
+        dockAnim.setInterpolator(android.animation.LayoutTransition.DISAPPEARING, PixelPathInterpolator.emphasizedAccel());
+        mDockCapsule.setLayoutTransition(dockAnim);
         LinearLayout.LayoutParams dockLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 48);
         dockLp.setMargins(10, 2, 10, 0);
@@ -508,6 +570,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 }
                 mBlur.getBlurredWallpaper();
                 if (mDrawer != null) mDrawer.refreshBlur();
+                if (mDockCapsule != null) mDockCapsule.invalidate();
             }
         });
     }
@@ -559,6 +622,14 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
+        // Completely suppress shade pull-down during ANY icon/widget/dock/drawer drag!
+        boolean dragging = mDockDragging
+                || (mWorkspace != null && mWorkspace.isDragging())
+                || (mDrawer != null && mDrawer.isDraggingOut());
+        if (dragging) {
+            mRootShadeTriggered = false;
+            return super.dispatchTouchEvent(ev);
+        }
         if (mDrawer != null && !mDrawer.isOpen() && mPageManager != null && !mPageManager.isOpen()) {
             int act = ev.getActionMasked();
             if (act == MotionEvent.ACTION_DOWN) {
@@ -692,11 +763,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mSearchPill.setBackground(spBg);
         mSearchLabel.setTextColor(ThemeManager.INK_SECONDARY);
 
-        GradientDrawable dockBg = new GradientDrawable();
-        dockBg.setColor(0xB81D1B24);
-        dockBg.setCornerRadius(16f);
-        dockBg.setStroke(1, 0x44FFFFFF);
-        mDockCapsule.setBackground(dockBg);
+        mDockCapsule.setBackground(null);
+        mDockCapsule.invalidate();
 
         mWorkspace.applyTheme(mTheme);
         renderDock();
@@ -743,6 +811,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         float half = (IconPackManager.ICON_PX + 8) / 2f;
         mDragGhost.setX(rawX - rootLoc[0] - half);
         mDragGhost.setY(rawY - rootLoc[1] - half);
+        if (mWorkspace != null && mWorkspace.isScreenPointInside(rawX, rawY)) {
+            mWorkspace.checkExternalEdgeFlip(rawX);
+        } else if (mWorkspace != null) {
+            mWorkspace.cancelEdgeFlip();
+        }
         if (showRemove && mRemovePill != null) {
             boolean over = (rawY - rootLoc[1]) < (mStatusBarHeight + 34);
             GradientDrawable rp = new GradientDrawable();
@@ -754,6 +827,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     }
 
     private void hideDragGhost() {
+        if (mWorkspace != null) mWorkspace.cancelEdgeFlip();
         if (mDragGhost != null) mDragGhost.setVisibility(View.GONE);
         if (mRemovePill != null) mRemovePill.setVisibility(View.GONE);
     }
@@ -761,6 +835,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     private void renderDock() {
         mDockCapsule.removeAllViews();
         int count = mStore.dock.size();
+        int dockInnerW = Math.max(180, (mDockCapsule.getWidth() > 0 ? mDockCapsule.getWidth() : 220) - 12);
+        int slotW = count <= 0 ? 40 : Math.min(42, Math.max(34, (dockInnerW - Math.max(0, count - 1) * 4) / count));
         for (int i = 0; i < count; i++) {
             final int dockIdx = i;
             final AppItem item = mStore.dock.get(i);
@@ -799,7 +875,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                                 }
                             }
                         };
-                        mDockHandler.postDelayed(mDockLongPressRunnable, ViewConfiguration.getLongPressTimeout());
+                        mDockHandler.postDelayed(mDockLongPressRunnable, Math.max(450, ViewConfiguration.getLongPressTimeout()));
                     } else if (action == MotionEvent.ACTION_MOVE) {
                         if (mDockDragging) {
                             moveDragGhost(ev.getRawX(), ev.getRawY(), true);
@@ -853,13 +929,15 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     return false;
                 }
             });
-            mDockCapsule.addView(iv, new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, IconPackManager.ICON_PX + 2);
+            if (i < count - 1) lp.rightMargin = 4;
+            iv.setScaleX(0.82f);
+            iv.setScaleY(0.82f);
+            iv.animate().scaleX(1f).scaleY(1f).setDuration(200L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+            mDockCapsule.addView(iv, lp);
         }
-        // Keep unlocked empty drop slots visible visually balanced
-        for (int i = count; i < LayoutStore.DOCK_SLOTS; i++) {
-            View spacer = new View(this);
-            mDockCapsule.addView(spacer, new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f));
-        }
+        mDockCapsule.invalidate();
     }
 
     private void launchApp(AppItem item, View anchor, int startX, int startY, int startW, int startH) {
