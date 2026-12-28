@@ -148,8 +148,14 @@ Fixed both remaining regressions reported after Fix 2:
      - Short slow pull (`y=5->12->20`), middle-of-home pull (`y=150->250`), hard fling (`fix3c_s1_hf.png`, strictly Stage 1), and second pull (`fix3c_s2_220.png`, full-screen uniform 2×4 grid + 38dp Brightness pill) all verified.
    - **Health:** SystemUI PSS `16.0 MB` (`16348 KB`); `logcat -d -s AndroidRuntime:E SystemUI:E WindowManager:E` = `0` error lines.
 
+3. **Stage 1 -> Stage 2 brief pull-up when dragging outside the 4 QS buttons (`patch_m4_7a_fix3.py`)**
+   - **Root cause:** KitKat's `PhoneStatusBar$5.onTouch()` (window `OnTouchListener`) calls `animateCollapsePanels()` on every unhandled `ACTION_DOWN` while `mExpandedVisible` is true. Touching on the 4 clickable QS pills consumed `ACTION_DOWN`, bypassing `PhoneStatusBar$5`; touching anywhere else on Stage 1 let `ACTION_DOWN` reach `PhoneStatusBar$5`, starting `PixelShadeView.collapse()` before `onWindowTouch()` pulled the shade back down to Stage 2.
+   - **Fix:** Guarded `PhoneStatusBar$5.onTouch()` with `MiniPixelController.isShadeActive()` so unhandled `ACTION_DOWN` events never call `animateCollapsePanels()` while `PixelShadeView` is active.
+   - **Verified live (`..\artifacts\screenshots\`):** `input tap 120 180` leaves Stage 1 open; slow `sendevent` drag from `y=180` (`fix4_empty_down.png`, `fix4_empty_y200.png`, `fix4_empty_y215.png`, `fix4_empty_y235.png`, `fix4_empty_end.png`) expands monotonically from Stage 1 to Stage 2 matching drags on the 4 QS buttons; swipe up steps cleanly `Stage 2 -> Stage 1 -> Closed`.
+   - **Health:** SystemUI PSS `13.6 MB` (`13952 KB`); `logcat -d -s AndroidRuntime:E SystemUI:E WindowManager:E` = `0` error lines.
+
 ## 10. Integrity & Cleanup
 
 - Emulator stopped cleanly: **`ORPHAN_EMU=NONE`**
-- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, `..\artifacts\work\m4_7a_fix2\`, `..\artifacts\work\m4_7a_fix3\`, and `..\artifacts\work\m4_3\` cleaned.
+- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, `..\artifacts\work\m4_7a_fix2\`, `..\artifacts\work\m4_7a_fix3\`, `..\artifacts\work\m4_7a_fix4\`, and `..\artifacts\work\m4_3\` cleaned.
 - Stock `legacy-sdk` API 19 `system.img` SHA-256: `792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158` (**UNCHANGED**)

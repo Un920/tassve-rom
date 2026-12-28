@@ -158,6 +158,35 @@ def patch_statusbar_panel_race():
         write(p2, t2)
     print("PhoneStatusBar$22.smali -> guarded OK")
 
+    # KitKat's PhoneStatusBar$5 (window OnTouchListener) calls animateCollapsePanels()
+    # on EVERY unhandled ACTION_DOWN while mExpandedVisible is true! That caused pulling
+    # down from anywhere outside the 4 QS buttons on Stage 1 to collapse UP first before
+    # expanding to Stage 2. Guard it so PixelShadeView owns the gesture cleanly.
+    p3 = os.path.join(SMALI_SYSUI, "com", "android", "systemui", "statusbar", "phone", "PhoneStatusBar$5.smali")
+    t3 = read(p3)
+    if marker not in t3:
+        target3 = (
+            "    iget-boolean v0, v0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mExpandedVisible:Z\n\n"
+            "    if-eqz v0, :cond_16\n\n"
+            "    .line 386\n"
+            "    iget-object v0, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar$5;->this$0:Lcom/android/systemui/statusbar/phone/PhoneStatusBar;\n\n"
+            "    invoke-virtual {v0}, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->animateCollapsePanels()V"
+        )
+        repl3 = (
+            "    iget-boolean v0, v0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mExpandedVisible:Z\n\n"
+            "    if-eqz v0, :cond_16\n\n"
+            "    invoke-static {}, Lcom/android/systemui/tassve/MiniPixelController;->isShadeActive()Z\n\n"
+            "    move-result v0\n\n"
+            "    if-nez v0, :cond_16\n\n"
+            "    .line 386\n"
+            "    iget-object v0, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar$5;->this$0:Lcom/android/systemui/statusbar/phone/PhoneStatusBar;\n\n"
+            "    invoke-virtual {v0}, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->animateCollapsePanels()V"
+        )
+        assert target3 in t3, "PhoneStatusBar$5 animateCollapsePanels() block not found"
+        t3 = t3.replace(target3, repl3, 1)
+        write(p3, t3)
+    print("PhoneStatusBar$5.smali -> collapse-on-down guarded OK")
+
 
 def main():
     patch_loader()
