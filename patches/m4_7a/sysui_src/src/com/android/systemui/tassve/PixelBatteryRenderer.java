@@ -3,36 +3,41 @@ package com.android.systemui.tassve;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
-import android.graphics.PorterDuff;
-import android.graphics.PorterDuffXfermode;
 import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.view.View;
 
 /**
- * Replaces KitKat's chunky procedural BatteryMeterView drawing with a sleek modern
- * Google Pixel vertical pill battery glyph (rounded cap, rounded capsule body, crisp
- * level fill, and clean charging bolt cutout).
+ * Samsung One UI 8 / 9 inspired horizontal pill battery indicator:
+ *  - Pure stadium/capsule silhouette (cornerRadius = h / 2, no protruding nub)
+ *  - Left-to-right progress fill: white (normal), emerald green #34C759 (charging),
+ *    coral red #FF5E57 (low <= 15%)
+ *  - Bold centered percentage number rendered with dual-pass clipRect ink contrast
+ *    (dark #121212 over bright fill, crisp #FFFFFF over translucent track) so digits
+ *    stay razor-legible at every charge percentage including 50%.
  */
 public final class PixelBatteryRenderer {
-    private static final Paint sBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint sTrackPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint sFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint sCapPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint sBoltPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final Paint sClearPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private static final RectF sBodyRect = new RectF();
-    private static final RectF sCapRect = new RectF();
+    private static final Paint sTextDark = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint sTextLight = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF sPillRect = new RectF();
     private static final RectF sFillRect = new RectF();
     private static final Path sClipPath = new Path();
-    private static final Path sBoltPath = new Path();
+    private static final Paint.FontMetrics sFm = new Paint.FontMetrics();
 
     static {
-        sBgPaint.setStyle(Paint.Style.FILL);
+        sTrackPaint.setStyle(Paint.Style.FILL);
         sFillPaint.setStyle(Paint.Style.FILL);
-        sCapPaint.setStyle(Paint.Style.FILL);
-        sBoltPaint.setStyle(Paint.Style.FILL);
-        sBoltPaint.setColor(0xFFFFFFFF);
-        sClearPaint.setStyle(Paint.Style.FILL);
-        sClearPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.CLEAR));
+
+        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+        sTextDark.setTypeface(bold);
+        sTextDark.setTextAlign(Paint.Align.CENTER);
+        sTextDark.setColor(0xFF121212);
+
+        sTextLight.setTypeface(bold);
+        sTextLight.setTextAlign(Paint.Align.CENTER);
+        sTextLight.setColor(0xFFFFFFFF);
     }
 
     public static void draw(View view, Canvas canvas, int level, boolean plugged, int status) {
@@ -52,81 +57,63 @@ public final class PixelBatteryRenderer {
 
         float availW = vw - padLeft - padRight;
         float availH = vh - padTop - padBottom;
-        if (availW < 4f || availH < 6f) return;
+        if (availW < 10f || availH < 6f) return;
 
-        // Keep sleek Pixel portrait aspect ratio (~0.58 width:height) centered inside view
-        float battH = Math.min(availH * 0.88f, Math.max(10f, availH - 2f));
-        float battW = Math.min(availW, Math.max(6f, battH * 0.60f));
-        float left = padLeft + (availW - battW) * 0.5f;
-        float top = padTop + (availH - battH) * 0.5f;
-        float bottom = top + battH;
-        float right = left + battW;
+        // Clean One UI 8/9 horizontal pill proportions (~1.85:1 width:height), vertically centered
+        float pillH = Math.min(availH * 0.90f, Math.max(8f, availH - 1f));
+        float pillW = Math.min(availW, Math.max(pillH * 1.65f, pillH * 1.92f));
+        float left = padLeft + (availW - pillW) * 0.5f;
+        float top = padTop + (availH - pillH) * 0.5f;
+        float right = left + pillW;
+        float bottom = top + pillH;
+        float radius = pillH * 0.5f;
 
-        float capH = Math.max(1.2f, battH * 0.11f);
-        float capW = battW * 0.46f;
-        float capLeft = left + (battW - capW) * 0.5f;
-        float capGap = Math.max(0.6f, battH * 0.04f);
+        sPillRect.set(left, top, right, bottom);
 
-        float bodyTop = top + capH + capGap;
-        float bodyH = bottom - bodyTop;
-        float cornerR = Math.max(1.5f, battW * 0.25f);
+        int trackColor = low ? 0x55FF5E57 : (charging ? 0x4D34C759 : 0x5CFFFFFF);
+        int fillColor = low ? 0xFFFF5E57 : (charging ? 0xFF34C759 : 0xFFFFFFFF);
+        sTrackPaint.setColor(trackColor);
+        sFillPaint.setColor(fillColor);
 
-        sCapRect.set(capLeft, top, capLeft + capW, top + capH + 0.3f);
-        sBodyRect.set(left, bodyTop, right, bottom);
+        // 1. Translucent horizontal capsule track
+        canvas.drawRoundRect(sPillRect, radius, radius, sTrackPaint);
 
-        int activeColor = low ? 0xFFF2B8B5 : 0xFFFFFFFF;
-        int trackColor = low ? 0x55F2B8B5 : 0x66FFFFFF;
-        int capColor = (pct >= 98) ? activeColor : 0x88FFFFFF;
-
-        sCapPaint.setColor(capColor);
-        sBgPaint.setColor(trackColor);
-        sFillPaint.setColor(activeColor);
-
-        // Save layer only when charging so bolt cuts cleanly transparent against any wallpaper!
-        int layer = -1;
-        if (charging) {
-            layer = canvas.saveLayer(left - 1f, top - 1f, right + 1f, bottom + 1f, null, Canvas.ALL_SAVE_FLAG);
-        }
-
-        // Terminal cap
-        canvas.drawRoundRect(sCapRect, capH * 0.45f, capH * 0.45f, sCapPaint);
-
-        // Capsule background track
-        canvas.drawRoundRect(sBodyRect, cornerR, cornerR, sBgPaint);
-
-        // Active fill clipped cleanly inside the rounded pill body
+        // 2. Left-to-right progress fill clipped cleanly inside pill
+        float fillFrac = pct / 100f;
+        float fillRight = left + pillW * fillFrac;
         if (pct > 0) {
-            float fillFrac = pct / 100f;
-            float fillH = Math.max(1.5f, bodyH * fillFrac);
-            float fillTop = bottom - fillH;
-
             canvas.save();
             sClipPath.reset();
-            sClipPath.addRoundRect(sBodyRect, cornerR, cornerR, Path.Direction.CW);
+            sClipPath.addRoundRect(sPillRect, radius, radius, Path.Direction.CW);
             canvas.clipPath(sClipPath);
-            sFillRect.set(left, fillTop, right, bottom);
+            sFillRect.set(left, top, fillRight, bottom);
             canvas.drawRect(sFillRect, sFillPaint);
             canvas.restore();
         }
 
-        // Crisp centered Material lightning bolt cutout when charging
-        if (charging) {
-            float cx = (left + right) * 0.5f;
-            float cy = (bodyTop + bottom) * 0.5f;
-            float bw = battW * 0.52f;
-            float bh = bodyH * 0.64f;
-            sBoltPath.reset();
-            sBoltPath.moveTo(cx + bw * 0.14f, cy - bh * 0.50f);
-            sBoltPath.lineTo(cx - bw * 0.48f, cy + bh * 0.08f);
-            sBoltPath.lineTo(cx - bw * 0.02f, cy + bh * 0.08f);
-            sBoltPath.lineTo(cx - bw * 0.14f, cy + bh * 0.50f);
-            sBoltPath.lineTo(cx + bw * 0.48f, cy - bh * 0.08f);
-            sBoltPath.lineTo(cx + bw * 0.02f, cy - bh * 0.08f);
-            sBoltPath.close();
+        // 3. Centered bold percentage with dual-pass contrast clipping
+        String label = String.valueOf(pct);
+        float textSize = Math.max(6.8f, pillH * (pct >= 100 ? 0.66f : 0.76f));
+        sTextDark.setTextSize(textSize);
+        sTextLight.setTextSize(textSize);
+        sTextLight.getFontMetrics(sFm);
+        float cx = (left + right) * 0.5f;
+        float baseline = (top + bottom) * 0.5f - (sFm.ascent + sFm.descent) * 0.5f;
 
-            // Cut bolt hole cleanly so the transparent status bar wallpaper shines through!
-            canvas.drawPath(sBoltPath, sClearPaint);
-            if (layer >= 0) canvas.restoreToCount(layer);
+        // Pass A: white text over unfilled right region
+        if (fillRight < right) {
+            canvas.save();
+            canvas.clipRect(Math.max(left, fillRight), top - 1f, right + 1f, bottom + 1f);
+            canvas.drawText(label, cx, baseline, sTextLight);
+            canvas.restore();
+        }
+
+        // Pass B: dark text over bright filled left region
+        if (fillRight > left) {
+            canvas.save();
+            canvas.clipRect(left - 1f, top - 1f, Math.min(right, fillRight), bottom + 1f);
+            canvas.drawText(label, cx, baseline, sTextDark);
+            canvas.restore();
         }
     }
 }

@@ -76,6 +76,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private final int mTouchSlop;
 
     private View mScrimView;
+    private View mStatusBarView;
     private LinearLayout mContentCol;
     private LinearLayout mHeaderRow;
     private TextView mHeaderDate;
@@ -100,8 +101,12 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private final List<String> mTileOrder = new ArrayList<String>();
     private final List<TileViews> mTileViews = new ArrayList<TileViews>();
 
+    private int mBrightH;
+    private int mBrightGap;
     private int mBrightTargetH;
     private int mStage2TargetH;
+    private int mStage1PillH;
+    private int mStage2PillH;
     private int mPillH;
     private int mRowGap;
 
@@ -118,7 +123,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private boolean mDraggingVertical = false;
     private float mDownY = 0f;
     private float mDownX = 0f;
+    private float mDragStartY = 0f;
     private float mDownExp = 0f;
+    private int mGestureStartStage = 0; // 0=closed, 1=Stage1, 2=Stage2
     private VelocityTracker mVelTracker;
     private final Rect mBrightHitRect = new Rect();
 
@@ -160,6 +167,8 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         }
 
         PixelShadeView shade = new PixelShadeView(ctx, bar);
+        int sbId = ctx.getResources().getIdentifier("status_bar", "id", ctx.getPackageName());
+        if (sbId != 0) shade.mStatusBarView = win.findViewById(sbId);
         sInstance = shade;
         win.addView(shade, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -206,7 +215,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         mContentCol.setOrientation(LinearLayout.VERTICAL);
         mContentCol.setClipChildren(false);
         mContentCol.setClipToPadding(false);
-        mContentCol.setPadding(0, dp(22), 0, 0);
+        mContentCol.setPadding(0, dp(12), 0, 0);
         addView(mContentCol, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -214,7 +223,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         mHeaderRow = new LinearLayout(ctx);
         mHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
         mHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
-        mHeaderRow.setPadding(dp(14), dp(4), dp(14), dp(6));
+        mHeaderRow.setPadding(dp(14), dp(2), dp(14), dp(6));
 
         mHeaderDate = new TextView(ctx);
         PixelFont.applyMedium(mHeaderDate);
@@ -235,9 +244,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         // Quick Settings host (Brightness + Stage 1 2x2 + Stage 2 extra rows)
         mQsHost = new LinearLayout(ctx);
         mQsHost.setOrientation(LinearLayout.VERTICAL);
-        mQsHost.setClipChildren(false);
+        mQsHost.setClipChildren(true);
         mQsHost.setClipToPadding(false);
-        mQsHost.setPadding(dp(10), dp(2), dp(10), dp(4));
+        mQsHost.setPadding(dp(10), dp(2), dp(10), dp(0));
         mContentCol.addView(mQsHost, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -252,7 +261,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         mFooterRow = new LinearLayout(ctx);
         mFooterRow.setOrientation(LinearLayout.HORIZONTAL);
         mFooterRow.setGravity(Gravity.CENTER_VERTICAL);
-        mFooterRow.setPadding(dp(10), dp(4), dp(10), dp(10));
+        mFooterRow.setPadding(dp(12), dp(6), dp(12), dp(12));
         mContentCol.addView(mFooterRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -285,29 +294,31 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         mTileViews.clear();
         mStage1Rows.clear();
 
-        mPillH = dp(38);
-        mRowGap = dp(6);
-        int brightH = dp(28);
-        int brightGap = dp(8);
-        mBrightTargetH = brightH + brightGap;
+        mStage1PillH = dp(48);
+        mStage2PillH = dp(54);
+        mPillH = mStage1PillH;
+        mRowGap = dp(10);
+        mBrightH = dp(38);
+        mBrightGap = dp(10);
+        mBrightTargetH = mBrightH + mBrightGap;
 
         // Stage 2: Brightness pill slider slot
         mBrightSlot = new FrameLayout(mCtx);
         mBrightSlot.setClipChildren(true);
         mBrightPill = new BrightnessPillView(mCtx);
         mBrightSlot.addView(mBrightPill, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, brightH, Gravity.TOP));
+                ViewGroup.LayoutParams.MATCH_PARENT, mBrightH, Gravity.TOP));
         mQsHost.addView(mBrightSlot, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0));
 
         // Stage 1: top 2x2 wide M3 pills
         mStage1Box = new LinearLayout(mCtx);
         mStage1Box.setOrientation(LinearLayout.VERTICAL);
-        mStage1Box.setClipChildren(false);
+        mStage1Box.setClipChildren(true);
         mQsHost.addView(mStage1Box, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Stage 2: remaining rows
+        // Stage 2: remaining rows (full uniform height!)
         mStage2Slot = new FrameLayout(mCtx);
         mStage2Slot.setClipChildren(true);
         mStage2Box = new LinearLayout(mCtx);
@@ -319,10 +330,12 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
         int s2Rows = 0;
         for (int i = 0; i < mTileOrder.size(); i += 2) {
+            boolean isStage1 = (i < 4);
+            int rowH = isStage1 ? mStage1PillH : mStage2PillH;
             LinearLayout row = new LinearLayout(mCtx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, mPillH);
+                    ViewGroup.LayoutParams.MATCH_PARENT, rowH);
             rLp.bottomMargin = mRowGap;
 
             TileViews left = createTile(mTileOrder.get(i));
@@ -339,7 +352,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 row.addView(new View(mCtx), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             }
 
-            if (i < 4) {
+            if (isStage1) {
                 mStage1Box.addView(row, rLp);
                 mStage1Rows.add(row);
             } else {
@@ -347,7 +360,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 s2Rows++;
             }
         }
-        mStage2TargetH = Math.max(0, s2Rows * (mPillH + mRowGap));
+        mStage2TargetH = Math.max(0, s2Rows * (mStage2PillH + mRowGap));
 
         // Footer: circular tonal Settings, Edit, Power + conditional Clear all pill
         mFooterRow.addView(createCircleBtn("mp_ic_settings", new OnClickListener() {
@@ -401,7 +414,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             }
         });
         mFooterRow.addView(mClearPill, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(38)));
         updateClearPillVisibility();
     }
 
@@ -413,7 +426,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if (act == MotionEvent.ACTION_DOWN) {
             mDownX = ev.getRawX();
             mDownY = ev.getRawY();
+            mDragStartY = mDownY;
             mDownExp = mExpansion;
+            mGestureStartStage = (mExpansion >= 1.50f) ? 2 : (mExpansion >= 0.08f ? 1 : 0);
             mDraggingVertical = false;
             mTracking = false;
 
@@ -435,11 +450,13 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             float dx = ev.getRawX() - mDownX;
             float dy = ev.getRawY() - mDownY;
             if (!mDraggingVertical && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
-                boolean canPullDown = (mExpansion < 1.99f && dy > 0f);
+                boolean canPullDown = (mGestureStartStage == 0) ? (dy > 0f) : (mExpansion < 1.99f && dy > 0f);
                 boolean canPullUp = (mExpansion > 0.01f && dy < 0f
-                        && (mNotifScroll == null || mNotifScroll.getScrollY() <= 0));
+                        && (mNotifScroll == null || mNotifScroll.getScrollY() <= 0 || mExpansion >= 1.05f));
                 if (canPullDown || canPullUp) {
                     mDraggingVertical = true;
+                    mDragStartY = ev.getRawY();
+                    mDownExp = mExpansion;
                     if (mExpansion <= 0.001f) {
                         openWindowForShade();
                     }
@@ -464,7 +481,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             if (!mTracking) {
                 mDownX = ev.getRawX();
                 mDownY = ev.getRawY();
+                mDragStartY = mDownY;
                 mDownExp = mExpansion;
+                mGestureStartStage = (mExpansion >= 1.50f) ? 2 : (mExpansion >= 0.08f ? 1 : 0);
                 mDraggingVertical = false;
                 mTracking = true;
                 cancelAnimations();
@@ -475,19 +494,24 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         }
         if (act == MotionEvent.ACTION_MOVE && mTracking) {
             mVelTracker.addMovement(ev);
-            float dy = ev.getRawY() - mDownY;
-            if (!mDraggingVertical && Math.abs(dy) > mTouchSlop) {
-                boolean canPullDown = (mExpansion < 1.99f && dy > 0f);
-                boolean canPullUp = (mExpansion > 0.01f && dy < 0f);
+            float dyTotal = ev.getRawY() - mDownY;
+            if (!mDraggingVertical && Math.abs(dyTotal) > mTouchSlop) {
+                boolean canPullDown = (mGestureStartStage == 0) ? (dyTotal > 0f) : (mExpansion < 1.99f && dyTotal > 0f);
+                boolean canPullUp = (mExpansion > 0.01f && dyTotal < 0f);
                 if (canPullDown || canPullUp) {
                     mDraggingVertical = true;
+                    mDragStartY = ev.getRawY();
+                    mDownExp = mExpansion;
                     if (mExpansion <= 0.001f) openWindowForShade();
                 }
             }
             if (mDraggingVertical) {
-                // Stage 0->1 maps to 125dp drag; Stage 1->2 maps to 110dp drag
-                float stageRange = (mDownExp < 1f && dy > 0f) ? dp(125) : dp(110);
-                float next = clamp(mDownExp + dy / Math.max(1f, stageRange), 0f, 2.0f);
+                // Smooth relative drag starting at 0 delta on latch (ZERO jump on slow pull!)
+                float dy = ev.getRawY() - mDragStartY;
+                float stageRange = (mGestureStartStage == 0) ? dp(130) : dp(115);
+                // Strictly cap first pull-down from closed to Stage 1 [0.0, 1.0]!
+                float maxExp = (mGestureStartStage == 0) ? 1.0f : 2.0f;
+                float next = clamp(mDownExp + dy / Math.max(1f, stageRange), 0f, maxExp);
                 applyVisualState(next);
                 return true;
             }
@@ -512,23 +536,32 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             vy = mVelTracker.getYVelocity();
             recycleVelocity();
         }
-        float expVel = vy / Math.max(1f, dp(120));
+        float expVel = vy / Math.max(1f, dp(125));
         float cur = mExpansion;
 
+        // First pull from closed ALWAYS stops at Stage 1 (NEVER jumps directly to Stage 2!).
+        if (mGestureStartStage == 0) {
+            if (expVel > 1.2f || (cur >= 0.30f && expVel > -1.0f)) {
+                animateSpringTo(1.0f, Math.min(2.6f, Math.max(0f, expVel * 0.35f)));
+            } else {
+                collapse();
+            }
+            return;
+        }
+
         if (cur < 1.0f) {
-            if (expVel > 1.4f || (cur >= 0.32f && expVel > -1.0f)) {
-                if (expVel > 5.2f) animateSpringTo(2.0f, expVel * 0.4f);
-                else animateSpringTo(1.0f, expVel * 0.45f);
+            if (expVel > 1.2f || (cur >= 0.35f && expVel > -1.0f)) {
+                animateSpringTo(1.0f, Math.min(2.4f, expVel * 0.35f));
             } else {
                 collapse();
             }
         } else {
-            if (expVel > 1.3f || (cur >= 1.34f && expVel > -1.0f)) {
-                animateSpringTo(2.0f, expVel * 0.45f);
-            } else if (expVel < -5.0f) {
+            if (expVel > 1.1f || (cur >= 1.32f && expVel > -1.0f)) {
+                animateSpringTo(2.0f, Math.min(2.6f, Math.max(0f, expVel * 0.35f)));
+            } else if (expVel < -5.2f) {
                 collapse();
             } else {
-                animateSpringTo(1.0f, expVel * 0.4f);
+                animateSpringTo(1.0f, expVel * 0.35f);
             }
         }
     }
@@ -541,6 +574,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         updateHeaderDateAndStatus();
         refreshTilesInternal();
         if (mBrightPill != null) mBrightPill.syncFromSettings();
+        if (mNotifScroll != null) mNotifScroll.setVisibility(View.VISIBLE);
         setVisibility(View.VISIBLE);
         try {
             mBar.makeExpandedVisible();
@@ -656,70 +690,92 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     public void applyVisualState(float exp) {
         mExpansion = exp;
 
-        // Stage 0 -> 1 progress (unclamped slightly above 1.0 for spring overshoot breathe!)
+        // Stage 0 -> 1 progress (keep clean overshoot only when heading to Stage 1/2!)
         float p1 = clamp01(exp);
-        float over1 = Math.max(0f, Math.min(0.08f, exp - 1.0f)); // spring overshoot around Stage 1
+        float over1 = (mSpringTarget >= 0.99f && mSpringTarget <= 1.01f)
+                ? Math.max(0f, Math.min(0.06f, exp - 1.0f))
+                : 0f;
+
+        // 0. Fade out underlying status bar cleanly so clock never overlaps shade header!
+        if (mStatusBarView != null) {
+            float sbAlpha = 1f - clamp01(p1 * 2.0f);
+            mStatusBarView.setAlpha(sbAlpha);
+            int sbVis = sbAlpha <= 0.02f ? View.INVISIBLE : View.VISIBLE;
+            if (mStatusBarView.getVisibility() != sbVis) mStatusBarView.setVisibility(sbVis);
+        }
 
         // 1. Full-screen OLED #000000 scrim fades smoothly in early (NO rolling black curtain!)
-        float scrimAlpha = clamp01(p1 * 1.40f);
+        float scrimAlpha = clamp01(p1 * 1.45f);
         mScrimView.setAlpha(scrimAlpha);
 
         // 2. Header unfolds cleanly from top (scale 0.94 -> 1.0, alpha, translationY)
-        float hAlpha = clamp01(p1 * 1.25f);
-        float hScale = 0.94f + 0.06f * p1 + over1 * 0.12f;
+        float hAlpha = clamp01(p1 * 1.30f);
+        float hScale = 0.94f + 0.06f * p1 + over1 * 0.08f;
         mHeaderRow.setAlpha(hAlpha);
         mHeaderRow.setScaleX(hScale);
         mHeaderRow.setScaleY(hScale);
-        mHeaderRow.setTranslationY(-dp(24) * (1f - p1) + dp(18) * over1);
+        mHeaderRow.setTranslationY(-dp(10) * (1f - p1) + dp(8) * over1);
 
-        // 3. Stage 1 2x2 QS rows unfold with staggered parallax!
+        // 3. Stage 1 -> 2 progress (STRICTLY 0 while <= 1.005 so brightness never peeks behind Stage 1!)
+        float s2 = (exp > 1.005f) ? clamp01((exp - 1.005f) / 0.995f) : 0f;
+        float s2Over = Math.max(0f, exp - 2.0f);
+
+        // 4. Stage 1 2x2 QS rows unfold with staggered parallax & morph smoothly to Stage 2 uniform height!
+        int curS1H = Math.round(mStage1PillH + (mStage2PillH - mStage1PillH) * s2);
         for (int i = 0; i < mStage1Rows.size(); i++) {
             View row = mStage1Rows.get(i);
+            ViewGroup.LayoutParams rLp = row.getLayoutParams();
+            if (rLp != null && rLp.height != curS1H) {
+                rLp.height = curS1H;
+                row.setLayoutParams(rLp);
+            }
             float delay = i * 0.10f;
             float pr = clamp01((p1 - delay) / (1f - delay));
-            float sc = 0.94f + 0.06f * pr + over1 * 0.15f;
+            float sc = 0.94f + 0.06f * pr + over1 * 0.10f;
             row.setAlpha(pr);
             row.setScaleX(sc);
             row.setScaleY(sc);
-            row.setTranslationY(-dp(28 + i * 6) * (1f - pr) + dp(24) * over1);
+            row.setTranslationY(-dp(18 + i * 5) * (1f - pr) + dp(12) * over1);
         }
 
-        // 4. Stage 1 -> 2 continuous height morph (Brightness pill + extra 2x2 rows!)
-        float s2 = clamp01(exp - 1.0f);
-        float s2Over = Math.max(0f, exp - 2.0f);
+        // 5. Stage 1 -> 2 continuous height morph (spacious Brightness pill + uniform 2x2 rows!)
         if (mBrightSlot != null) {
-            ViewGroup.LayoutParams lp = mBrightSlot.getLayoutParams();
             int bh = Math.round(mBrightTargetH * s2);
+            ViewGroup.LayoutParams lp = mBrightSlot.getLayoutParams();
             if (lp.height != bh) {
                 lp.height = bh;
                 mBrightSlot.setLayoutParams(lp);
             }
-            mBrightSlot.setAlpha(clamp01(s2 * 1.15f));
-            mBrightSlot.setScaleX(0.95f + 0.05f * s2 + s2Over * 0.10f);
-            mBrightSlot.setScaleY(0.84f + 0.16f * s2 + s2Over * 0.15f);
-            mBrightSlot.setVisibility(s2 > 0.01f ? View.VISIBLE : View.GONE);
+            int vis = s2 > 0.005f ? View.VISIBLE : View.GONE;
+            if (mBrightSlot.getVisibility() != vis) mBrightSlot.setVisibility(vis);
+            mBrightSlot.setAlpha(clamp01(s2 * 1.25f));
+            mBrightSlot.setScaleX(0.95f + 0.05f * s2 + s2Over * 0.06f);
+            mBrightSlot.setScaleY(0.85f + 0.15f * s2 + s2Over * 0.08f);
         }
         if (mStage2Slot != null) {
-            ViewGroup.LayoutParams lp = mStage2Slot.getLayoutParams();
             int sh = Math.round(mStage2TargetH * s2);
+            ViewGroup.LayoutParams lp = mStage2Slot.getLayoutParams();
             if (lp.height != sh) {
                 lp.height = sh;
                 mStage2Slot.setLayoutParams(lp);
             }
-            mStage2Slot.setAlpha(s2);
-            mStage2Slot.setTranslationY(-dp(14) * (1f - s2) + dp(18) * s2Over);
-            mStage2Slot.setVisibility(s2 > 0.01f ? View.VISIBLE : View.GONE);
+            int vis = s2 > 0.005f ? View.VISIBLE : View.GONE;
+            if (mStage2Slot.getVisibility() != vis) mStage2Slot.setVisibility(vis);
+            mStage2Slot.setAlpha(clamp01(s2 * 1.15f));
+            mStage2Slot.setTranslationY(-dp(12) * (1f - s2) + dp(10) * s2Over);
         }
 
-        // 5. Notification stack slides & fades smoothly with subtle parallax underneath
-        float pn = clamp01((p1 - 0.16f) / 0.84f);
+        // 6. Notification stack slides in for Stage 1 and fades smoothly away for full-screen Stage 2
+        float pn = clamp01((p1 - 0.14f) / 0.86f) * clamp01(1f - s2 * 1.65f);
         mNotifSlot.setAlpha(pn);
-        mNotifSlot.setTranslationY(-dp(20) * (1f - pn) + dp(12) * s2Over);
+        mNotifSlot.setTranslationY(-dp(16) * (1f - clamp01(p1)) + dp(20) * s2);
+        int nVis = (s2 > 0.68f || p1 <= 0.01f) ? View.INVISIBLE : View.VISIBLE;
+        if (mNotifSlot.getVisibility() != nVis) mNotifSlot.setVisibility(nVis);
 
-        // 6. Footer fades and lifts smoothly into place
-        float pf = clamp01((p1 - 0.24f) / 0.76f);
+        // 7. Footer fades and lifts smoothly into place (pinned cleanly at bottom)
+        float pf = clamp01((p1 - 0.22f) / 0.78f);
         mFooterRow.setAlpha(pf);
-        mFooterRow.setTranslationY(dp(14) * (1f - pf));
+        mFooterRow.setTranslationY(dp(12) * (1f - pf));
     }
 
     // ------------------------------------------------------------------
@@ -829,7 +885,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         bg.setColor(0xFF2B2933);
         iv.setBackground(bg);
         iv.setOnClickListener(click);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(32), dp(32)));
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(38)));
         return iv;
     }
 
@@ -839,12 +895,12 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         tv.pill = new LinearLayout(mCtx);
         tv.pill.setOrientation(LinearLayout.HORIZONTAL);
         tv.pill.setGravity(Gravity.CENTER_VERTICAL);
-        tv.pill.setPadding(dp(10), 0, dp(10), 0);
+        tv.pill.setPadding(dp(12), 0, dp(12), 0);
 
         tv.icon = new ImageView(mCtx);
         tv.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(17), dp(17));
-        iLp.rightMargin = dp(8);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        iLp.rightMargin = dp(10);
         tv.pill.addView(tv.icon, iLp);
 
         LinearLayout texts = new LinearLayout(mCtx);
@@ -853,14 +909,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
         tv.title = new TextView(mCtx);
         PixelFont.applyMedium(tv.title);
-        tv.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.3f));
+        tv.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12.2f));
         tv.title.setSingleLine(true);
         tv.title.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(tv.title);
 
         tv.sub = new TextView(mCtx);
         PixelFont.applyRegular(tv.sub);
-        tv.sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(9.4f));
+        tv.sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(9.8f));
         tv.sub.setSingleLine(true);
         tv.sub.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -943,7 +999,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if (ir != 0) tv.icon.setImageResource(ir);
 
         GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(dp(19));
+        bg.setCornerRadius(dp(27));
         if (active) {
             bg.setColor(mAccentColor);
             tv.title.setTextColor(mAccentOnColor);

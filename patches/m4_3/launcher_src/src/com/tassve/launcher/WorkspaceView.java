@@ -40,6 +40,7 @@ final class WorkspaceView extends View {
         void onLaunchApp(AppItem item, int iconLeft, int iconTop, int iconW, int iconH);
         void onLongPressEmpty();
         void onSwipeUpDrawer();
+        void onSwipeDownShade();
         void onScrollProgress(float pageOffset, int pageCount);
         void onLayoutModified();
         void onWidgetTap(WidgetItem widget);
@@ -606,6 +607,14 @@ final class WorkspaceView extends View {
                 }
                 float dx = x - mDownX;
                 float dy = y - mDownY;
+                if (!mDraggingHorizontal && Math.abs(dy) > mTouchSlop * 1.5f && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.25f) {
+                    mHandler.removeCallbacks(mLongPressRunnable);
+                    if (!mSwipeUpTriggered && mCallbacks != null) {
+                        mSwipeUpTriggered = true;
+                        mCallbacks.onSwipeDownShade();
+                    }
+                    return true;
+                }
                 if (!mDraggingHorizontal && Math.abs(dy) > mTouchSlop * 1.6f && dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.3f) {
                     mHandler.removeCallbacks(mLongPressRunnable);
                     if (!mSwipeUpTriggered && mCallbacks != null) {

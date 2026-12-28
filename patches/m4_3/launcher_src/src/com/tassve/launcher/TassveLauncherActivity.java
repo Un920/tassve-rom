@@ -191,6 +191,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             }
 
             @Override
+            public void onSwipeDownShade() {
+                expandNotificationShade();
+            }
+
+            @Override
             public void onScrollProgress(float pageOffset, int pageCount) {
                 if (mPageIndicator != null) {
                     mPageIndicator.setState(pageOffset, pageCount, mTheme.accentColor);
@@ -428,6 +433,45 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             registerReceiver(mSysReceiver, pkgF);
             mReceiversRegistered = true;
         }
+    }
+
+    private void expandNotificationShade() {
+        try {
+            Object sbm = getSystemService("statusbar");
+            if (sbm != null) {
+                java.lang.reflect.Method m = sbm.getClass().getMethod("expandNotificationsPanel");
+                m.invoke(sbm);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private float mRootDownX, mRootDownY;
+    private boolean mRootShadeTriggered;
+
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (mDrawer != null && !mDrawer.isOpen() && mPageManager != null && !mPageManager.isOpen()) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                mRootDownX = ev.getRawX();
+                mRootDownY = ev.getRawY();
+                mRootShadeTriggered = false;
+            } else if (act == MotionEvent.ACTION_MOVE && !mRootShadeTriggered) {
+                float dx = ev.getRawX() - mRootDownX;
+                float dy = ev.getRawY() - mRootDownY;
+                if (dy > mTouchSlop * 2.0f && dy > Math.abs(dx) * 1.4f) {
+                    mRootShadeTriggered = true;
+                    MotionEvent cancel = MotionEvent.obtain(ev);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                    expandNotificationShade();
+                    return true;
+                }
+            }
+        }
+        return super.dispatchTouchEvent(ev);
     }
 
     @Override

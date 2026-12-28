@@ -103,8 +103,32 @@ Addressed two regressions before advancing to M4.7B:
 - Stability: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0`, `LMK_KILLS=0`. (11 `Killing` lines in logcat were standard `ActivityManager` empty-process trims.)
 - Pre-fix backup preserved in `..\artifacts\backups_m4_7a_fix\` (alongside pre-M4.7A backup in `..\artifacts\backups_m4_7a\`).
 
-## 8. Integrity & Cleanup
+## 8. Follow-Up Fix 2 — Recents Direct Transition/Preview, Shade Polish & One UI 8/9 Battery
+
+Resolved all 7 items reported after Fix 1:
+
+1. **App → Recents transition (`Recents.smali` + `recents_*.xml`):** Forced `Recents.toggleRecents()` to always launch via `ActivityOptions.makeCustomAnimation(recents_launch_from_launcher_enter, recents_launch_from_launcher_exit)` instead of KitKat's legacy `makeThumbnailScaleDownAnimation()`, and upgraded `res/anim/recents_*.xml` to `260–300ms` M3-style scale + fade curves paired with `MiniPixelRecentsHelper.animateCarouselOpen()` (`1.12 -> 1.0`, `280ms` M3 Emphasized Decel).
+2. **Direct app → Recents preview (`PixelScreenshotHelper.java`):** Root-caused blank/black cards straight from apps (`glCheckFramebufferStatusOES` / all-black `(0, 4, 0)` `RGB_565` FBO returned by `SurfaceControl.screenshot(90, 120, minLayer, maxLayer)`). Added a 5×5 `isBlank()` check and fallback to full-res `SurfaceControl.screenshot(0, 0)` scaled to `180×240` inside `WindowManagerService.screenshotApplications()`.
+3. **Smooth slow shade drag (`PixelShadeView.java`):** Latched `mDragStartY` when vertical drag engages (zero initial jump), faded underlying `PhoneStatusBarView` out as Stage 0→1 rises (zero clock collision behind header), gated `mBrightSlot`/`mStage2Slot` strictly off while `exp <= 1.005`, clipped `mQsHost`, and restored `mNotifScroll.setVisibility(View.VISIBLE)` on open so live notifications always appear.
+4. **Pull down from anywhere on main homescreen (`WorkspaceView.java`, `TassveLauncherActivity.java`, `AndroidManifest.xml`):** Added `android.permission.EXPAND_STATUS_BAR`, `onSwipeDownShade()` inside `WorkspaceView`, and root `dispatchTouchEvent()` fallback calling `StatusBarManager.expandNotificationsPanel()`.
+5. **Strict Stage-1-first latch (`PixelShadeView.java`):** Tracked `mGestureStartStage` at `ACTION_DOWN`. Gestures starting from closed are strictly clamped to `[0.0, 1.0]` and never fling straight to Stage 2; only a second pull down from Stage 1 expands to Stage 2.
+6. **Full-screen uniform Stage 2 grid (`PixelShadeView.java`):** Expanded `BrightnessPillView` to `38dp`, Stage 1 pills to `48dp`, and Stage 2 pills to uniform `54dp` with `10dp` row gaps and `38dp` circular footer buttons (`~95%` vertical screen utilization on `240×320`). Faded notification stack cleanly out when Stage 2 is full-screen.
+7. **Signal bar alignment & One UI 8/9 horizontal pill battery (`PixelBatteryRenderer.java`, `status_bar.xml`, `signal_cluster_view.xml`):** Replaced vertical battery with a One UI 8/9 horizontal stadium capsule (`26×14dp`, no nub, emerald `#34C759` charging / `#FFFFFF` normal / `#FF5E57` low fill) with dual-pass `clipRect` bold percentage contrast (`#121212` over fill, `#FFFFFF` over track). Re-centered 105 `stat_sys_signal_*` / `stat_sys_wifi_signal_*` PNGs across all density buckets and aligned `signal_cluster_view.xml` vertically (`13.5dp`, `center_vertical`).
+
+### Fix 2 Verification & Artifacts
+- Build & patch: [patches/m4_7a/patch_m4_7a_fix2.py](../patches/m4_7a/patch_m4_7a_fix2.py), [patches/m4_7a/services_src/src/com/android/server/wm/PixelScreenshotHelper.java](../patches/m4_7a/services_src/src/com/android/server/wm/PixelScreenshotHelper.java)
+- Pre-fix2 backup preserved in `..\artifacts\backups_m4_7a_fix2\`.
+- Live screenshots under `..\artifacts\screenshots\`:
+  - `m4_7a_fix2_home.png` (One UI 8/9 green `50` horizontal pill + aligned signal)
+  - `m4_7a_fix2_home_pulldown_notif.png` (middle-of-home pull-down with live SMS card)
+  - `m4_7a_fix2_shade_05_slow.png` (smooth slow drag, status bar faded cleanly)
+  - `m4_7a_fix2_hard_fling_stage1.png` (`y=5->310` in `140ms` stopped cleanly at Stage 1)
+  - `m4_7a_fix2_stage2_uniform.png` (spacious full-screen uniform 2×4 grid + Brightness pill)
+  - `m4_7a_fix2_app_to_recents_settled.png` & `m4_7a_fix2_verify_calc_rec.png` (crisp direct `Settings` and `Calculator` previews straight from app)
+- Cold boot: `16.7 s` steady state (`62.3 s` post-dexopt); SystemUI PSS: `15.1–15.8 MB`; crashes: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0`.
+
+## 9. Integrity & Cleanup
 
 - Emulator stopped cleanly: **`ORPHAN_EMU=NONE`**
-- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, and `..\artifacts\work\m4_3\` cleaned.
+- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, `..\artifacts\work\m4_7a_fix2\`, and `..\artifacts\work\m4_3\` cleaned.
 - Stock `legacy-sdk` API 19 `system.img` SHA-256: `792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158` (**UNCHANGED**)

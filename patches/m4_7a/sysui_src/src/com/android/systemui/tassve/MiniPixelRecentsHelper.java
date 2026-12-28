@@ -280,14 +280,14 @@ public final class MiniPixelRecentsHelper {
         }
         if (container != null) {
             container.animate().cancel();
-            container.setScaleX(1.18f);
-            container.setScaleY(1.18f);
+            container.setScaleX(1.12f);
+            container.setScaleY(1.12f);
             container.setAlpha(0.0f);
             container.animate()
                     .scaleX(1.0f)
                     .scaleY(1.0f)
                     .alpha(1.0f)
-                    .setDuration(300L)
+                    .setDuration(280L)
                     .setInterpolator(PixelPathInterpolator.emphasizedDecel())
                     .start();
         }
