@@ -1,35 +1,48 @@
 package com.tassve.launcher;
 
+import android.app.ActivityManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
-import android.os.Handler;
+import android.os.BatteryManager;
+import android.provider.Settings;
 import android.text.TextPaint;
 import android.text.TextUtils;
+import android.text.format.DateFormat;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.widget.OverScroller;
 
+import java.text.SimpleDateFormat;
+import java.util.Calendar;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
- * Ultra-lean multi-page horizontal swipe pager with VelocityTracker + OverScroller,
- * clean 4x2 / 4x3 icon grid, drag-and-drop move/swap/remove, long-press empty space
- * to open Page Manager, and vertical swipe-up gesture to reveal AppDrawerSheet.
+ * Milestone 4.6A Full-Height 4x4 WorkspaceView (#8, #21, #24):
+ *  - ZERO hardcoded top clock stealing half the screen!
+ *  - Renders real movable/resizable widgets (At a Glance, Stacked Pixel Clock,
+ *    Scalloped Analog Clock, Battery & RAM Pill) directly on the 4x4 grid!
+ *  - Long-press widget enters resize/drag mode (resize handle toggles sizes!)
+ *  - Drag-to-top "× Remove" pill removes icons or widgets cleanly
+ *  - Real-time onScrollProgress(pageOffset, pageCount) drives animated page indicator (#24)
  */
 final class WorkspaceView extends View {
     interface Callbacks {
         void onLaunchApp(AppItem item, int iconLeft, int iconTop, int iconW, int iconH);
         void onLongPressEmpty();
         void onSwipeUpDrawer();
-        void onPageChanged(int pageIndex, int pageCount);
+        void onScrollProgress(float pageOffset, int pageCount);
         void onLayoutModified();
+        void onWidgetTap(WidgetItem widget);
     }
 
     private final LayoutStore mStore;
@@ -41,21 +54,22 @@ final class WorkspaceView extends View {
     private VelocityTracker mVelocity;
     private final int mTouchSlop;
     private final int mMinFlingVel;
-    private final Handler mHandler = new Handler();
+    private final android.os.Handler mHandler = new android.os.Handler();
 
     private int mCurrentPage = 0;
-    private int mRows = 2;
+    private int mBatteryPct = 50;
+    private boolean mBatteryCharging = false;
 
-    // Touch & gesture tracking
-    private float mDownX, mDownY;
-    private float mLastX;
+    private float mDownX, mDownY, mLastX;
     private boolean mDraggingHorizontal = false;
     private boolean mLongPressFired = false;
     private boolean mSwipeUpTriggered = false;
 
-    // Drag-and-drop icon state
+    // Dragging icon OR widget
     private boolean mDraggingIcon = false;
     private AppItem mDragItem = null;
+    private WidgetItem mDragWidget = null;
+    private WidgetItem mSelectedWidget = null; // shows resize frame!
     private int mDragFromPage = -1;
     private int mDragFromSlot = -1;
     private float mDragX, mDragY;
@@ -63,24 +77,43 @@ final class WorkspaceView extends View {
 
     private final Paint mBitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
     private final TextPaint mLabelPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint mRemoveBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint mRemoveTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mPillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint mClockBig = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint mGhostPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mTempRect = new RectF();
     private final Rect mSrcRect = new Rect(0, 0, IconPackManager.ICON_PX, IconPackManager.ICON_PX);
     private final RectF mDstRect = new RectF();
+    private final Path mScallopPath = new Path();
 
     private final Runnable mLongPressRunnable = new Runnable() {
         @Override
         public void run() {
             if (mDraggingHorizontal || mSwipeUpTriggered) return;
             mLongPressFired = true;
-            AppItem hit = hitTestItem(mCurrentPage, mDownX, mDownY);
-            if (hit != null) {
-                startIconDrag(hit, mCurrentPage, mDownX, mDownY);
-            } else if (mCallbacks != null) {
-                mCallbacks.onLongPressEmpty();
+            AppItem hitApp = hitTestItem(mCurrentPage, mDownX, mDownY);
+            if (hitApp != null) {
+                mSelectedWidget = null;
+                startIconDrag(hitApp, mCurrentPage, mDownX, mDownY);
+                return;
             }
+            WidgetItem hitW = hitTestWidget(mCurrentPage, mDownX, mDownY);
+            if (hitW != null) {
+                mSelectedWidget = hitW;
+                mDraggingIcon = true;
+                mDragWidget = hitW;
+                mDragItem = null;
+                mDragFromPage = mCurrentPage;
+                mDragX = mDownX;
+                mDragY = mDownY;
+                mOverRemoveZone = mDownY < 26f;
+                invalidate();
+                return;
+            }
+            mSelectedWidget = null;
+            if (mCallbacks != null) mCallbacks.onLongPressEmpty();
+            invalidate();
         }
     };
 
@@ -97,47 +130,61 @@ final class WorkspaceView extends View {
         mMinFlingVel = vc.getScaledMinimumFlingVelocity();
         mCurrentPage = clampPage(store.mainPage);
 
-        mLabelPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+        Typeface normal = Typeface.create("sans-serif", Typeface.NORMAL);
+
+        mLabelPaint.setTypeface(normal);
         mLabelPaint.setTextSize(8.8f);
         mLabelPaint.setColor(ThemeManager.INK_PRIMARY);
         mLabelPaint.setTextAlign(Paint.Align.CENTER);
         mLabelPaint.setShadowLayer(2.5f, 0f, 1f, 0xCC000000);
 
-        mRemoveBgPaint.setStyle(Paint.Style.FILL);
-        mRemoveBgPaint.setColor(0xDD2B2933);
+        mTextPaint.setTypeface(normal);
+        mTextPaint.setColor(ThemeManager.INK_PRIMARY);
+        mTextPaint.setTextAlign(Paint.Align.CENTER);
 
-        mRemoveTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        mRemoveTextPaint.setTextSize(10f);
-        mRemoveTextPaint.setColor(ThemeManager.INK_PRIMARY);
-        mRemoveTextPaint.setTextAlign(Paint.Align.CENTER);
+        mClockBig.setTypeface(bold);
+        mClockBig.setTextAlign(Paint.Align.CENTER);
+        mClockBig.setShadowLayer(4f, 0f, 1f, 0x99000000);
+
+        mStrokePaint.setStyle(Paint.Style.STROKE);
+        mStrokePaint.setStrokeWidth(1.5f);
 
         mGhostPaint.setAlpha(220);
         mGhostPaint.setFilterBitmap(true);
     }
 
+    void setBatteryState(int pct, boolean charging) {
+        mBatteryPct = pct;
+        mBatteryCharging = charging;
+        invalidate();
+    }
+
     void applyTheme(ThemeManager theme) {
         mTheme = theme;
-        int nextRows = "minimal".equals(theme.clockWidgetStyle) ? 3 : 2;
-        if (nextRows != mRows) {
-            mRows = nextRows;
-            requestLayout();
-        }
         invalidate();
     }
 
     int getMaxSlots() {
-        return LayoutStore.COLS * mRows;
+        return LayoutStore.MAX_SLOTS;
     }
 
     int getCurrentPage() {
         return mCurrentPage;
     }
 
+    void clearWidgetSelection() {
+        if (mSelectedWidget != null) {
+            mSelectedWidget = null;
+            invalidate();
+        }
+    }
+
     void snapToPage(int page) {
         mCurrentPage = clampPage(page);
         mScroller.abortAnimation();
         scrollTo(mCurrentPage * Math.max(1, getWidth()), 0);
-        notifyPageChanged();
+        notifyProgress();
         invalidate();
     }
 
@@ -147,13 +194,16 @@ final class WorkspaceView extends View {
         int targetX = target * w;
         int dx = targetX - getScrollX();
         mCurrentPage = target;
-        mScroller.startScroll(getScrollX(), 0, dx, 0, Math.min(280, Math.max(140, Math.abs(dx))));
-        notifyPageChanged();
+        mScroller.startScroll(getScrollX(), 0, dx, 0, Math.min(260, Math.max(140, Math.abs(dx))));
+        notifyProgress();
         invalidate();
     }
 
-    private void notifyPageChanged() {
-        if (mCallbacks != null) mCallbacks.onPageChanged(mCurrentPage, mStore.pages.size());
+    private void notifyProgress() {
+        if (mCallbacks == null) return;
+        int w = Math.max(1, getWidth());
+        float frac = Math.max(0f, Math.min(mStore.pages.size() - 1, getScrollX() / (float) w));
+        mCallbacks.onScrollProgress(frac, mStore.pages.size());
     }
 
     private int clampPage(int p) {
@@ -167,6 +217,7 @@ final class WorkspaceView extends View {
         if (w > 0) {
             mCurrentPage = clampPage(mCurrentPage);
             scrollTo(mCurrentPage * w, 0);
+            notifyProgress();
         }
     }
 
@@ -174,6 +225,7 @@ final class WorkspaceView extends View {
     public void computeScroll() {
         if (mScroller.computeScrollOffset()) {
             scrollTo(mScroller.getCurrX(), 0);
+            notifyProgress();
             invalidate();
         }
     }
@@ -183,7 +235,7 @@ final class WorkspaceView extends View {
     }
 
     private float cellHeight() {
-        return (getHeight() - 4f) / mRows;
+        return (getHeight() - 8f) / LayoutStore.ROWS;
     }
 
     private RectF iconRectForSlot(int pageIndex, int slot) {
@@ -192,82 +244,282 @@ final class WorkspaceView extends View {
         float cw = cellWidth();
         float ch = cellHeight();
         float cx = pageIndex * getWidth() + 6f + col * cw + cw / 2f;
-        float iconSz = Math.min(IconPackManager.ICON_PX, Math.min(cw - 8f, ch - 16f));
-        float top = 2f + row * ch + Math.max(1f, (ch - iconSz - 14f) / 2f);
+        float iconSz = Math.min(IconPackManager.ICON_PX, Math.min(cw - 8f, ch - 15f));
+        float top = 4f + row * ch + Math.max(1f, (ch - iconSz - 13f) / 2f);
         mDstRect.set(cx - iconSz / 2f, top, cx + iconSz / 2f, top + iconSz);
         return mDstRect;
     }
 
-    private int slotAt(float localX, float localY) {
+    private RectF rectForWidget(int pageIndex, WidgetItem w) {
+        float cw = cellWidth();
+        float ch = cellHeight();
+        float left = pageIndex * getWidth() + 6f + w.col * cw + 3f;
+        float top = 4f + w.row * ch + 3f;
+        float right = left + w.spanX * cw - 6f;
+        float bottom = top + w.spanY * ch - 6f;
+        mTempRect.set(left, top, right, bottom);
+        return mTempRect;
+    }
+
+    private int[] cellAt(float localX, float localY) {
         float cw = cellWidth();
         float ch = cellHeight();
         int col = (int) ((localX - 6f) / cw);
-        int row = (int) ((localY - 2f) / ch);
+        int row = (int) ((localY - 4f) / ch);
         if (col < 0) col = 0;
         if (col >= LayoutStore.COLS) col = LayoutStore.COLS - 1;
         if (row < 0) row = 0;
-        if (row >= mRows) row = mRows - 1;
-        return row * LayoutStore.COLS + col;
+        if (row >= LayoutStore.ROWS) row = LayoutStore.ROWS - 1;
+        return new int[]{col, row};
     }
 
     private AppItem hitTestItem(int pageIdx, float localX, float localY) {
         if (pageIdx < 0 || pageIdx >= mStore.pages.size()) return null;
-        float cw = cellWidth();
-        float ch = cellHeight();
         if (localX < 6f || localX > getWidth() - 6f || localY < 0f || localY > getHeight()) return null;
-        int col = (int) ((localX - 6f) / cw);
-        int row = (int) ((localY - 2f) / ch);
-        if (col < 0 || col >= LayoutStore.COLS || row < 0 || row >= mRows) return null;
-        int targetSlot = row * LayoutStore.COLS + col;
+        int[] cr = cellAt(localX, localY);
+        int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
         for (AppItem it : mStore.pages.get(pageIdx)) {
             if (it.slot == targetSlot) return it;
         }
         return null;
     }
 
+    private WidgetItem hitTestWidget(int pageIdx, float localX, float localY) {
+        if (pageIdx < 0 || pageIdx >= mStore.widgets.size()) return null;
+        int[] cr = cellAt(localX, localY);
+        for (WidgetItem w : mStore.widgets.get(pageIdx)) {
+            if (w.occupies(cr[0], cr[1])) return w;
+        }
+        return null;
+    }
+
+    private boolean hitResizeHandle(int pageIdx, WidgetItem w, float localX, float localY) {
+        RectF r = rectForWidget(pageIdx, w);
+        float rx = r.right - pageIdx * getWidth();
+        float ry = r.bottom;
+        return Math.abs(localX - rx) <= 18f && Math.abs(localY - ry) <= 18f;
+    }
+
     private void startIconDrag(AppItem item, int pageIdx, float x, float y) {
         mDraggingIcon = true;
         mDragItem = item;
+        mDragWidget = null;
         mDragFromPage = pageIdx;
         mDragFromSlot = item.slot;
         mDragX = x;
         mDragY = y;
-        mOverRemoveZone = y < 24f;
+        mOverRemoveZone = y < 26f;
         invalidate();
     }
 
-    private void finishIconDrag(float x, float y) {
-        if (mDragItem != null && mDragFromPage >= 0 && mDragFromPage < mStore.pages.size()) {
+    private void finishDrag(float x, float y) {
+        if (mDragWidget != null && mDragFromPage >= 0 && mDragFromPage < mStore.widgets.size()) {
+            List<WidgetItem> wl = mStore.widgets.get(mDragFromPage);
+            if (mOverRemoveZone) {
+                wl.remove(mDragWidget);
+                mSelectedWidget = null;
+                mStore.save();
+                if (mCallbacks != null) mCallbacks.onLayoutModified();
+            } else {
+                int[] cr = cellAt(x, y);
+                int nc = Math.max(0, Math.min(LayoutStore.COLS - mDragWidget.spanX, cr[0]));
+                int nr = Math.max(0, Math.min(LayoutStore.ROWS - mDragWidget.spanY, cr[1]));
+                if (mStore.isRectFree(mDragFromPage, nc, nr, mDragWidget.spanX, mDragWidget.spanY, mDragWidget)) {
+                    mDragWidget.col = nc;
+                    mDragWidget.row = nr;
+                    mStore.save();
+                    if (mCallbacks != null) mCallbacks.onLayoutModified();
+                }
+            }
+        } else if (mDragItem != null && mDragFromPage >= 0 && mDragFromPage < mStore.pages.size()) {
             List<AppItem> page = mStore.pages.get(mDragFromPage);
             if (mOverRemoveZone) {
                 page.remove(mDragItem);
                 mStore.save();
                 if (mCallbacks != null) mCallbacks.onLayoutModified();
             } else {
-                int targetSlot = slotAt(x, y);
-                if (targetSlot != mDragFromSlot) {
-                    AppItem occupant = null;
-                    for (AppItem it : page) {
-                        if (it != mDragItem && it.slot == targetSlot) {
-                            occupant = it;
-                            break;
-                        }
-                    }
-                    if (occupant != null) {
-                        occupant.slot = mDragFromSlot;
-                    }
+                int[] cr = cellAt(x, y);
+                int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
+                if (targetSlot != mDragFromSlot && mStore.isCellFree(mDragFromPage, cr[0], cr[1], null, mDragItem)) {
                     mDragItem.slot = targetSlot;
                     mStore.save();
                     if (mCallbacks != null) mCallbacks.onLayoutModified();
+                } else if (targetSlot != mDragFromSlot) {
+                    // Swap with another icon if not occupied by a widget
+                    AppItem occ = null;
+                    for (AppItem it : page) {
+                        if (it != mDragItem && it.slot == targetSlot) { occ = it; break; }
+                    }
+                    if (occ != null) {
+                        occ.slot = mDragFromSlot;
+                        mDragItem.slot = targetSlot;
+                        mStore.save();
+                        if (mCallbacks != null) mCallbacks.onLayoutModified();
+                    }
                 }
             }
         }
         mDraggingIcon = false;
         mDragItem = null;
+        mDragWidget = null;
         mDragFromPage = -1;
         mDragFromSlot = -1;
         mOverRemoveZone = false;
         invalidate();
+    }
+
+    /** Renders a miniature page preview card directly into a Canvas for Pixel Overview (#9)! */
+    void renderMiniPage(Canvas canvas, int pageIdx, float width, float height) {
+        if (pageIdx < 0 || pageIdx >= mStore.pages.size()) return;
+        float sx = width / Math.max(1f, getWidth());
+        float sy = height / Math.max(1f, getHeight());
+        canvas.save();
+        canvas.scale(sx, sy);
+        canvas.translate(-pageIdx * getWidth(), 0);
+        drawPageContent(canvas, pageIdx);
+        canvas.restore();
+    }
+
+    private void drawPageContent(Canvas canvas, int p) {
+        // Draw widgets on this page
+        if (p < mStore.widgets.size()) {
+            for (WidgetItem wt : mStore.widgets.get(p)) {
+                if (mDraggingIcon && wt == mDragWidget) continue;
+                RectF r = rectForWidget(p, wt);
+                drawWidget(canvas, wt, r, wt == mSelectedWidget);
+            }
+        }
+        // Draw app icons on this page
+        float cw = cellWidth();
+        for (AppItem it : mStore.pages.get(p)) {
+            if (it.slot < 0 || it.slot >= LayoutStore.MAX_SLOTS) continue;
+            if (mDraggingIcon && it == mDragItem) continue;
+            RectF dst = iconRectForSlot(p, it.slot);
+            Bitmap bmp = mIcons.getIcon(it, mTheme);
+            if (bmp != null) {
+                canvas.drawBitmap(bmp, mSrcRect, dst, mBitmapPaint);
+            }
+            CharSequence ellip = TextUtils.ellipsize(it.label, mLabelPaint, cw - 3f, TextUtils.TruncateAt.END);
+            canvas.drawText(ellip, 0, ellip.length(), dst.centerX(), dst.bottom + 10.5f, mLabelPaint);
+        }
+    }
+
+    private void drawWidget(Canvas canvas, WidgetItem wt, RectF r, boolean selected) {
+        Calendar cal = Calendar.getInstance();
+        Date now = cal.getTime();
+        boolean is24 = DateFormat.is24HourFormat(getContext());
+
+        if (WidgetItem.TYPE_STACKED_CLOCK.equals(wt.type)) {
+            float hPx = r.height();
+            boolean showDate = (wt.spanY >= 2 && wt.spanX >= 3);
+            float datePad = showDate ? 18f : 0f;
+            float availH = Math.max(20f, hPx - datePad);
+            float fontSize = Math.min(availH * 0.50f, r.width() * 0.32f);
+            mClockBig.setTextSize(fontSize);
+            float cx = r.centerX();
+            float bodyTop = r.top + datePad;
+            float topY = bodyTop + fontSize * 0.86f;
+            float botY = topY + fontSize * 0.86f;
+
+            if (showDate) {
+                mTextPaint.setTextSize(9.5f);
+                mTextPaint.setColor(0xDDF4EFF4);
+                mTextPaint.setShadowLayer(2f, 0f, 1f, 0xCC000000);
+                String glance = new SimpleDateFormat("EEE, MMM d", Locale.US).format(now)
+                        + "  ·  " + (mBatteryCharging ? "↑" : "") + mBatteryPct + "%";
+                canvas.drawText(glance, cx, r.top + 12f, mTextPaint);
+                mTextPaint.clearShadowLayer();
+            }
+
+            mClockBig.setColor(mTheme.accentColor);
+            canvas.drawText(new SimpleDateFormat(is24 ? "HH" : "hh", Locale.US).format(now), cx, topY, mClockBig);
+            mClockBig.setColor(ThemeManager.INK_PRIMARY);
+            canvas.drawText(new SimpleDateFormat("mm", Locale.US).format(now), cx, botY, mClockBig);
+        } else if (WidgetItem.TYPE_SCALLOPED_CLOCK.equals(wt.type)) {
+            float cx = r.centerX();
+            float cy = r.centerY();
+            float baseR = Math.min(r.width(), r.height()) * 0.40f;
+            float amp = baseR * 0.11f;
+            mScallopPath.reset();
+            for (int i = 0; i <= 72; i++) {
+                double th = 2.0 * Math.PI * i / 72.0;
+                double rad = baseR + amp * Math.cos(12.0 * th);
+                float px = cx + (float) (rad * Math.cos(th));
+                float py = cy + (float) (rad * Math.sin(th));
+                if (i == 0) mScallopPath.moveTo(px, py);
+                else mScallopPath.lineTo(px, py);
+            }
+            mScallopPath.close();
+            mPillPaint.setColor(mTheme.accentTonalSurface(0xE61D1B24, 0.22f));
+            canvas.drawPath(mScallopPath, mPillPaint);
+            mStrokePaint.setColor(0x55FFFFFF);
+            mStrokePaint.setStrokeWidth(1.2f);
+            canvas.drawPath(mScallopPath, mStrokePaint);
+
+            double hAng = Math.toRadians(((cal.get(Calendar.HOUR) % 12) + cal.get(Calendar.MINUTE) / 60.0) * 30.0 - 90.0);
+            mStrokePaint.setColor(ThemeManager.INK_PRIMARY);
+            mStrokePaint.setStrokeWidth(4.0f);
+            mStrokePaint.setStrokeCap(Paint.Cap.ROUND);
+            canvas.drawLine(cx, cy, cx + (float) Math.cos(hAng) * baseR * 0.50f, cy + (float) Math.sin(hAng) * baseR * 0.50f, mStrokePaint);
+
+            double mAng = Math.toRadians(cal.get(Calendar.MINUTE) * 6.0 - 90.0);
+            mStrokePaint.setColor(mTheme.accentColor);
+            mStrokePaint.setStrokeWidth(2.8f);
+            canvas.drawLine(cx, cy, cx + (float) Math.cos(mAng) * baseR * 0.76f, cy + (float) Math.sin(mAng) * baseR * 0.76f, mStrokePaint);
+
+            mPillPaint.setColor(mTheme.accentColor);
+            canvas.drawCircle(cx, cy, 3f, mPillPaint);
+        } else if (WidgetItem.TYPE_AT_A_GLANCE.equals(wt.type)) {
+            mTextPaint.setTextAlign(Paint.Align.LEFT);
+            mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            mTextPaint.setTextSize(12.5f);
+            mTextPaint.setColor(ThemeManager.INK_PRIMARY);
+            mTextPaint.setShadowLayer(3f, 0f, 1f, 0xBB000000);
+            canvas.drawText(new SimpleDateFormat("EEE, MMM d", Locale.US).format(now),
+                    r.left + 6f, r.centerY() - 1f, mTextPaint);
+
+            mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+            mTextPaint.setTextSize(9.5f);
+            mTextPaint.setColor(0xFFDCD6E6);
+            String alarm = Settings.System.getString(getContext().getContentResolver(),
+                    Settings.System.NEXT_ALARM_FORMATTED);
+            String sub = (mBatteryCharging ? "↑" : "") + mBatteryPct + "%";
+            if (alarm != null && alarm.trim().length() > 0) sub += "  ·  " + alarm.trim();
+            canvas.drawText(sub, r.left + 6f, r.centerY() + 12f, mTextPaint);
+            mTextPaint.clearShadowLayer();
+            mTextPaint.setTextAlign(Paint.Align.CENTER);
+        } else {
+            // Battery & RAM pill widget
+            mPillPaint.setColor(0xCC1D1B24);
+            canvas.drawRoundRect(r, 14f, 14f, mPillPaint);
+            mStrokePaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x66));
+            mStrokePaint.setStrokeWidth(1.2f);
+            canvas.drawRoundRect(r, 14f, 14f, mStrokePaint);
+
+            String memStr = "RAM";
+            try {
+                ActivityManager am = (ActivityManager) getContext().getSystemService(Context.ACTIVITY_SERVICE);
+                ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+                if (am != null) {
+                    am.getMemoryInfo(mi);
+                    memStr = Math.round(mi.availMem / (1024f * 1024f)) + " MB free";
+                }
+            } catch (Throwable ignored) {
+            }
+            mTextPaint.setTextSize(10.5f);
+            mTextPaint.setColor(mTheme.accentColor);
+            canvas.drawText((mBatteryCharging ? "↑" : "") + mBatteryPct + "%  ·  " + memStr,
+                    r.centerX(), r.centerY() + 4f, mTextPaint);
+        }
+
+        // Long-press resize frame + bottom-right resize knob!
+        if (selected) {
+            mStrokePaint.setColor(mTheme.accentColor);
+            mStrokePaint.setStrokeWidth(2f);
+            canvas.drawRoundRect(r, 12f, 12f, mStrokePaint);
+            mPillPaint.setColor(mTheme.accentColor);
+            canvas.drawCircle(r.right, r.bottom, 6f, mPillPaint);
+        }
     }
 
     @Override
@@ -276,45 +528,41 @@ final class WorkspaceView extends View {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        int pageCount = mStore.pages.size();
-        float cw = cellWidth();
         float scrollX = getScrollX();
-
-        for (int p = 0; p < pageCount; p++) {
+        for (int p = 0; p < mStore.pages.size(); p++) {
             float pageLeft = p * w;
             if (pageLeft + w < scrollX - 2 || pageLeft > scrollX + w + 2) continue;
-
-            List<AppItem> items = mStore.pages.get(p);
-            for (AppItem it : items) {
-                if (it.slot < 0 || it.slot >= getMaxSlots()) continue;
-                if (mDraggingIcon && it == mDragItem) continue;
-
-                RectF dst = iconRectForSlot(p, it.slot);
-                Bitmap bmp = mIcons.getIcon(it, mTheme);
-                if (bmp != null) {
-                    canvas.drawBitmap(bmp, mSrcRect, dst, mBitmapPaint);
-                }
-                CharSequence ellip = TextUtils.ellipsize(it.label, mLabelPaint, cw - 3f, TextUtils.TruncateAt.END);
-                canvas.drawText(ellip, 0, ellip.length(), dst.centerX(), dst.bottom + 11f, mLabelPaint);
-            }
+            drawPageContent(canvas, p);
         }
 
-        // Draw active drag-and-drop overlay
-        if (mDraggingIcon && mDragItem != null) {
-            float pillW = 92f;
+        // Drag-to-remove pill + ghost preview
+        if (mDraggingIcon && (mDragItem != null || mDragWidget != null)) {
+            float pillW = 94f;
             float pillTop = 2f;
-            mTempRect.set(scrollX + w / 2f - pillW / 2f, pillTop, scrollX + w / 2f + pillW / 2f, pillTop + 20f);
-            mRemoveBgPaint.setColor(mOverRemoveZone ? 0xE6B3261E : 0xDD1D1B24);
-            canvas.drawRoundRect(mTempRect, 10f, 10f, mRemoveBgPaint);
-            mRemoveTextPaint.setColor(mOverRemoveZone ? 0xFFFFFFFF : mTheme.accentColor);
-            canvas.drawText("×  Remove", scrollX + w / 2f, pillTop + 13.5f, mRemoveTextPaint);
+            mTempRect.set(scrollX + w / 2f - pillW / 2f, pillTop, scrollX + w / 2f + pillW / 2f, pillTop + 22f);
+            mPillPaint.setColor(mOverRemoveZone ? 0xE6B3261E : 0xEE1D1B24);
+            canvas.drawRoundRect(mTempRect, 11f, 11f, mPillPaint);
+            mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+            mTextPaint.setTextSize(10f);
+            mTextPaint.setColor(mOverRemoveZone ? 0xFFFFFFFF : mTheme.accentColor);
+            canvas.drawText("×  Remove", scrollX + w / 2f, pillTop + 14.5f, mTextPaint);
+            mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
 
-            Bitmap bmp = mIcons.getIcon(mDragItem, mTheme);
-            if (bmp != null) {
-                float sz = IconPackManager.ICON_PX + 6f;
-                mDstRect.set(scrollX + mDragX - sz / 2f, mDragY - sz / 2f,
-                        scrollX + mDragX + sz / 2f, mDragY + sz / 2f);
-                canvas.drawBitmap(bmp, mSrcRect, mDstRect, mGhostPaint);
+            if (mDragItem != null) {
+                Bitmap bmp = mIcons.getIcon(mDragItem, mTheme);
+                if (bmp != null) {
+                    float sz = IconPackManager.ICON_PX + 6f;
+                    mDstRect.set(scrollX + mDragX - sz / 2f, mDragY - sz / 2f,
+                            scrollX + mDragX + sz / 2f, mDragY + sz / 2f);
+                    canvas.drawBitmap(bmp, mSrcRect, mDstRect, mGhostPaint);
+                }
+            } else if (mDragWidget != null) {
+                float ww = mDragWidget.spanX * cellWidth() * 0.6f;
+                float hh = mDragWidget.spanY * cellHeight() * 0.6f;
+                mTempRect.set(scrollX + mDragX - ww / 2f, mDragY - hh / 2f,
+                        scrollX + mDragX + ww / 2f, mDragY + hh / 2f);
+                mPillPaint.setColor(0x66D0BCFF);
+                canvas.drawRoundRect(mTempRect, 12f, 12f, mPillPaint);
             }
         }
     }
@@ -337,6 +585,14 @@ final class WorkspaceView extends View {
                 mLongPressFired = false;
                 mSwipeUpTriggered = false;
                 mHandler.removeCallbacks(mLongPressRunnable);
+
+                // If a widget resize handle is tapped, cycle its size immediately!
+                if (mSelectedWidget != null && hitResizeHandle(mCurrentPage, mSelectedWidget, x, y)) {
+                    mSelectedWidget.toggleSize(LayoutStore.COLS, LayoutStore.ROWS);
+                    mStore.save();
+                    invalidate();
+                    return true;
+                }
                 mHandler.postDelayed(mLongPressRunnable, ViewConfiguration.getLongPressTimeout());
                 return true;
 
@@ -344,7 +600,7 @@ final class WorkspaceView extends View {
                 if (mDraggingIcon) {
                     mDragX = x;
                     mDragY = y;
-                    mOverRemoveZone = y < 24f;
+                    mOverRemoveZone = y < 26f;
                     invalidate();
                     return true;
                 }
@@ -360,15 +616,17 @@ final class WorkspaceView extends View {
                 }
                 if (!mDraggingHorizontal && Math.abs(dx) > mTouchSlop && Math.abs(dx) >= Math.abs(dy)) {
                     mHandler.removeCallbacks(mLongPressRunnable);
+                    mSelectedWidget = null;
                     mDraggingHorizontal = true;
                 }
                 if (mDraggingHorizontal) {
                     float step = mLastX - x;
                     int maxScroll = Math.max(0, (mStore.pages.size() - 1) * getWidth());
                     int target = Math.round(getScrollX() + step);
-                    if (target < -16) target = -16;
-                    if (target > maxScroll + 16) target = maxScroll + 16;
+                    if (target < -18) target = -18;
+                    if (target > maxScroll + 18) target = maxScroll + 18;
                     scrollTo(target, 0);
+                    notifyProgress();
                 }
                 mLastX = x;
                 return true;
@@ -376,27 +634,32 @@ final class WorkspaceView extends View {
             case MotionEvent.ACTION_UP:
                 mHandler.removeCallbacks(mLongPressRunnable);
                 if (mDraggingIcon) {
-                    finishIconDrag(x, y);
+                    finishDrag(x, y);
                 } else if (mDraggingHorizontal) {
                     mVelocity.computeCurrentVelocity(1000);
                     float vx = mVelocity.getXVelocity();
                     int w = Math.max(1, getWidth());
                     int page = mCurrentPage;
-                    if (vx < -mMinFlingVel * 3 && page < mStore.pages.size() - 1) {
-                        page++;
-                    } else if (vx > mMinFlingVel * 3 && page > 0) {
-                        page--;
-                    } else {
-                        page = Math.round(getScrollX() / (float) w);
-                    }
+                    if (vx < -mMinFlingVel * 3 && page < mStore.pages.size() - 1) page++;
+                    else if (vx > mMinFlingVel * 3 && page > 0) page--;
+                    else page = Math.round(getScrollX() / (float) w);
                     smoothScrollToPage(page);
                 } else if (!mLongPressFired && !mSwipeUpTriggered) {
                     AppItem hit = hitTestItem(mCurrentPage, x, y);
                     if (hit != null && mCallbacks != null) {
+                        mSelectedWidget = null;
                         RectF r = iconRectForSlot(mCurrentPage, hit.slot);
                         int screenLeft = Math.round(r.left - mCurrentPage * getWidth());
                         mCallbacks.onLaunchApp(hit, screenLeft, Math.round(r.top),
                                 Math.round(r.width()), Math.round(r.height()));
+                    } else {
+                        WidgetItem hw = hitTestWidget(mCurrentPage, x, y);
+                        if (hw != null && mCallbacks != null) {
+                            mSelectedWidget = null;
+                            mCallbacks.onWidgetTap(hw);
+                        } else {
+                            clearWidgetSelection();
+                        }
                     }
                 }
                 recycleVelocity();
@@ -407,6 +670,7 @@ final class WorkspaceView extends View {
                 if (mDraggingIcon) {
                     mDraggingIcon = false;
                     mDragItem = null;
+                    mDragWidget = null;
                     invalidate();
                 } else if (mDraggingHorizontal) {
                     smoothScrollToPage(mCurrentPage);

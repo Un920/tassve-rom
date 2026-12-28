@@ -7,6 +7,8 @@ import android.content.res.Resources;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
+import android.graphics.ColorMatrix;
+import android.graphics.ColorMatrixColorFilter;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
@@ -20,9 +22,13 @@ import android.util.LruCache;
 import java.util.HashMap;
 
 /**
- * Lean shared icon cache rendering 36x36px LDPI icons with selectable shape masks
- * (circle | squircle | rounded_square | square), Material You themed-icon tinting,
- * and built-in Material Symbols Rounded drawables for core system apps.
+ * Milestone 4.6A IconPackManager (#16):
+ *  - Maps ALL core + custom TassVE apps (clock, calculator, music, style, etc.)
+ *  - Renders SVG-rasterized Material Symbols full-color icons
+ *  - FIXES solid-blob monochrome bug: EVERY app in themed mode renders a TRUE
+ *    transparent-background monochrome glyph tinted with accent over tonal dark
+ *    container (#2A2638) — unknown apps use desaturated luminance tinting,
+ *    NEVER SRC_ATOP over an opaque square!
  */
 final class IconPackManager {
     static final int ICON_PX = 36;
@@ -42,7 +48,6 @@ final class IconPackManager {
         mContext = context.getApplicationContext();
         mPm = mContext.getPackageManager();
         mRes = mContext.getResources();
-        // ~40 icons * 36 * 36 * 4 bytes = ~207 KB max cache
         mCache = new LruCache<String, Bitmap>(48) {
             @Override
             protected int sizeOf(String key, Bitmap value) {
@@ -51,6 +56,7 @@ final class IconPackManager {
         };
         mMaskPaint.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.DST_IN));
 
+        // Core Android apps
         mPkgMap.put("com.android.dialer", "phone");
         mPkgMap.put("com.android.phone", "phone");
         mPkgMap.put("com.android.contacts", "contacts");
@@ -59,6 +65,7 @@ final class IconPackManager {
         mPkgMap.put("com.android.camera2", "camera");
         mPkgMap.put("com.android.camera", "camera");
         mPkgMap.put("com.android.gallery3d", "gallery");
+        mPkgMap.put("com.android.gallery", "gallery");
         mPkgMap.put("com.android.deskclock", "clock");
         mPkgMap.put("com.android.calculator2", "calculator");
         mPkgMap.put("com.android.settings", "settings");
@@ -67,6 +74,13 @@ final class IconPackManager {
         mPkgMap.put("com.android.email", "email");
         mPkgMap.put("com.android.music", "music");
         mPkgMap.put("com.android.soundrecorder", "recorder");
+        mPkgMap.put("com.android.filemanager", "files");
+
+        // Custom TassVE apps (fixes M4.4/M4.5 solid-blob monochrome bug!)
+        mPkgMap.put("com.tassve.clock", "clock");
+        mPkgMap.put("com.tassve.calculator", "calculator");
+        mPkgMap.put("com.tassve.music", "music");
+        mPkgMap.put("com.tassve.style", "style");
     }
 
     void syncTheme(ThemeManager theme) {
@@ -94,10 +108,10 @@ final class IconPackManager {
         Bitmap out = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(out);
 
-        String packName = resolvePackName(item.packageName, item.className);
+        String packName = resolvePackName(item.packageName, item.className, item.label);
         if (theme.themedIcons) {
-            // Tonal dark container tinted subtly with active accent
-            int containerColor = theme.accentTonalSurface(ThemeManager.SURFACE_CARD, 0.22f);
+            // Tonal dark container matching 02_pixel_preview_3x.png (#2A2638 subtle accent tint)
+            int containerColor = theme.accentTonalSurface(0xFF24212E, 0.16f);
             Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
             bg.setColor(containerColor);
             c.drawRect(0, 0, ICON_PX, ICON_PX, bg);
@@ -107,14 +121,14 @@ final class IconPackManager {
                 if (mono != null) {
                     Paint tint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
                     tint.setColorFilter(new PorterDuffColorFilter(theme.accentColor, PorterDuff.Mode.SRC_IN));
-                    Rect dst = new Rect(1, 1, ICON_PX - 1, ICON_PX - 1);
+                    Rect dst = new Rect(0, 0, ICON_PX, ICON_PX);
                     c.drawBitmap(mono, null, dst, tint);
                     mono.recycle();
                     applyMask(c);
                     return out;
                 }
             }
-            // Fallback for unknown apps in themed mode: subtle tinted silhouette inside tonal pill
+            // Safe fallback for unmapped apps: desaturated luminance render (ZERO solid blob!)
             Drawable sys = loadSystemIcon(item);
             if (sys != null) {
                 Bitmap tmp = Bitmap.createBitmap(ICON_PX, ICON_PX, Bitmap.Config.ARGB_8888);
@@ -122,16 +136,20 @@ final class IconPackManager {
                 int pad = 7;
                 sys.setBounds(pad, pad, ICON_PX - pad, ICON_PX - pad);
                 sys.draw(tc);
-                Paint tint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-                tint.setColorFilter(new PorterDuffColorFilter(theme.accentColor, PorterDuff.Mode.SRC_ATOP));
-                c.drawBitmap(tmp, 0, 0, tint);
+
+                ColorMatrix cm = new ColorMatrix();
+                cm.setSaturation(0f);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+                p.setColorFilter(new ColorMatrixColorFilter(cm));
+                p.setAlpha(210);
+                c.drawBitmap(tmp, 0, 0, p);
                 tmp.recycle();
             }
             applyMask(c);
             return out;
         }
 
-        // Full-color mode: prefer built-in Material Symbols Rounded icon pack
+        // Full-color mode: SVG-rasterized Material Symbols badge
         if (packName != null) {
             Bitmap custom = loadResBitmap("ic_app_" + packName);
             if (custom != null) {
@@ -142,7 +160,7 @@ final class IconPackManager {
             }
         }
 
-        // Fallback: place legacy system icon cleanly inside subtle dark surface badge
+        // Legacy fallback
         Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         bg.setColor(0xFF23212C);
         c.drawRect(0, 0, ICON_PX, ICON_PX, bg);
@@ -162,14 +180,26 @@ final class IconPackManager {
         }
     }
 
-    private String resolvePackName(String pkg, String cls) {
+    private String resolvePackName(String pkg, String cls, String label) {
+        if (mPkgMap.containsKey(pkg)) return mPkgMap.get(pkg);
         if (cls != null) {
             String low = cls.toLowerCase();
             if (low.contains("gallery")) return "gallery";
             if (low.contains("camera")) return "camera";
             if (low.contains("dialtacts") || low.contains("dialer")) return "phone";
+            if (low.contains("calculator")) return "calculator";
+            if (low.contains("clock") || low.contains("alarm")) return "clock";
+            if (low.contains("music")) return "music";
+            if (low.contains("style") || low.contains("wallpaper")) return "style";
         }
-        if (mPkgMap.containsKey(pkg)) return mPkgMap.get(pkg);
+        if (label != null) {
+            String ll = label.toLowerCase();
+            if (ll.contains("wallpaper") || ll.contains("style")) return "style";
+            if (ll.contains("calculator")) return "calculator";
+            if (ll.contains("clock")) return "clock";
+            if (ll.contains("music")) return "music";
+            if (ll.contains("files")) return "files";
+        }
         return null;
     }
 
@@ -212,7 +242,6 @@ final class IconPackManager {
             float r = size * 0.24f;
             c.drawRoundRect(new RectF(inset, inset, size - inset, size - inset), r, r, p);
         } else {
-            // Smooth Material You squircle (superellipse exponent n=3.6)
             Path path = new Path();
             float rad = s / 2f;
             float n = 3.6f;

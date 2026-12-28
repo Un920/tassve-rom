@@ -18,7 +18,9 @@ import android.graphics.Path;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
+import android.os.BatteryManager;
 import android.os.Bundle;
+import android.provider.AlarmClock;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -33,11 +35,18 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.InputStream;
+import java.util.ArrayList;
 import java.util.List;
 
 /**
- * Ultra-lean zero-dependency Mini Pixel Home launcher (com.tassve.launcher).
- * Pure API 19 android.* framework classes, < 250 KB APK, sub-8 MB RAM target.
+ * Milestone 4.6A TassVELauncher:
+ *  - Translucent status bar with wallpaper flowing continuously behind (#1)
+ *  - Full-height unclipped 4x4 grid with real movable/resizable widgets (#8, #21)
+ *  - Pixel zoom-out Home Overview with live miniature page previews (#9)
+ *  - Animated dot-to-pill PageIndicatorView driven by real-time scroll offset (#24)
+ *  - Interactive visibly-frosted AppDrawerSheet with swipe-down-to-close (#15, #22, #23)
+ *  - Genuine SVG Material Symbols icons + zero solid-blob monochrome icons (#16)
+ *  - Smooth ActivityOptions scale-up origin animations (#18)
  */
 public final class TassveLauncherActivity extends Activity implements ThemeManager.Listener {
     private static final int REQ_PICK_GALLERY = 1043;
@@ -48,11 +57,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     private LayoutStore mStore;
 
     private LinearLayout mHomeLayer;
-    private PixelWidgetHost mWidgetHost;
     private LinearLayout mSearchPill;
     private TextView mSearchLabel;
     private WorkspaceView mWorkspace;
-    private LinearLayout mPageDots;
+    private PageIndicatorView mPageIndicator;
     private LinearLayout mDockCapsule;
     private AppDrawerSheet mDrawer;
     private PageManagerOverlay mPageManager;
@@ -70,6 +78,18 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             if (Intent.ACTION_WALLPAPER_CHANGED.equals(action)) {
                 mBlur.invalidate();
                 if (mDrawer != null) mDrawer.refreshBlur();
+            } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
+                int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int sc = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                int st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                int pct = (lvl >= 0 && sc > 0) ? Math.round(lvl * 100f / sc) : 50;
+                boolean chg = (st == BatteryManager.BATTERY_STATUS_CHARGING
+                        || st == BatteryManager.BATTERY_STATUS_FULL);
+                if (mWorkspace != null) mWorkspace.setBatteryState(pct, chg);
+            } else if (Intent.ACTION_TIME_TICK.equals(action)
+                    || Intent.ACTION_TIME_CHANGED.equals(action)
+                    || Intent.ACTION_TIMEZONE_CHANGED.equals(action)) {
+                if (mWorkspace != null) mWorkspace.invalidate();
             } else {
                 reloadAppsAndViews();
             }
@@ -94,25 +114,19 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mStore.load(installed);
 
         FrameLayout root = new FrameLayout(this);
+        root.setClipChildren(false);
+        root.setClipToPadding(false);
 
-        // 1. Main Home layer
+        // 1. Main Home layer (zero hardcoded clock header!)
         mHomeLayer = new LinearLayout(this);
         mHomeLayer.setOrientation(LinearLayout.VERTICAL);
-        mHomeLayer.setPadding(0, mStatusBarHeight + 3, 0, 8);
+        mHomeLayer.setClipChildren(false);
+        mHomeLayer.setClipToPadding(false);
+        mHomeLayer.setPadding(0, mStatusBarHeight + 4, 0, 8);
         root.addView(mHomeLayer, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // Top Pixel Widget Host (At a Glance + Stacked / Scalloped / Minimal)
-        mWidgetHost = new PixelWidgetHost(this, mTheme, new PixelWidgetHost.Callbacks() {
-            @Override
-            public void onLongPressWidget() {
-                showClockStylePicker();
-            }
-        });
-        mHomeLayer.addView(mWidgetHost, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, mWidgetHost.desiredHeightPx()));
-
-        // Optional local search bar pill (hidden by default: tassve_show_search_bar=0)
+        // Optional local search bar pill (tassve_show_search_bar=1)
         mSearchPill = new LinearLayout(this);
         mSearchPill.setOrientation(LinearLayout.HORIZONTAL);
         mSearchPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -151,7 +165,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         });
         mHomeLayer.addView(mSearchPill, spLp);
 
-        // Multi-page swipeable workspace grid
+        // Full-height unclipped 4x4 Workspace (movable/resizable widgets + app icons!)
         mWorkspace = new WorkspaceView(this, mStore, mIcons, mTheme, new WorkspaceView.Callbacks() {
             @Override
             public void onLaunchApp(AppItem item, int iconLeft, int iconTop, int iconW, int iconH) {
@@ -169,19 +183,42 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             }
 
             @Override
-            public void onPageChanged(int pageIndex, int pageCount) {
-                renderPageDots(pageIndex, pageCount);
+            public void onScrollProgress(float pageOffset, int pageCount) {
+                if (mPageIndicator != null) {
+                    mPageIndicator.setState(pageOffset, pageCount, mTheme.accentColor);
+                }
             }
 
             @Override
             public void onLayoutModified() {
                 if (mPageManager.isOpen()) mPageManager.rebuild();
             }
+
+            @Override
+            public void onWidgetTap(WidgetItem widget) {
+                try {
+                    if (WidgetItem.TYPE_STACKED_CLOCK.equals(widget.type)
+                            || WidgetItem.TYPE_SCALLOPED_CLOCK.equals(widget.type)) {
+                        Intent i = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } else if (WidgetItem.TYPE_BATTERY_PILL.equals(widget.type)) {
+                        Intent i = new Intent(Intent.ACTION_POWER_USAGE_SUMMARY);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } else {
+                        Intent i = new Intent(Settings.ACTION_SETTINGS);
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    }
+                } catch (Exception ignored) {
+                }
+            }
         });
         mHomeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Page indicator dots + subtle drawer upward chevron
+        // Animated Pixel dot-to-pill page indicator (#24) + subtle drawer chevron
         LinearLayout indicatorRow = new LinearLayout(this);
         indicatorRow.setOrientation(LinearLayout.VERTICAL);
         indicatorRow.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -192,21 +229,19 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             }
         });
 
-        mPageDots = new LinearLayout(this);
-        mPageDots.setOrientation(LinearLayout.HORIZONTAL);
-        mPageDots.setGravity(Gravity.CENTER);
-        indicatorRow.addView(mPageDots, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, 6));
+        mPageIndicator = new PageIndicatorView(this);
+        indicatorRow.addView(mPageIndicator, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 8));
 
         View chevron = new View(this) {
             private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Path path = new Path();
             {
                 p.setStyle(Paint.Style.STROKE);
-                p.setStrokeWidth(1.6f);
+                p.setStrokeWidth(1.5f);
                 p.setStrokeCap(Paint.Cap.ROUND);
                 p.setStrokeJoin(Paint.Join.ROUND);
-                p.setColor(0xBBF4EFF4);
+                p.setColor(0xAAF4EFF4);
             }
             @Override
             protected void onDraw(Canvas canvas) {
@@ -219,7 +254,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 canvas.drawPath(path, p);
             }
         };
-        indicatorRow.addView(chevron, new LinearLayout.LayoutParams(40, 10));
+        indicatorRow.addView(chevron, new LinearLayout.LayoutParams(40, 8));
 
         mHomeLayer.addView(indicatorRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 16));
@@ -248,8 +283,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         });
         mHomeLayer.addView(mDockCapsule, dockLp);
 
-        // 2. Frosted App Drawer sheet overlay
-        mDrawer = new AppDrawerSheet(this, mIcons, mBlur, mTheme, new AppDrawerSheet.Callbacks() {
+        // 2. Frosted interactive App Drawer sheet
+        mDrawer = new AppDrawerSheet(this, mIcons, mBlur, mStore, mTheme, new AppDrawerSheet.Callbacks() {
             @Override
             public void onLaunchApp(AppItem item, View anchor) {
                 launchApp(item, anchor, 0, 0, anchor.getWidth(), anchor.getHeight());
@@ -262,7 +297,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 mDrawer.close();
                 mWorkspace.smoothScrollToPage(target);
                 mWorkspace.invalidate();
-                renderPageDots(target, mStore.pages.size());
+                mPageIndicator.setState(target, mStore.pages.size(), mTheme.accentColor);
                 Toast.makeText(TassveLauncherActivity.this,
                         "Added " + item.label + " to Page " + (target + 1), Toast.LENGTH_SHORT).show();
             }
@@ -279,6 +314,15 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             }
 
             @Override
+            public void onHideApp(AppItem item) {
+                mStore.hiddenApps.add(item.packageName);
+                mStore.save();
+                mDrawer.refreshFilter();
+                Toast.makeText(TassveLauncherActivity.this,
+                        "Hidden " + item.label + " (restore in Home settings)", Toast.LENGTH_SHORT).show();
+            }
+
+            @Override
             public void onDismissRequested() {
                 mDrawer.close();
             }
@@ -288,33 +332,35 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         root.addView(mDrawer, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
-        // 3. Page Manager overlay
-        mPageManager = new PageManagerOverlay(this, mStore, mTheme, new PageManagerOverlay.Callbacks() {
+        // 3. Pixel Zoom-Out Home Overview (#9)
+        mPageManager = new PageManagerOverlay(this, mStore, mWorkspace, mTheme, new PageManagerOverlay.Callbacks() {
             @Override
             public void onPagesChanged(int jumpToPage) {
                 mWorkspace.snapToPage(jumpToPage);
-                renderPageDots(mWorkspace.getCurrentPage(), mStore.pages.size());
+                mPageIndicator.setState(mWorkspace.getCurrentPage(), mStore.pages.size(), mTheme.accentColor);
             }
 
             @Override
-            public void onPickClockStyle() {
-                showClockStylePicker();
-            }
-
-            @Override
-            public void onPickWallpaper() {
-                showWallpaperPicker();
-            }
-
-            @Override
-            public void onOpenSettings() {
+            public void onPickWallpaperStyle() {
                 mPageManager.close();
                 try {
-                    Intent i = new Intent(Settings.ACTION_SETTINGS);
+                    Intent i = new Intent();
+                    i.setComponent(new ComponentName("com.tassve.style", "com.tassve.style.StyleActivity"));
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
-                } catch (Exception ignored) {
+                } catch (Exception e) {
+                    showWallpaperPicker();
                 }
+            }
+
+            @Override
+            public void onOpenWidgetsSheet() {
+                showWidgetsPicker();
+            }
+
+            @Override
+            public void onOpenHomeSettings() {
+                showHomeSettingsDialog();
             }
 
             @Override
@@ -329,7 +375,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         applyThemeAll();
         registerReceivers();
 
-        // Warm up cached pre-blurred wallpaper once (and seed default Material You wallpaper on first boot)
+        // Warm up cached pre-blurred wallpaper once
         root.post(new Runnable() {
             @Override
             public void run() {
@@ -347,11 +393,24 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
     private void registerReceivers() {
         mTheme.register();
-        mWidgetHost.register();
         if (!mReceiversRegistered) {
             IntentFilter f = new IntentFilter();
             f.addAction(Intent.ACTION_WALLPAPER_CHANGED);
-            registerReceiver(mSysReceiver, f);
+            f.addAction(Intent.ACTION_BATTERY_CHANGED);
+            f.addAction(Intent.ACTION_TIME_TICK);
+            f.addAction(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            Intent sticky = registerReceiver(mSysReceiver, f);
+            if (sticky != null) {
+                int lvl = sticky.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                int sc = sticky.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                int st = sticky.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                if (lvl >= 0 && sc > 0) {
+                    mWorkspace.setBatteryState(Math.round(lvl * 100f / sc),
+                            st == BatteryManager.BATTERY_STATUS_CHARGING
+                                    || st == BatteryManager.BATTERY_STATUS_FULL);
+                }
+            }
 
             IntentFilter pkgF = new IntentFilter();
             pkgF.addAction(Intent.ACTION_PACKAGE_ADDED);
@@ -366,7 +425,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     @Override
     protected void onResume() {
         super.onResume();
-        mWidgetHost.refreshClockAndGlance();
+        if (mWorkspace != null) mWorkspace.invalidate();
     }
 
     @Override
@@ -374,17 +433,15 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         super.onNewIntent(intent);
         if (mDrawer.isOpen()) mDrawer.close();
         if (mPageManager.isOpen()) mPageManager.close();
+        mWorkspace.clearWidgetSelection();
         mWorkspace.smoothScrollToPage(mStore.mainPage);
     }
 
     @Override
     public void onBackPressed() {
-        if (mPageManager.isOpen()) {
-            mPageManager.close();
-        } else if (mDrawer.isOpen()) {
-            mDrawer.close();
-        }
-        // Never finish the home screen on Back
+        if (mPageManager.isOpen()) mPageManager.close();
+        else if (mDrawer.isOpen()) mDrawer.close();
+        else mWorkspace.clearWidgetSelection();
     }
 
     @Override
@@ -399,11 +456,6 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
     private void applyThemeAll() {
         mIcons.syncTheme(mTheme);
-        mWidgetHost.applyTheme(mTheme);
-        LinearLayout.LayoutParams wLp = (LinearLayout.LayoutParams) mWidgetHost.getLayoutParams();
-        wLp.height = mWidgetHost.desiredHeightPx();
-        mWidgetHost.setLayoutParams(wLp);
-
         mSearchPill.setVisibility(mTheme.showSearchBar ? View.VISIBLE : View.GONE);
         GradientDrawable spBg = new GradientDrawable();
         spBg.setColor(0xC81D1B24);
@@ -413,14 +465,14 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mSearchLabel.setTextColor(ThemeManager.INK_SECONDARY);
 
         GradientDrawable dockBg = new GradientDrawable();
-        dockBg.setColor(0xBA1D1B24);
+        dockBg.setColor(0xB81D1B24);
         dockBg.setCornerRadius(16f);
-        dockBg.setStroke(1, ThemeManager.OUTLINE_GLASS);
+        dockBg.setStroke(1, 0x44FFFFFF);
         mDockCapsule.setBackground(dockBg);
 
         mWorkspace.applyTheme(mTheme);
         renderDock();
-        renderPageDots(mWorkspace.getCurrentPage(), mStore.pages.size());
+        mPageIndicator.setState(mWorkspace.getCurrentPage(), mStore.pages.size(), mTheme.accentColor);
         mDrawer.applyTheme(mTheme);
         mPageManager.applyTheme(mTheme);
     }
@@ -431,7 +483,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mDrawer.setApps(installed);
         renderDock();
         mWorkspace.invalidate();
-        renderPageDots(mWorkspace.getCurrentPage(), mStore.pages.size());
+        mPageIndicator.setState(mWorkspace.getCurrentPage(), mStore.pages.size(), mTheme.accentColor);
     }
 
     private void renderDock() {
@@ -445,10 +497,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (mDockSwiped) {
-                        mDockSwiped = false;
-                        return;
-                    }
+                    if (mDockSwiped) { mDockSwiped = false; return; }
                     launchApp(item, iv, 0, 0, iv.getWidth(), iv.getHeight());
                 }
             });
@@ -476,32 +525,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     return false;
                 }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f);
-            mDockCapsule.addView(iv, lp);
-        }
-    }
-
-    private void renderPageDots(int current, int count) {
-        mPageDots.removeAllViews();
-        if (count <= 1) {
-            View dot = new View(this);
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(mTheme.withAlpha(mTheme.accentColor, 0xCC));
-            gd.setCornerRadius(3f);
-            dot.setBackground(gd);
-            mPageDots.addView(dot, new LinearLayout.LayoutParams(12, 4));
-            return;
-        }
-        for (int i = 0; i < count; i++) {
-            boolean active = (i == current);
-            View dot = new View(this);
-            GradientDrawable gd = new GradientDrawable();
-            gd.setColor(active ? mTheme.accentColor : 0x66F4EFF4);
-            gd.setCornerRadius(3f);
-            dot.setBackground(gd);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(active ? 12 : 4, 4);
-            if (i < count - 1) lp.rightMargin = 4;
-            mPageDots.addView(dot, lp);
+            mDockCapsule.addView(iv, new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f));
         }
     }
 
@@ -523,66 +547,104 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         }
     }
 
-    private void showClockStylePicker() {
-        final String[] styles = {"stacked", "scalloped_analog", "minimal"};
+    private void showWidgetsPicker() {
         final CharSequence[] labels = {
-                "Stacked Two-Tone Digital",
-                "Scalloped Analog (Flower)",
-                "Minimal (At a Glance only)"
+                "Stacked Pixel Clock (4×2)",
+                "Scalloped Analog Clock (2×2)",
+                "At a Glance (4×1)",
+                "Battery & RAM Pill (4×1)"
         };
-        int checked = 0;
-        for (int i = 0; i < styles.length; i++) {
-            if (styles[i].equals(mTheme.clockWidgetStyle)) {
-                checked = i;
-                break;
-            }
-        }
+        final String[] types = {
+                WidgetItem.TYPE_STACKED_CLOCK,
+                WidgetItem.TYPE_SCALLOPED_CLOCK,
+                WidgetItem.TYPE_AT_A_GLANCE,
+                WidgetItem.TYPE_BATTERY_PILL
+        };
+        final int[] sx = {4, 2, 4, 4};
+        final int[] sy = {2, 2, 1, 1};
         new AlertDialog.Builder(this)
-                .setTitle("Clock Widget Style")
-                .setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
+                .setTitle("Add Widget")
+                .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
-                        mTheme.setClockWidgetStyle(styles[which]);
-                        applyThemeAll();
-                        dialog.dismiss();
+                        int page = mStore.addWidget(mWorkspace.getCurrentPage(), types[which], sx[which], sy[which]);
+                        mPageManager.close();
+                        mWorkspace.smoothScrollToPage(page);
+                        mWorkspace.invalidate();
+                        mPageIndicator.setState(page, mStore.pages.size(), mTheme.accentColor);
+                        Toast.makeText(TassveLauncherActivity.this,
+                                "Added " + WidgetItem.labelFor(types[which]), Toast.LENGTH_SHORT).show();
+                    }
+                })
+                .show();
+    }
+
+    private void showHomeSettingsDialog() {
+        final List<String> opts = new ArrayList<String>();
+        opts.add("Drawer sort: " + ("az".equals(mStore.sortMode) ? "A–Z" : "Custom"));
+        opts.add("Hidden apps (" + mStore.hiddenApps.size() + ")");
+        opts.add("Wallpaper picker");
+        opts.add("System Settings");
+        new AlertDialog.Builder(this)
+                .setTitle("Home Settings")
+                .setItems(opts.toArray(new CharSequence[0]), new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        if (which == 0) {
+                            mStore.sortMode = "az".equals(mStore.sortMode) ? "custom" : "az";
+                            mStore.save();
+                            mDrawer.refreshFilter();
+                            Toast.makeText(TassveLauncherActivity.this,
+                                    "Drawer sort: " + mStore.sortMode, Toast.LENGTH_SHORT).show();
+                        } else if (which == 1) {
+                            showHiddenAppsDialog();
+                        } else if (which == 2) {
+                            showWallpaperPicker();
+                        } else {
+                            mPageManager.close();
+                            startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        }
+                    }
+                })
+                .show();
+    }
+
+    private void showHiddenAppsDialog() {
+        if (mStore.hiddenApps.isEmpty()) {
+            Toast.makeText(this, "No hidden apps", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String[] pkgs = mStore.hiddenApps.toArray(new String[0]);
+        new AlertDialog.Builder(this)
+                .setTitle("Tap to restore")
+                .setItems(pkgs, new DialogInterface.OnClickListener() {
+                    @Override
+                    public void onClick(DialogInterface dialog, int which) {
+                        mStore.hiddenApps.remove(pkgs[which]);
+                        mStore.save();
+                        mDrawer.refreshFilter();
+                        Toast.makeText(TassveLauncherActivity.this, "Restored " + pkgs[which], Toast.LENGTH_SHORT).show();
                     }
                 })
                 .show();
     }
 
     private void showWallpaperPicker() {
-        final CharSequence[] labels = {
-                "Pixel Lavender (Default)",
-                "Pixel Blue",
-                "Midnight Slate",
-                "Pick from Gallery..."
-        };
-        final String[] drawables = {
-                "wp_pixel_lavender",
-                "wp_pixel_blue",
-                "wp_midnight_slate"
-        };
+        final CharSequence[] labels = {"Pixel Lavender (Default)", "Pixel Blue", "Midnight Slate", "Pick from Gallery..."};
+        final String[] drawables = {"wp_pixel_lavender", "wp_pixel_blue", "wp_midnight_slate"};
         new AlertDialog.Builder(this)
                 .setTitle("Wallpaper")
                 .setItems(labels, new DialogInterface.OnClickListener() {
                     @Override
                     public void onClick(DialogInterface dialog, int which) {
                         if (which < drawables.length) {
-                            boolean ok = mBlur.applyBundledWallpaper(drawables[which]);
-                            if (ok) {
+                            if (mBlur.applyBundledWallpaper(drawables[which])) {
                                 mDrawer.refreshBlur();
-                                Toast.makeText(TassveLauncherActivity.this,
-                                        "Wallpaper updated", Toast.LENGTH_SHORT).show();
+                                Toast.makeText(TassveLauncherActivity.this, "Wallpaper updated", Toast.LENGTH_SHORT).show();
                             }
                         } else {
-                            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
-                            pick.setType("image/*");
-                            try {
-                                startActivityForResult(pick, REQ_PICK_GALLERY);
-                            } catch (Exception e) {
-                                Toast.makeText(TassveLauncherActivity.this,
-                                        "Gallery unavailable", Toast.LENGTH_SHORT).show();
-                            }
+                            Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+                            try { startActivityForResult(pick, REQ_PICK_GALLERY); } catch (Exception ignored) {}
                         }
                     }
                 })
@@ -604,17 +666,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     bmp.recycle();
                     mBlur.invalidate();
                     mDrawer.refreshBlur();
-                    Toast.makeText(this, "Wallpaper updated", Toast.LENGTH_SHORT).show();
                 }
-            } catch (Exception e) {
-                Toast.makeText(this, "Could not load image", Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {
             } finally {
-                if (is != null) {
-                    try {
-                        is.close();
-                    } catch (Exception ignored) {
-                    }
-                }
+                if (is != null) try { is.close(); } catch (Exception ignored) {}
             }
         }
     }
@@ -627,12 +682,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     @Override
     protected void onDestroy() {
         mTheme.unregister();
-        mWidgetHost.unregister();
         if (mReceiversRegistered) {
-            try {
-                unregisterReceiver(mSysReceiver);
-            } catch (IllegalArgumentException ignored) {
-            }
+            try { unregisterReceiver(mSysReceiver); } catch (IllegalArgumentException ignored) {}
             mReceiversRegistered = false;
         }
         mIcons.release();

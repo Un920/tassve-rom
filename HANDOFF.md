@@ -22,6 +22,6 @@ M3, M4.0, M4.1, M4.2, M4.3, M4.4, and M4.5 are complete (see [PROJECT_STATUS.md]
 
 ## Next Atomic Step
 
-**Milestone 4.6** - Final Visual Polish, Window Transitions & Bugfix Pass on `tassve_kk_mod` (followed by **M5** Real GT-S5570I Hardware Port): widen `TassVEMusic` `SeekBar` height (`18 -> 26 px`), inspect remaining screens/transitions, checkpoint, benchmark with `bench_rom.ps1`, and document in `docs/`.
+**Milestone 4.6B** - Core App Visual Polish & Final Pre-M5 QA on `tassve_kk_mod` (followed by **M5** Real GT-S5570I Hardware Port): widen `TassVEMusic` `SeekBar` height (`18 -> 26 px`), inspect remaining core app screens, checkpoint, benchmark with `bench_rom.ps1`, and document in `docs/`.
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.

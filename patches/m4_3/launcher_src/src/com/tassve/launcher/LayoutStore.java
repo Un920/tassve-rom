@@ -18,23 +18,31 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 /**
- * Persists custom pages, main home page index, per-page app shortcuts, and dock
- * shortcuts in internal layout.json using org.json (zero external dependencies).
+ * Persists pages, mainPage, per-page app shortcuts, REAL movable/resizable widgets (#8),
+ * dock shortcuts, hidden apps, and drawer sort mode in internal layout.json.
  */
 final class LayoutStore {
     private static final String TAG = "TassveLayout";
     private static final String FILE_NAME = "layout.json";
     static final int COLS = 4;
+    static final int ROWS = 4;
+    static final int MAX_SLOTS = COLS * ROWS;
     static final int DOCK_SLOTS = 4;
 
     private final Context mContext;
     private final File mFile;
     int mainPage = 0;
+    String sortMode = "az"; // "az" | "custom"
     final List<List<AppItem>> pages = new ArrayList<List<AppItem>>();
+    final List<List<WidgetItem>> widgets = new ArrayList<List<WidgetItem>>();
     final List<AppItem> dock = new ArrayList<AppItem>();
+    final Set<String> hiddenApps = new HashSet<String>();
+    private int mWidgetSeq = 1;
 
     LayoutStore(Context context) {
         mContext = context.getApplicationContext();
@@ -75,13 +83,37 @@ final class LayoutStore {
         }
 
         if (mFile.exists() && loadFromFile(byComp, byPkg)) {
-            if (pages.isEmpty()) pages.add(new ArrayList<AppItem>());
+            if (pages.isEmpty()) addPage();
+            while (widgets.size() < pages.size()) widgets.add(new ArrayList<WidgetItem>());
             if (mainPage < 0 || mainPage >= pages.size()) mainPage = 0;
+            // Upgrade old v1 layout without widgets cleanly so Page 0 always has a movable clock widget
+            boolean anyWidget = false;
+            for (List<WidgetItem> wl : widgets) {
+                if (!wl.isEmpty()) { anyWidget = true; break; }
+            }
+            if (!anyWidget && !mFileContainsWidgetsKey()) {
+                seedDefault(installed, byPkg);
+                save();
+            }
             return;
         }
 
         seedDefault(installed, byPkg);
         save();
+    }
+
+    private boolean mFileContainsWidgetsKey() {
+        try {
+            FileInputStream fis = new FileInputStream(mFile);
+            ByteArrayOutputStream bos = new ByteArrayOutputStream();
+            byte[] buf = new byte[512];
+            int n;
+            while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
+            fis.close();
+            return new String(bos.toByteArray(), "UTF-8").contains("\"widgets\"");
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private boolean loadFromFile(HashMap<String, AppItem> byComp, HashMap<String, AppItem> byPkg) {
@@ -94,6 +126,17 @@ final class LayoutStore {
             while ((n = fis.read(buf)) > 0) bos.write(buf, 0, n);
             JSONObject root = new JSONObject(new String(bos.toByteArray(), "UTF-8"));
             mainPage = root.optInt("mainPage", 0);
+            sortMode = root.optString("sortMode", "az");
+            mWidgetSeq = root.optInt("widgetSeq", 1);
+
+            hiddenApps.clear();
+            JSONArray jHid = root.optJSONArray("hiddenApps");
+            if (jHid != null) {
+                for (int i = 0; i < jHid.length(); i++) {
+                    String s = jHid.optString(i, "");
+                    if (s.length() > 0) hiddenApps.add(s);
+                }
+            }
 
             pages.clear();
             JSONArray jPages = root.optJSONArray("pages");
@@ -108,6 +151,29 @@ final class LayoutStore {
                         }
                     }
                     pages.add(page);
+                }
+            }
+
+            widgets.clear();
+            JSONArray jWidgets = root.optJSONArray("widgets");
+            if (jWidgets != null) {
+                for (int i = 0; i < jWidgets.length(); i++) {
+                    JSONArray arr = jWidgets.optJSONArray(i);
+                    List<WidgetItem> wl = new ArrayList<WidgetItem>();
+                    if (arr != null) {
+                        for (int j = 0; j < arr.length(); j++) {
+                            JSONObject o = arr.optJSONObject(j);
+                            if (o == null) continue;
+                            String id = o.optString("id", "w" + (mWidgetSeq++));
+                            String type = o.optString("type", WidgetItem.TYPE_STACKED_CLOCK);
+                            int col = Math.max(0, Math.min(COLS - 1, o.optInt("col", 0)));
+                            int row = Math.max(0, Math.min(ROWS - 1, o.optInt("row", 0)));
+                            int sx = Math.max(1, Math.min(COLS - col, o.optInt("spanX", 4)));
+                            int sy = Math.max(1, Math.min(ROWS - row, o.optInt("spanY", 2)));
+                            wl.add(new WidgetItem(id, type, col, row, sx, sy));
+                        }
+                    }
+                    widgets.add(wl);
                 }
             }
 
@@ -148,49 +214,52 @@ final class LayoutStore {
 
     private void seedDefault(List<AppItem> installed, HashMap<String, AppItem> byPkg) {
         pages.clear();
+        widgets.clear();
         dock.clear();
         mainPage = 0;
 
         // Floating 4-icon dock: Phone, Messaging, Browser, Camera
+        AppItem[] dockPrefs = {
+                findByPkgOrClass(installed, "com.android.dialer", "dialtacts"),
+                byPkg.get("com.android.mms"),
+                byPkg.get("com.android.browser"),
+                findByClass(installed, "camera")
+        };
         int dSlot = 0;
-        AppItem dockPhone = findByPkgOrClass(installed, "com.android.dialer", "dialtacts");
-        AppItem dockMsg = byPkg.get("com.android.mms");
-        AppItem dockBrowser = byPkg.get("com.android.browser");
-        AppItem dockCamera = findByClass(installed, "camera");
-        AppItem[] dockPrefs = {dockPhone, dockMsg, dockBrowser, dockCamera};
         for (AppItem match : dockPrefs) {
             if (match != null && dSlot < DOCK_SLOTS && !containsComp(dock, match)) {
                 dock.add(match.copyWithSlot(dSlot++));
             }
         }
-        // Fill remaining dock slots if any preference wasn't installed
         for (AppItem it : installed) {
             if (dock.size() >= DOCK_SLOTS) break;
-            if (!containsComp(dock, it)) {
-                dock.add(it.copyWithSlot(dock.size()));
-            }
+            if (!containsComp(dock, it)) dock.add(it.copyWithSlot(dock.size()));
         }
 
-        // Balanced Pixel Page 0 (8 slots for 4x2; extra apps fit on Page 0 in minimal 4x3 or Page 1)
+        // Page 0: REAL movable/resizable Stacked Pixel Clock widget (rows 0-1) + 8 apps (rows 2-3)
+        List<WidgetItem> w0 = new ArrayList<WidgetItem>();
+        w0.add(new WidgetItem("w" + (mWidgetSeq++), WidgetItem.TYPE_STACKED_CLOCK, 0, 0, 4, 2));
+        widgets.add(w0);
+
         AppItem[] page0Prefs = {
-                byPkg.get("com.android.contacts"),
-                findByPkgOrClass(installed, "com.android.gallery3d", "galleryactivity"),
-                byPkg.get("com.android.deskclock"),
-                byPkg.get("com.android.calculator2"),
-                byPkg.get("com.android.calendar"),
+                byPkg.get("com.android.gallery"),
                 byPkg.get("com.android.providers.downloads.ui"),
-                byPkg.get("com.android.email"),
+                byPkg.get("com.tassve.music"),
+                byPkg.get("com.tassve.clock"),
+                byPkg.get("com.tassve.calculator"),
+                byPkg.get("com.android.contacts"),
+                byPkg.get("com.tassve.style"),
                 byPkg.get("com.android.settings")
         };
         List<AppItem> p0 = new ArrayList<AppItem>();
-        int slot = 0;
+        int slot = 8; // rows 2 & 3 (below the 4x2 clock widget!)
         for (AppItem match : page0Prefs) {
-            if (match != null && !containsComp(dock, match) && !containsComp(p0, match)) {
+            if (match != null && slot < MAX_SLOTS && !containsComp(dock, match) && !containsComp(p0, match)) {
                 p0.add(match.copyWithSlot(slot++));
             }
         }
         for (AppItem it : installed) {
-            if (p0.size() >= 8) break;
+            if (slot >= MAX_SLOTS) break;
             if (!containsComp(dock, it) && !containsComp(p0, it)) {
                 p0.add(it.copyWithSlot(slot++));
             }
@@ -229,6 +298,13 @@ final class LayoutStore {
         try {
             JSONObject root = new JSONObject();
             root.put("mainPage", mainPage);
+            root.put("sortMode", sortMode);
+            root.put("widgetSeq", mWidgetSeq);
+
+            JSONArray jHid = new JSONArray();
+            for (String s : hiddenApps) jHid.put(s);
+            root.put("hiddenApps", jHid);
+
             JSONArray jPages = new JSONArray();
             for (List<AppItem> page : pages) {
                 JSONArray arr = new JSONArray();
@@ -236,6 +312,24 @@ final class LayoutStore {
                 jPages.put(arr);
             }
             root.put("pages", jPages);
+
+            JSONArray jWidgets = new JSONArray();
+            for (List<WidgetItem> wl : widgets) {
+                JSONArray arr = new JSONArray();
+                for (WidgetItem w : wl) {
+                    JSONObject o = new JSONObject();
+                    o.put("id", w.id);
+                    o.put("type", w.type);
+                    o.put("col", w.col);
+                    o.put("row", w.row);
+                    o.put("spanX", w.spanX);
+                    o.put("spanY", w.spanY);
+                    arr.put(o);
+                }
+                jWidgets.put(arr);
+            }
+            root.put("widgets", jWidgets);
+
             JSONArray jDock = new JSONArray();
             for (AppItem it : dock) jDock.put(toJson(it));
             root.put("dock", jDock);
@@ -263,16 +357,65 @@ final class LayoutStore {
         return o;
     }
 
+    boolean isCellFree(int pageIdx, int col, int row, WidgetItem ignoreWidget, AppItem ignoreItem) {
+        if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return false;
+        if (pageIdx < 0 || pageIdx >= pages.size()) return false;
+        if (pageIdx < widgets.size()) {
+            for (WidgetItem w : widgets.get(pageIdx)) {
+                if (w != ignoreWidget && w.occupies(col, row)) return false;
+            }
+        }
+        int slot = row * COLS + col;
+        for (AppItem it : pages.get(pageIdx)) {
+            if (it != ignoreItem && it.slot == slot) return false;
+        }
+        return true;
+    }
+
+    boolean isRectFree(int pageIdx, int col, int row, int spanX, int spanY, WidgetItem ignoreWidget) {
+        if (col < 0 || row < 0 || col + spanX > COLS || row + spanY > ROWS) return false;
+        for (int r = row; r < row + spanY; r++) {
+            for (int c = col; c < col + spanX; c++) {
+                if (!isCellFree(pageIdx, c, r, ignoreWidget, null)) return false;
+            }
+        }
+        return true;
+    }
+
+    int addWidget(int pageIdx, String type, int spanX, int spanY) {
+        if (pageIdx < 0 || pageIdx >= pages.size()) pageIdx = 0;
+        while (widgets.size() < pages.size()) widgets.add(new ArrayList<WidgetItem>());
+        // Find free spot on current page first
+        for (int r = 0; r <= ROWS - spanY; r++) {
+            for (int c = 0; c <= COLS - spanX; c++) {
+                if (isRectFree(pageIdx, c, r, spanX, spanY, null)) {
+                    widgets.get(pageIdx).add(new WidgetItem("w" + (mWidgetSeq++), type, c, r, spanX, spanY));
+                    save();
+                    return pageIdx;
+                }
+            }
+        }
+        // Otherwise create a new page and drop it cleanly at top
+        int np = addPage();
+        widgets.get(np).add(new WidgetItem("w" + (mWidgetSeq++), type, 0, 0, spanX, spanY));
+        save();
+        return np;
+    }
+
     int addPage() {
         pages.add(new ArrayList<AppItem>());
+        widgets.add(new ArrayList<WidgetItem>());
         save();
         return pages.size() - 1;
     }
 
     boolean deleteEmptyPage(int index) {
         if (pages.size() <= 1 || index < 0 || index >= pages.size()) return false;
-        if (!pages.get(index).isEmpty()) return false;
+        boolean emptyApps = pages.get(index).isEmpty();
+        boolean emptyWidgets = index >= widgets.size() || widgets.get(index).isEmpty();
+        if (!emptyApps || !emptyWidgets) return false;
         pages.remove(index);
+        if (index < widgets.size()) widgets.remove(index);
         if (mainPage == index) mainPage = 0;
         else if (mainPage > index) mainPage--;
         save();
@@ -283,13 +426,12 @@ final class LayoutStore {
         if (from == to || from < 0 || to < 0 || from >= pages.size() || to >= pages.size()) return;
         List<AppItem> moved = pages.remove(from);
         pages.add(to, moved);
-        if (mainPage == from) {
-            mainPage = to;
-        } else if (from < mainPage && to >= mainPage) {
-            mainPage--;
-        } else if (from > mainPage && to <= mainPage) {
-            mainPage++;
-        }
+        while (widgets.size() < pages.size()) widgets.add(new ArrayList<WidgetItem>());
+        List<WidgetItem> mw = widgets.remove(from);
+        widgets.add(to, mw);
+        if (mainPage == from) mainPage = to;
+        else if (from < mainPage && to >= mainPage) mainPage--;
+        else if (from > mainPage && to <= mainPage) mainPage++;
         save();
     }
 
@@ -302,7 +444,7 @@ final class LayoutStore {
 
     int addItemToPage(AppItem item, int pageIndex, int maxSlots) {
         if (pageIndex < 0 || pageIndex >= pages.size()) pageIndex = 0;
-        int free = firstFreeSlot(pages.get(pageIndex), maxSlots);
+        int free = firstFreeSlot(pageIndex);
         if (free < 0) {
             pageIndex = addPage();
             free = 0;
@@ -312,13 +454,11 @@ final class LayoutStore {
         return pageIndex;
     }
 
-    private static int firstFreeSlot(List<AppItem> page, int maxSlots) {
-        boolean[] used = new boolean[maxSlots];
-        for (AppItem it : page) {
-            if (it.slot >= 0 && it.slot < maxSlots) used[it.slot] = true;
-        }
-        for (int i = 0; i < maxSlots; i++) {
-            if (!used[i]) return i;
+    int firstFreeSlot(int pageIndex) {
+        for (int r = 0; r < ROWS; r++) {
+            for (int c = 0; c < COLS; c++) {
+                if (isCellFree(pageIndex, c, r, null, null)) return r * COLS + c;
+            }
         }
         return -1;
     }

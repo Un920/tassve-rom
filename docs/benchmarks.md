@@ -46,6 +46,7 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **M4.3 Pixel Launcher** | **`47.4 s`** | **`67.09 MB`** | `91.21 MB` | **`202.91`** / `178.79 MB` | `80.26 MB` | `105.52 MB` | **`1481`** / `2321 / 1395 / n/a†` | `175.0M` / `366.9M` | `0/0/0/0/0` | `0` | `174 / Yes` |
 | **M4.4 Pixel Core Apps** | `64.2 s`‡ | `69.64 MB` | `94.45 MB` | `200.36 / 175.55 MB` | **`72.98 MB`** | **`96.69 MB`** | `1852 / 1797 / 1267 / 0 ms` | `172.5M` / `369.4M` | `0/0/0/0/0` | `0` | `174 / Yes` |
 | **M4.5 Essential Apps** | `65.9 s`* | `67.45 MB` | **`87.98 MB`** | `202.55` / **`182.02 MB`** | `78.78 MB` | `103.06 MB` | `2121` / **`1648`** / **`1152`** / `0 ms` | **`169.0M` / `372.9M`** | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
+| **M4.6A Pixel Shell Overhaul** | **`47.8 s`** | `72.50 MB` | `97.20 MB` | `197.50 / 172.80 MB` | `84.87 MB` | `109.78 MB` | **`1449`** / `1811` / **`1123`** / `0 ms` | `169.0M / 372.9M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
 
 *†M4.3 probe still targeted removed `launcher2.Launcher`; fixed in M4.4 to `com.tassve.launcher/.TassveLauncherActivity`.*
 *‡M4.4 cold boot was a first-boot post-dexopt run.*

@@ -90,22 +90,22 @@ final class WallpaperBlurHelper {
             int[] tmp = new int[BLUR_W * BLUR_H];
             small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
 
-            // Fast 2-pass separable box blur (approximates Gaussian cleanly)
-            for (int pass = 0; pass < 2; pass++) {
-                blurHorizontal(px, tmp, BLUR_W, BLUR_H, RADIUS);
-                blurVertical(tmp, px, BLUR_W, BLUR_H, RADIUS);
+            // Strong 4-pass separable box blur (smooth creamy frosted glass!)
+            for (int pass = 0; pass < 4; pass++) {
+                blurHorizontal(px, tmp, BLUR_W, BLUR_H, 4);
+                blurVertical(tmp, px, BLUR_W, BLUR_H, 4);
             }
 
-            // Pre-composite frosted dark tint directly into cached bitmap
-            final int tr = 0x12, tg = 0x11, tb = 0x16;
-            final int tintA = 0x9C; // ~61% dark frosting: rich wallpaper glow + crisp legibility
+            // Lighter translucent dark frosted tint (~56% tint) so wallpaper unmistakably shines through (#23)
+            final int tr = 0x16, tg = 0x14, tb = 0x1D;
+            final int tintA = 0x8E;
             final int invA = 255 - tintA;
             for (int i = 0; i < px.length; i++) {
                 int p = px[i];
                 int r = (((p >> 16) & 0xFF) * invA + tr * tintA) / 255;
                 int g = (((p >> 8) & 0xFF) * invA + tg * tintA) / 255;
                 int b = ((p & 0xFF) * invA + tb * tintA) / 255;
-                px[i] = 0xFA000000 | (r << 16) | (g << 8) | b;
+                px[i] = 0xD8000000 | (r << 16) | (g << 8) | b;
             }
 
             small.setPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);

@@ -2,6 +2,9 @@ package com.tassve.launcher;
 
 import android.app.AlertDialog;
 import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.pm.ApplicationInfo;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -10,13 +13,17 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
@@ -28,26 +35,31 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 
 /**
- * Pixel-style vertical App Drawer sheet with pre-blurred frosted wallpaper surface
- * (WallpaperBlurHelper), crisp 1 px #38FFFFFF rounded top outline, instant local
- * search filter, 4-column alphabetical grid, and long-press actions ("Add to Home"
- * / "App Info").
+ * Milestone 4.6A Frosted Interactive App Drawer (#15, #21, #22, #23):
+ *  - Swipe-down gesture (scrollY == 0 or handle/search bar) drags & closes 1:1 with finger!
+ *  - Lighter visibly frosted wallpaper (4-pass blur + ~56% tint) + crisp 1px #40FFFFFF outline
+ *  - Zero top-row icon clipping (clean padding + clipToPadding=false + clipChildren=false)
+ *  - Interactive long-press popup: Add to Home | App Info | Hide from Drawer | Uninstall
  */
 final class AppDrawerSheet extends LinearLayout {
     interface Callbacks {
         void onLaunchApp(AppItem item, View anchor);
         void onAddToHome(AppItem item);
         void onOpenAppInfo(AppItem item);
+        void onHideApp(AppItem item);
         void onDismissRequested();
     }
 
     private final Context mContext;
     private final IconPackManager mIcons;
     private final WallpaperBlurHelper mBlur;
+    private final LayoutStore mStore;
     private ThemeManager mTheme;
     private final Callbacks mCallbacks;
 
@@ -69,29 +81,39 @@ final class AppDrawerSheet extends LinearLayout {
     private boolean mOpen = false;
     private int mStatusBarPad = 19;
 
+    // 1:1 finger-tracked swipe-down-to-close (#15)
+    private float mDownY = 0f;
+    private boolean mSwipingClose = false;
+    private final int mTouchSlop;
+
     AppDrawerSheet(Context context, IconPackManager icons, WallpaperBlurHelper blur,
-                   ThemeManager theme, Callbacks callbacks) {
+                   LayoutStore store, ThemeManager theme, Callbacks callbacks) {
         super(context);
         mContext = context;
         mIcons = icons;
         mBlur = blur;
+        mStore = store;
         mTheme = theme;
         mCallbacks = callbacks;
+        mTouchSlop = ViewConfiguration.get(context).getScaledTouchSlop();
 
         setOrientation(VERTICAL);
         setWillNotDraw(false);
+        setClipChildren(false);
+        setClipToPadding(false);
         setClickable(true);
         setFocusable(true);
         setVisibility(GONE);
 
         mScrimPaint.setStyle(Paint.Style.FILL);
-        mScrimPaint.setColor(0xEE121116);
+        mScrimPaint.setColor(0xC8121116);
 
+        // Crisp 1px #40FFFFFF top rounded outline (#23)
         mBorderPaint.setStyle(Paint.Style.STROKE);
         mBorderPaint.setStrokeWidth(1.2f);
-        mBorderPaint.setColor(ThemeManager.OUTLINE_GLASS);
+        mBorderPaint.setColor(0x66FFFFFF);
 
-        // Top drag/tap handle to close drawer
+        // Top drag handle bar
         LinearLayout handleWrap = new LinearLayout(context);
         handleWrap.setGravity(Gravity.CENTER);
         handleWrap.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, 18));
@@ -102,11 +124,7 @@ final class AppDrawerSheet extends LinearLayout {
             }
         });
         mHandleBar = new View(context);
-        GradientDrawable hd = new GradientDrawable();
-        hd.setColor(0x99F4EFF4);
-        hd.setCornerRadius(2f);
-        mHandleBar.setBackground(hd);
-        handleWrap.addView(mHandleBar, new LayoutParams(34, 3));
+        handleWrap.addView(mHandleBar, new LayoutParams(36, 3));
         addView(handleWrap);
 
         // Search pill
@@ -116,41 +134,37 @@ final class AppDrawerSheet extends LinearLayout {
         mSearchBox.setHint("Search apps");
         mSearchBox.setHintTextColor(ThemeManager.INK_HINT);
         mSearchBox.setTextColor(ThemeManager.INK_PRIMARY);
-        mSearchBox.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f);
+        mSearchBox.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.2f);
         mSearchBox.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         mSearchBox.setPadding(12, 0, 12, 0);
-        LayoutParams sbLp = new LayoutParams(LayoutParams.MATCH_PARENT, 28);
-        sbLp.setMargins(10, 0, 10, 8);
+        LayoutParams sbLp = new LayoutParams(LayoutParams.MATCH_PARENT, 26);
+        sbLp.setMargins(10, 0, 10, 6);
         mSearchBox.setLayoutParams(sbLp);
         mSearchBox.addTextChangedListener(new TextWatcher() {
             @Override
-            public void beforeTextChanged(CharSequence s, int start, int count, int after) {
-            }
-
+            public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
                 filter(s != null ? s.toString() : "");
             }
-
             @Override
-            public void afterTextChanged(Editable s) {
-            }
+            public void afterTextChanged(Editable s) {}
         });
         addView(mSearchBox);
 
-        // 4-column alphabetical grid
+        // 4-column unclipped grid (#21: generous top/bottom padding + clipToPadding=false!)
         mGrid = new GridView(context);
         mGrid.setNumColumns(4);
         mGrid.setHorizontalSpacing(2);
         mGrid.setVerticalSpacing(6);
-        mGrid.setPadding(6, 2, 6, 10);
+        mGrid.setPadding(6, 6, 6, 18);
         mGrid.setClipToPadding(false);
+        mGrid.setClipChildren(false);
         mGrid.setStretchMode(GridView.STRETCH_COLUMN_WIDTH);
         mGrid.setSelector(android.R.color.transparent);
         mGrid.setVerticalScrollBarEnabled(false);
         mGrid.setCacheColorHint(0);
-        LayoutParams gridLp = new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f);
-        mGrid.setLayoutParams(gridLp);
+        mGrid.setLayoutParams(new LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f));
 
         mAdapter = new DrawerAdapter();
         mGrid.setAdapter(mAdapter);
@@ -177,6 +191,62 @@ final class AppDrawerSheet extends LinearLayout {
         applyTheme(theme);
     }
 
+    private boolean isGridAtTop() {
+        if (mGrid.getChildCount() == 0) return true;
+        return mGrid.getFirstVisiblePosition() == 0 && mGrid.getChildAt(0).getTop() >= mGrid.getPaddingTop() - 2;
+    }
+
+    @Override
+    public boolean onInterceptTouchEvent(MotionEvent ev) {
+        if (!mOpen) return false;
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) {
+            mDownY = ev.getRawY();
+            mSwipingClose = false;
+        } else if (act == MotionEvent.ACTION_MOVE) {
+            float dy = ev.getRawY() - mDownY;
+            if (dy > mTouchSlop * 1.4f && (isGridAtTop() || ev.getY() < mStatusBarPad + 48)) {
+                mSwipingClose = true;
+                return true;
+            }
+        }
+        return super.onInterceptTouchEvent(ev);
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent ev) {
+        if (!mOpen) return false;
+        int act = ev.getActionMasked();
+        switch (act) {
+            case MotionEvent.ACTION_DOWN:
+                mDownY = ev.getRawY();
+                return true;
+            case MotionEvent.ACTION_MOVE:
+                float dy = ev.getRawY() - mDownY;
+                if (dy > 0) {
+                    mSwipingClose = true;
+                    setTranslationY(dy);
+                    float h = Math.max(240f, getHeight());
+                    setAlpha(Math.max(0.25f, 1f - (dy / h) * 0.85f));
+                }
+                return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                float pulled = ev.getRawY() - mDownY;
+                if (mSwipingClose && pulled > 55f) {
+                    close();
+                } else {
+                    animate().translationY(0f).alpha(1f)
+                            .setDuration(180)
+                            .setInterpolator(new DecelerateInterpolator(2.0f))
+                            .start();
+                }
+                mSwipingClose = false;
+                return true;
+        }
+        return super.onTouchEvent(ev);
+    }
+
     void setStatusBarPadding(int px) {
         mStatusBarPad = px;
         setPadding(0, mStatusBarPad + 4, 0, 0);
@@ -188,16 +258,20 @@ final class AppDrawerSheet extends LinearLayout {
         filter(mSearchBox.getText() != null ? mSearchBox.getText().toString() : "");
     }
 
+    void refreshFilter() {
+        filter(mSearchBox.getText() != null ? mSearchBox.getText().toString() : "");
+    }
+
     void applyTheme(ThemeManager theme) {
         mTheme = theme;
         GradientDrawable sbBg = new GradientDrawable();
-        sbBg.setColor(0xD82B2933);
-        sbBg.setCornerRadius(14f);
+        sbBg.setColor(0x992B2933);
+        sbBg.setCornerRadius(13f);
         sbBg.setStroke(1, theme.withAlpha(theme.accentColor, 0x66));
         mSearchBox.setBackground(sbBg);
 
         GradientDrawable hd = new GradientDrawable();
-        hd.setColor(theme.withAlpha(theme.accentColor, 0xCC));
+        hd.setColor(theme.withAlpha(theme.accentColor, 0xDD));
         hd.setCornerRadius(2f);
         mHandleBar.setBackground(hd);
 
@@ -219,9 +293,12 @@ final class AppDrawerSheet extends LinearLayout {
             mGrid.setSelection(0);
             setVisibility(VISIBLE);
             setTranslationY(Math.max(240f, getHeight() > 0 ? getHeight() : 320f));
-            setAlpha(0.2f);
+            setAlpha(0.25f);
             invalidate();
-            animate().translationY(0f).alpha(1f).setDuration(210).start();
+            animate().translationY(0f).alpha(1f)
+                    .setDuration(230)
+                    .setInterpolator(new DecelerateInterpolator(2.0f))
+                    .start();
         }
         if (focusSearch) {
             mSearchBox.postDelayed(new Runnable() {
@@ -232,7 +309,7 @@ final class AppDrawerSheet extends LinearLayout {
                             mContext.getSystemService(Context.INPUT_METHOD_SERVICE);
                     if (imm != null) imm.showSoftInput(mSearchBox, InputMethodManager.SHOW_IMPLICIT);
                 }
-            }, 180);
+            }, 190);
         }
     }
 
@@ -242,16 +319,18 @@ final class AppDrawerSheet extends LinearLayout {
         hideKeyboard();
         mSearchBox.setText("");
         float targetY = Math.max(240f, getHeight() > 0 ? getHeight() : 320f);
-        animate().translationY(targetY).alpha(0f).setDuration(180).withEndAction(new Runnable() {
-            @Override
-            public void run() {
-                if (!mOpen) {
-                    setVisibility(GONE);
-                    setTranslationY(0f);
-                    setAlpha(1f);
-                }
-            }
-        }).start();
+        animate().translationY(targetY).alpha(0f)
+                .setDuration(190)
+                .withEndAction(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (!mOpen) {
+                            setVisibility(GONE);
+                            setTranslationY(0f);
+                            setAlpha(1f);
+                        }
+                    }
+                }).start();
     }
 
     private void hideKeyboard() {
@@ -264,30 +343,50 @@ final class AppDrawerSheet extends LinearLayout {
     private void filter(String query) {
         mFiltered.clear();
         String q = query.trim().toLowerCase(Locale.US);
-        if (q.length() == 0) {
-            mFiltered.addAll(mAllApps);
-        } else {
-            for (AppItem it : mAllApps) {
-                if (it.label.toLowerCase(Locale.US).contains(q)) {
-                    mFiltered.add(it);
-                }
+        for (AppItem it : mAllApps) {
+            if (mStore.hiddenApps.contains(it.packageName)) continue;
+            if (q.length() == 0 || it.label.toLowerCase(Locale.US).contains(q)) {
+                mFiltered.add(it);
             }
+        }
+        if ("az".equals(mStore.sortMode)) {
+            Collections.sort(mFiltered, new Comparator<AppItem>() {
+                @Override
+                public int compare(AppItem a, AppItem b) {
+                    return a.label.compareToIgnoreCase(b.label);
+                }
+            });
         }
         mAdapter.notifyDataSetChanged();
     }
 
+    private boolean isUserApp(String pkg) {
+        try {
+            ApplicationInfo ai = mContext.getPackageManager().getApplicationInfo(pkg, 0);
+            return (ai.flags & ApplicationInfo.FLAG_SYSTEM) == 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     private void showAppActions(final AppItem item) {
-        CharSequence[] options = new CharSequence[]{"Add to Home", "App Info"};
+        final boolean removable = isUserApp(item.packageName);
+        CharSequence[] options = removable
+                ? new CharSequence[]{"Add to Home", "App Info", "Hide from Drawer", "Uninstall"}
+                : new CharSequence[]{"Add to Home", "App Info", "Hide from Drawer"};
         new AlertDialog.Builder(mContext)
                 .setTitle(item.label)
-                .setItems(options, new android.content.DialogInterface.OnClickListener() {
+                .setItems(options, new DialogInterface.OnClickListener() {
                     @Override
-                    public void onClick(android.content.DialogInterface dialog, int which) {
+                    public void onClick(DialogInterface dialog, int which) {
                         if (mCallbacks == null) return;
-                        if (which == 0) {
-                            mCallbacks.onAddToHome(item);
-                        } else {
-                            mCallbacks.onOpenAppInfo(item);
+                        if (which == 0) mCallbacks.onAddToHome(item);
+                        else if (which == 1) mCallbacks.onOpenAppInfo(item);
+                        else if (which == 2) mCallbacks.onHideApp(item);
+                        else if (which == 3 && removable) {
+                            Intent del = new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + item.packageName));
+                            del.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            mContext.startActivity(del);
                         }
                     }
                 })
@@ -301,7 +400,7 @@ final class AppDrawerSheet extends LinearLayout {
         if (w <= 0 || h <= 0) return;
 
         float top = mStatusBarPad;
-        float r = 16f;
+        float r = 18f;
         mRect.set(0.5f, top + 0.5f, w - 0.5f, h + r);
 
         mClipPath.reset();
@@ -320,27 +419,16 @@ final class AppDrawerSheet extends LinearLayout {
         }
         canvas.restore();
 
-        // Crisp 1 px translucent frosted rounded outline
+        // Crisp 1px #40FFFFFF top rounded glass outline (#23)
         canvas.drawRoundRect(mRect, r, r, mBorderPaint);
     }
 
     private final class DrawerAdapter extends BaseAdapter {
         private final Typeface mFont = Typeface.create("sans-serif", Typeface.NORMAL);
 
-        @Override
-        public int getCount() {
-            return mFiltered.size();
-        }
-
-        @Override
-        public Object getItem(int position) {
-            return mFiltered.get(position);
-        }
-
-        @Override
-        public long getItemId(int position) {
-            return position;
-        }
+        @Override public int getCount() { return mFiltered.size(); }
+        @Override public Object getItem(int position) { return mFiltered.get(position); }
+        @Override public long getItemId(int position) { return position; }
 
         @Override
         public View getView(int position, View convertView, ViewGroup parent) {
@@ -350,6 +438,7 @@ final class AppDrawerSheet extends LinearLayout {
                 cell.setOrientation(LinearLayout.VERTICAL);
                 cell.setGravity(Gravity.CENTER_HORIZONTAL);
                 cell.setPadding(2, 4, 2, 4);
+                cell.setClipChildren(false);
 
                 ImageView iv = new ImageView(mContext);
                 iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -357,7 +446,7 @@ final class AppDrawerSheet extends LinearLayout {
 
                 TextView tv = new TextView(mContext);
                 tv.setTypeface(mFont);
-                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
                 tv.setTextColor(ThemeManager.INK_PRIMARY);
                 tv.setGravity(Gravity.CENTER);
                 tv.setSingleLine(true);
@@ -383,7 +472,6 @@ final class AppDrawerSheet extends LinearLayout {
     private static final class ViewHolder {
         final ImageView icon;
         final TextView label;
-
         ViewHolder(ImageView icon, TextView label) {
             this.icon = icon;
             this.label = label;
