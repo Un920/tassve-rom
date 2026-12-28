@@ -1,6 +1,7 @@
 package com.android.systemui.tassve;
 
 import android.app.ActivityManager;
+import android.app.WallpaperManager;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.BitmapShader;
@@ -40,6 +41,116 @@ import java.util.List;
  */
 public final class MiniPixelRecentsHelper {
     private static final String TAG_CLEAR = "mp_recents_clear";
+    private static final int BLUR_W = 60;
+    private static final int BLUR_H = 80;
+    private static Bitmap sCachedBlurWp;
+    private static int sCachedWpGen = -1;
+
+    private static Bitmap getBakedBlurredWallpaper(Context ctx) {
+        try {
+            WallpaperManager wm = WallpaperManager.getInstance(ctx);
+            Drawable d = wm.getDrawable();
+            if (d == null) return null;
+            int gen = (d instanceof BitmapDrawable && ((BitmapDrawable) d).getBitmap() != null)
+                    ? ((BitmapDrawable) d).getBitmap().getGenerationId()
+                    : d.hashCode();
+            if (sCachedBlurWp != null && !sCachedBlurWp.isRecycled() && sCachedWpGen == gen) {
+                return sCachedBlurWp;
+            }
+            Bitmap small = Bitmap.createBitmap(BLUR_W, BLUR_H, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(small);
+            if (d instanceof BitmapDrawable) {
+                Bitmap src = ((BitmapDrawable) d).getBitmap();
+                if (src != null && !src.isRecycled()) {
+                    c.drawBitmap(src, new Rect(0, 0, src.getWidth(), src.getHeight()),
+                            new Rect(0, 0, BLUR_W, BLUR_H), null);
+                }
+            } else {
+                d.setBounds(0, 0, BLUR_W, BLUR_H);
+                d.draw(c);
+            }
+            int[] px = new int[BLUR_W * BLUR_H];
+            int[] tmp = new int[BLUR_W * BLUR_H];
+            small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
+            for (int pass = 0; pass < 4; pass++) {
+                blurH(px, tmp, BLUR_W, BLUR_H, 4);
+                blurV(tmp, px, BLUR_W, BLUR_H, 4);
+            }
+            // Light translucent dark veil (~22% tint) so blurred wallpaper shines through Recents
+            final int tintA = 0x38, invA = 255 - tintA;
+            for (int i = 0; i < px.length; i++) {
+                int p = px[i];
+                int r = (((p >> 16) & 0xFF) * invA) / 255;
+                int g = (((p >> 8) & 0xFF) * invA) / 255;
+                int b = ((p & 0xFF) * invA) / 255;
+                px[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
+            }
+            small.setPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
+            if (sCachedBlurWp != null && !sCachedBlurWp.isRecycled()) sCachedBlurWp.recycle();
+            sCachedBlurWp = small;
+            sCachedWpGen = gen;
+            return sCachedBlurWp;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void blurH(int[] src, int[] dst, int w, int h, int radius) {
+        int span = radius * 2 + 1;
+        for (int y = 0; y < h; y++) {
+            int row = y * w, rSum = 0, gSum = 0, bSum = 0;
+            for (int i = -radius; i <= radius; i++) {
+                int x = i < 0 ? 0 : (i >= w ? w - 1 : i);
+                int p = src[row + x];
+                rSum += (p >> 16) & 0xFF; gSum += (p >> 8) & 0xFF; bSum += p & 0xFF;
+            }
+            for (int x = 0; x < w; x++) {
+                dst[row + x] = 0xFF000000 | ((rSum / span) << 16) | ((gSum / span) << 8) | (bSum / span);
+                int xOut = x - radius; if (xOut < 0) xOut = 0;
+                int xIn = x + radius + 1; if (xIn >= w) xIn = w - 1;
+                int pOut = src[row + xOut], pIn = src[row + xIn];
+                rSum += ((pIn >> 16) & 0xFF) - ((pOut >> 16) & 0xFF);
+                gSum += ((pIn >> 8) & 0xFF) - ((pOut >> 8) & 0xFF);
+                bSum += (pIn & 0xFF) - (pOut & 0xFF);
+            }
+        }
+    }
+
+    private static void blurV(int[] src, int[] dst, int w, int h, int radius) {
+        int span = radius * 2 + 1;
+        for (int x = 0; x < w; x++) {
+            int rSum = 0, gSum = 0, bSum = 0;
+            for (int i = -radius; i <= radius; i++) {
+                int y = i < 0 ? 0 : (i >= h ? h - 1 : i);
+                int p = src[y * w + x];
+                rSum += (p >> 16) & 0xFF; gSum += (p >> 8) & 0xFF; bSum += p & 0xFF;
+            }
+            for (int y = 0; y < h; y++) {
+                dst[y * w + x] = 0xFF000000 | ((rSum / span) << 16) | ((gSum / span) << 8) | (bSum / span);
+                int yOut = y - radius; if (yOut < 0) yOut = 0;
+                int yIn = y + radius + 1; if (yIn >= h) yIn = h - 1;
+                int pOut = src[yOut * w + x], pIn = src[yIn * w + x];
+                rSum += ((pIn >> 16) & 0xFF) - ((pOut >> 16) & 0xFF);
+                gSum += ((pIn >> 8) & 0xFF) - ((pOut >> 8) & 0xFF);
+                bSum += (pIn & 0xFF) - (pOut & 0xFF);
+            }
+        }
+    }
+
+    private static void applyBakedBlurScrim(ViewGroup recentsRoot) {
+        if (recentsRoot == null) return;
+        int bgId = recentsRoot.getResources().getIdentifier("recents_bg_protect", "id", recentsRoot.getContext().getPackageName());
+        View scrim = bgId != 0 ? recentsRoot.findViewById(bgId) : recentsRoot;
+        if (scrim == null) return;
+        Bitmap blurred = getBakedBlurredWallpaper(recentsRoot.getContext());
+        if (blurred != null && !blurred.isRecycled()) {
+            BitmapDrawable bd = new BitmapDrawable(recentsRoot.getResources(), blurred);
+            bd.setFilterBitmap(true);
+            scrim.setBackground(bd);
+        } else {
+            scrim.setBackgroundColor(0x66000000);
+        }
+    }
 
     private static final class RoundedThumbDrawable extends Drawable {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -267,6 +378,7 @@ public final class MiniPixelRecentsHelper {
 
     public static void animateCarouselOpen(ViewGroup recentsRoot) {
         if (recentsRoot == null) return;
+        applyBakedBlurScrim(recentsRoot);
         centerLatestCard(recentsRoot);
         int cid = recentsRoot.getResources().getIdentifier("recents_container", "id", recentsRoot.getContext().getPackageName());
         int bgId = recentsRoot.getResources().getIdentifier("recents_bg_protect", "id", recentsRoot.getContext().getPackageName());

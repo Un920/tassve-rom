@@ -204,9 +204,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         setClipChildren(false);
         setClipToPadding(false);
 
-        // 1. Full-screen OLED #000000 scrim (fades smoothly 0->1 early, NEVER a sliding black box!)
+        // 1. Full-screen translucent dark tint scrim (tint-only, ZERO blur for 1-core ARMv6 speed!)
         mScrimView = new View(ctx);
-        mScrimView.setBackgroundColor(0xFF000000);
+        mScrimView.setBackgroundColor(0x88000000);
         mScrimView.setAlpha(0f);
         addView(mScrimView, new LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
