@@ -69,8 +69,42 @@ Report: `..\artifacts\benchmarks\m4_7a_pixel_shell_v2_20261228_144855.{json,md}`
 | Crashes (`F/A/N/S/U`) / `LMK_KILLS` | `0/0/0/0/0` / `0` | **`0/0/0/0/0` / `0`** | Clean |
 | CA certs / TLS 1.2 default | `174 / True` | **`174 / True`** | Intact |
 
-## 7. Integrity & Cleanup
+## 7. Follow-Up Fix — Standalone `PixelShadeView` & Authentic AOSP 15 / M3 Motion
+
+Addressed two regressions before advancing to M4.7B:
+
+### Fix 1: Standalone `PixelShadeView` (Zero KitKat `PanelView`)
+- Replaced KitKat's `PanelView` / `NotificationPanelView` / `PanelBar` pull-down engine completely with standalone `PixelShadeView` (`patches/m4_7a/sysui_src/src/com/android/systemui/tassve/PixelShadeView.java`).
+- Reparented KitKat's live `PhoneStatusBar.mScrollView` (keeping `@id/scroll` and `@id/latestItems` intact for `NotificationData`) and hid `panel_holder` / `mNotificationPanel`.
+- Routed `StatusBarWindowView.onInterceptTouchEvent()` and `onTouchEvent()` directly into `PixelShadeView` (with exact `StatusBarWindowView` stub descriptor in `sysui_stubs/`), owning `VelocityTracker` + `Choreographer` damped spring settle (`stiffness=280`, `damping=24`) + M3 Emphasized Accelerate exit (`ValueAnimator`).
+- Layered choreography across `0.0 -> 1.0 -> 2.0`:
+  - **Stage 0 → 1:** Early-easing OLED `#000000` scrim fades in over live Home (no rolling black curtain), header + 2×2 QS rows unfold with synchronized `translationY`, `scale 0.94 -> 1.0`, `alpha`, and staggered parallax while notifications glide underneath.
+  - **Stage 1 → 2:** Continuous 1:1 drag morph expands `BrightnessPillView` + remaining QS rows (`2×4` grid) while pushing notifications down.
+- Preserved live `ACTION_THEME_CHANGED` accent (`#FFB4AB` Coral verified), conditional `Clear all`, Material Symbols icons, and pure M3 QS Editor / Bluetooth modal cards.
+
+### Fix 2: Authentic AOSP Android 15 / Material 3 Window Transitions & Recents Centering
+- Cached all 16 official AOSP Android 15 transition XMLs into `..\artifacts\m4_assets\aosp15_anim\` (`activity_{open,close}`, `task_{open,close}`, `task_fragment_{open,close}`, `wallpaper_{open,close}`).
+- Backported zero-dependency 256-sample LUT `PixelPathInterpolator` into `services.jar`, `SystemUI.apk`, and `TassVELauncher.apk` for M3 Emphasized, Emphasized Decelerate, Emphasized Accelerate, and Standard curves.
+- Wired `PixelTransitions.java` into `services.jar`'s `AppTransition.smali` (`getForTransit()` and `tuneScaleUp()`):
+  - Shared X-Axis activity open/close (~10–12% X travel + cross-fade, 350ms M3 Emphasized).
+  - App launch container scale-up (350ms M3 Emphasized) with `TassVELauncher` shrinking `1.0 -> 0.92` + dim (`alpha 0.65`).
+  - Home return (`wallpaper_open`): exiting app scales `1.0 -> 0.84` + fade (300ms M3 Emphasized) while `TassVELauncher` zooms `1.06 -> 1.0` (350ms M3 Emphasized Decel) plus `AppReturnMorphOverlay` when the icon is visible.
+  - Confirmed live animation scales remain `1.0 / 1.0 / 1.0`.
+- **Recents centering root cause:** `RecentsHorizontalScrollView.scrollPositionOfMostRecent()` hardcoded `width - scrollViewWidth`, and `android:fitsSystemWindows="true"` on `recents_linear_layout` wiped out its `58dp` left/right padding (`bounds=[0,31][154,259]`). Removed `fitsSystemWindows` in `status_bar_recent_panel.xml` / `patch_m4_7a_fix.py` and added symmetric padding in `MiniPixelRecentsHelper.getMostRecentScrollX()`, plus `animateCarouselOpen()` (`1.18 -> 1.0`, 300ms M3 Emphasized Decel) and `animateCardLaunch()` (`1.0 -> 1.16` + fade).
+- Verified live via `uiautomator`: `RECENTS_LINEAR=[0,40][240,249]`, `Settings bounds=[0,68][32,244]` (peeking left), `Calculator bounds=[54,68][186,244] center_x=120.0` (exact pixel center).
+
+### Fix Verification (Cold Boot + Multi-Frame Proof)
+- Cold boot: **`30.2 s`** (`SCALES=1.0/1.0/1.0`).
+- Live screenshots under `..\artifacts\screenshots\`:
+  - `m4_7a_fix_home.png`, `m4_7a_fix_shade_05_hold.png`, `m4_7a_fix_shade_10_hold.png`, `m4_7a_fix_shade_15_hold.png`, `m4_7a_fix_shade_20_settled.png`
+  - `m4_7a_fix_qs_editor.png`, `m4_7a_fix_bt_dialog.png`
+  - `m4_7a_fix_recents_centered.png`, `m4_7a_fix_recents_mid.png` (mid-scale Home launch transition), `m4_7a_fix_home_return_f1.png` (mid-exit fade)
+- SystemUI PSS: **`14.9 MB`** (Recents) / **`16.1 MB`** (post-stress). Free+Cached RAM: `161.2 MB + 88.7 MB`.
+- Stability: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0`, `LMK_KILLS=0`. (11 `Killing` lines in logcat were standard `ActivityManager` empty-process trims.)
+- Pre-fix backup preserved in `..\artifacts\backups_m4_7a_fix\` (alongside pre-M4.7A backup in `..\artifacts\backups_m4_7a\`).
+
+## 8. Integrity & Cleanup
 
 - Emulator stopped cleanly: **`ORPHAN_EMU=NONE`**
-- Temp work dir `..\artifacts\work\m4_7a\` cleaned.
+- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, and `..\artifacts\work\m4_3\` cleaned.
 - Stock `legacy-sdk` API 19 `system.img` SHA-256: `792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158` (**UNCHANGED**)

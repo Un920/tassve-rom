@@ -11,7 +11,6 @@ import android.graphics.Rect;
 import android.graphics.RectF;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
 
 /**
  * Lightweight Pixel Home-return morph overlay (#16):
@@ -51,21 +50,21 @@ final class AppReturnMorphOverlay extends View {
 
         if (homeLayer != null) {
             homeLayer.animate().cancel();
-            homeLayer.setScaleX(0.94f);
-            homeLayer.setScaleY(0.94f);
-            homeLayer.setAlpha(0.75f);
+            homeLayer.setScaleX(1.06f);
+            homeLayer.setScaleY(1.06f);
+            homeLayer.setAlpha(0.72f);
             homeLayer.animate()
                     .scaleX(1.0f)
                     .scaleY(1.0f)
                     .alpha(1.0f)
-                    .setDuration(260)
-                    .setInterpolator(new DecelerateInterpolator(2.4f))
+                    .setDuration(350L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
                     .start();
         }
 
         ValueAnimator anim = ValueAnimator.ofFloat(0f, 1f);
-        anim.setDuration(260);
-        anim.setInterpolator(new DecelerateInterpolator(2.5f));
+        anim.setDuration(320L);
+        anim.setInterpolator(PixelPathInterpolator.emphasized());
         anim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
             @Override
             public void onAnimationUpdate(ValueAnimator animation) {
@@ -105,7 +104,7 @@ final class AppReturnMorphOverlay extends View {
             cardAlpha = t < 0.72f ? (1f - t * 0.35f) : Math.max(0f, (1f - t) / 0.28f * 0.75f);
             iconAlpha = Math.min(1f, t * 1.8f) * (t > 0.80f ? (1f - t) / 0.20f : 1f);
         } else {
-            float sc = 1.0f - 0.26f * t;
+            float sc = 1.0f - 0.16f * t; // 1.0 -> 0.84 matching AOSP/Pixel wallpaper_open_exit!
             float cw = w * sc;
             float ch = h * sc;
             float l = (w - cw) * 0.5f;

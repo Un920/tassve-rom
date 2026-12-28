@@ -29,7 +29,6 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -617,11 +616,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             if (mHomeLayer != null) {
                 mHomeLayer.animate().cancel();
                 mHomeLayer.animate()
-                        .scaleX(0.94f)
-                        .scaleY(0.94f)
-                        .alpha(0.72f)
-                        .setDuration(240)
-                        .setInterpolator(new DecelerateInterpolator(2.2f))
+                        .scaleX(0.92f)
+                        .scaleY(0.92f)
+                        .alpha(0.65f)
+                        .setDuration(350L)
+                        .setInterpolator(PixelPathInterpolator.emphasized())
                         .start();
             }
 

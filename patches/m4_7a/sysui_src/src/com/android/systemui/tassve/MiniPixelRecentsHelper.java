@@ -21,7 +21,6 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
@@ -211,6 +210,43 @@ public final class MiniPixelRecentsHelper {
         }
     }
 
+    /**
+     * Exact horizontal scroll offset centering the MOST RECENT task card dead center
+     * inside RecentsHorizontalScrollView (replaces KitKat's broken width-diff formula).
+     */
+    public static int getMostRecentScrollX(View hsv, ViewGroup linear) {
+        if (hsv == null || linear == null) return 0;
+        int n = linear.getChildCount();
+        if (n <= 0) return 0;
+        View last = linear.getChildAt(n - 1);
+        if (last.getWidth() > 0 && hsv.getWidth() > 0) {
+            int pad = Math.max(0, (hsv.getWidth() - last.getWidth()) / 2);
+            if (linear.getPaddingLeft() != pad || linear.getPaddingRight() != pad) {
+                linear.setPadding(pad, linear.getPaddingTop(), pad, linear.getPaddingBottom());
+                int left = pad;
+                for (int i = 0; i < n - 1; i++) {
+                    left += linear.getChildAt(i).getWidth();
+                }
+                return Math.max(0, left + last.getWidth() / 2 - hsv.getWidth() / 2);
+            }
+        }
+        int center = linear.getLeft() + last.getLeft() + last.getWidth() / 2;
+        int target = center - hsv.getWidth() / 2;
+        return Math.max(0, target);
+    }
+
+    public static void animateCardLaunch(View card) {
+        if (card == null) return;
+        card.animate().cancel();
+        card.animate()
+                .scaleX(1.16f)
+                .scaleY(1.16f)
+                .alpha(0.0f)
+                .setDuration(260L)
+                .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                .start();
+    }
+
     private static void centerLatestCard(final ViewGroup recentsRoot) {
         int cid = recentsRoot.getResources().getIdentifier("recents_container", "id", recentsRoot.getContext().getPackageName());
         final View container = cid != 0 ? recentsRoot.findViewById(cid) : null;
@@ -221,13 +257,8 @@ public final class MiniPixelRecentsHelper {
                 public void run() {
                     if (hsv.getChildCount() > 0 && hsv.getChildAt(0) instanceof ViewGroup) {
                         ViewGroup inner = (ViewGroup) hsv.getChildAt(0);
-                        int n = inner.getChildCount();
-                        if (n > 0) {
-                            View last = inner.getChildAt(n - 1);
-                            int targetX = inner.getLeft() + last.getLeft() + last.getWidth() / 2 - hsv.getWidth() / 2;
-                            if (targetX < 0) targetX = 0;
-                            hsv.scrollTo(targetX, 0);
-                        }
+                        int targetX = getMostRecentScrollX(hsv, inner);
+                        hsv.scrollTo(targetX, 0);
                     }
                 }
             });
@@ -238,18 +269,26 @@ public final class MiniPixelRecentsHelper {
         if (recentsRoot == null) return;
         centerLatestCard(recentsRoot);
         int cid = recentsRoot.getResources().getIdentifier("recents_container", "id", recentsRoot.getContext().getPackageName());
+        int bgId = recentsRoot.getResources().getIdentifier("recents_bg_protect", "id", recentsRoot.getContext().getPackageName());
         View container = cid != 0 ? recentsRoot.findViewById(cid) : null;
+        View scrim = bgId != 0 ? recentsRoot.findViewById(bgId) : null;
+        if (scrim != null) {
+            scrim.animate().cancel();
+            scrim.setAlpha(0f);
+            scrim.animate().alpha(1f).setDuration(240L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+        }
         if (container != null) {
             container.animate().cancel();
-            container.setScaleX(1.10f);
-            container.setScaleY(1.10f);
+            container.setScaleX(1.18f);
+            container.setScaleY(1.18f);
             container.setAlpha(0.0f);
             container.animate()
                     .scaleX(1.0f)
                     .scaleY(1.0f)
                     .alpha(1.0f)
-                    .setDuration(240)
-                    .setInterpolator(new DecelerateInterpolator(2.2f))
+                    .setDuration(300L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
                     .start();
         }
     }

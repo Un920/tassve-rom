@@ -1,0 +1,1378 @@
+package com.android.systemui.tassve;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Dialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Color;
+import android.graphics.PorterDuff;
+import android.graphics.Rect;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.net.ConnectivityManager;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.os.PowerManager;
+import android.os.SystemClock;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
+import android.util.TypedValue;
+import android.view.Choreographer;
+import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.view.ViewConfiguration;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.ScaleAnimation;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import com.android.systemui.statusbar.phone.PhoneStatusBar;
+
+import java.io.File;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Date;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Self-contained Pixel Material 3 Notification Shade replacing KitKat's PanelView /
+ * NotificationPanelView pull-down engine completely.
+ *
+ *  - Expansion domain: 0.0 (closed) -> 1.0 (Stage 1: 2x2 QS + notifs) -> 2.0 (Stage 2: Brightness + 2x4 QS)
+ *  - Stage 0 -> 1: early-easing OLED #000000 scrim + synchronized top header/QS unfold (translationY,
+ *    scale 0.94->1.0, alpha) with staggered row parallax + notification stack glide (ZERO rolling curtain!)
+ *  - Stage 1 -> 2: continuous 1:1 drag height morph revealing BrightnessPillView + extra QS rows
+ *  - Physics: VelocityTracker + Choreographer damped spring settle + M3 Emphasized Accelerate exit
+ */
+public final class PixelShadeView extends FrameLayout implements Choreographer.FrameCallback {
+    private static final String KEY_QS_TILES = "tassve_qs_tiles";
+    private static final String DEFAULT_TILES = "wifi,data,sound,rotate,bt,airplane,battery,settings";
+    private static final String[] ALL_TILE_IDS = {
+            "wifi", "data", "sound", "rotate", "bt", "airplane", "battery", "settings"
+    };
+
+    private static PixelShadeView sInstance;
+
+    private final Context mCtx;
+    private final PhoneStatusBar mBar;
+    private final float mDensity;
+    private final int mTouchSlop;
+
+    private View mScrimView;
+    private LinearLayout mContentCol;
+    private LinearLayout mHeaderRow;
+    private TextView mHeaderDate;
+    private TextView mHeaderStatus;
+    private LinearLayout mQsHost;
+    private FrameLayout mBrightSlot;
+    private BrightnessPillView mBrightPill;
+    private LinearLayout mStage1Box;
+    private final List<LinearLayout> mStage1Rows = new ArrayList<LinearLayout>();
+    private FrameLayout mStage2Slot;
+    private LinearLayout mStage2Box;
+    private FrameLayout mNotifSlot;
+    private ScrollView mNotifScroll;
+    private LinearLayout mFooterRow;
+    private TextView mClearPill;
+
+    private int mAccentColor = 0xFFD0BCFF;
+    private int mAccentOnColor = 0xFF381E72;
+    private boolean mHasClearable = false;
+    private int mBatteryPct = 50;
+    private boolean mBatteryCharging = false;
+    private final List<String> mTileOrder = new ArrayList<String>();
+    private final List<TileViews> mTileViews = new ArrayList<TileViews>();
+
+    private int mBrightTargetH;
+    private int mStage2TargetH;
+    private int mPillH;
+    private int mRowGap;
+
+    // Physics & gesture state (ZERO KitKat PanelView!)
+    private float mExpansion = 0f; // 0.0 -> 1.0 -> 2.0
+    private boolean mSpringRunning = false;
+    private float mSpringTarget = 0f;
+    private float mSpringVel = 0f;
+    private long mLastFrameNs = 0L;
+    private ValueAnimator mExitAnim;
+    private boolean mCollapsing = false;
+
+    private boolean mTracking = false;
+    private boolean mDraggingVertical = false;
+    private float mDownY = 0f;
+    private float mDownX = 0f;
+    private float mDownExp = 0f;
+    private VelocityTracker mVelTracker;
+    private final Rect mBrightHitRect = new Rect();
+
+    private static final class TileViews {
+        String id;
+        LinearLayout pill;
+        ImageView icon;
+        TextView title;
+        TextView sub;
+    }
+
+    private int dp(float v) {
+        return Math.max(1, Math.round(v * mDensity));
+    }
+
+    private float dpf(float v) {
+        return v * mDensity;
+    }
+
+    public static PixelShadeView get() {
+        return sInstance;
+    }
+
+    public static void attach(PhoneStatusBar bar) {
+        if (bar == null || bar.mStatusBarWindow == null) return;
+        if (sInstance != null) return;
+
+        ViewGroup win = bar.mStatusBarWindow;
+        Context ctx = win.getContext();
+
+        // Hide KitKat legacy PanelHolder / NotificationPanelView completely!
+        int phId = ctx.getResources().getIdentifier("panel_holder", "id", ctx.getPackageName());
+        if (phId != 0) {
+            View ph = win.findViewById(phId);
+            if (ph != null) ph.setVisibility(View.GONE);
+        }
+        if (bar.mNotificationPanel != null) {
+            bar.mNotificationPanel.setVisibility(View.GONE);
+        }
+
+        PixelShadeView shade = new PixelShadeView(ctx, bar);
+        sInstance = shade;
+        win.addView(shade, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Register live receivers for theme & hardware state
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction("com.tassve.ACTION_THEME_CHANGED");
+            f.addAction(Intent.ACTION_BATTERY_CHANGED);
+            f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
+            f.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+            f.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
+            f.addAction("android.bluetooth.adapter.action.STATE_CHANGED");
+            f.addAction(Intent.ACTION_TIME_TICK);
+            f.addAction(Intent.ACTION_TIME_CHANGED);
+            f.addAction(Intent.ACTION_DATE_CHANGED);
+            Intent sticky = ctx.registerReceiver(new MiniPixelReceiver(), f);
+            if (sticky != null) shade.onBatteryIntent(sticky);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private PixelShadeView(Context ctx, PhoneStatusBar bar) {
+        super(ctx);
+        mCtx = ctx;
+        mBar = bar;
+        float d = ctx.getResources().getDisplayMetrics().density;
+        mDensity = d > 0f ? d : 0.75f;
+        mTouchSlop = ViewConfiguration.get(ctx).getScaledTouchSlop();
+
+        setVisibility(View.GONE);
+        setClipChildren(false);
+        setClipToPadding(false);
+
+        // 1. Full-screen OLED #000000 scrim (fades smoothly 0->1 early, NEVER a sliding black box!)
+        mScrimView = new View(ctx);
+        mScrimView.setBackgroundColor(0xFF000000);
+        mScrimView.setAlpha(0f);
+        addView(mScrimView, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // 2. Main vertical Pixel shade column
+        mContentCol = new LinearLayout(ctx);
+        mContentCol.setOrientation(LinearLayout.VERTICAL);
+        mContentCol.setClipChildren(false);
+        mContentCol.setClipToPadding(false);
+        mContentCol.setPadding(0, dp(22), 0, 0);
+        addView(mContentCol, new LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Header row: date (left, Google Sans Medium) + status/battery (right)
+        mHeaderRow = new LinearLayout(ctx);
+        mHeaderRow.setOrientation(LinearLayout.HORIZONTAL);
+        mHeaderRow.setGravity(Gravity.CENTER_VERTICAL);
+        mHeaderRow.setPadding(dp(14), dp(4), dp(14), dp(6));
+
+        mHeaderDate = new TextView(ctx);
+        PixelFont.applyMedium(mHeaderDate);
+        mHeaderDate.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(13.5f));
+        mHeaderDate.setTextColor(0xFFF4EFF4);
+        mHeaderDate.setSingleLine(true);
+        mHeaderRow.addView(mHeaderDate, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mHeaderStatus = new TextView(ctx);
+        PixelFont.applyRegular(mHeaderStatus);
+        mHeaderStatus.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        mHeaderStatus.setTextColor(0xFFB5B0C0);
+        mHeaderStatus.setSingleLine(true);
+        mHeaderRow.addView(mHeaderStatus);
+        mContentCol.addView(mHeaderRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Quick Settings host (Brightness + Stage 1 2x2 + Stage 2 extra rows)
+        mQsHost = new LinearLayout(ctx);
+        mQsHost.setOrientation(LinearLayout.VERTICAL);
+        mQsHost.setClipChildren(false);
+        mQsHost.setClipToPadding(false);
+        mQsHost.setPadding(dp(10), dp(2), dp(10), dp(4));
+        mContentCol.addView(mQsHost, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Reparent KitKat's LIVE mScrollView (with NotificationRowLayout latestItems) right here!
+        mNotifSlot = new FrameLayout(ctx);
+        mNotifSlot.setClipChildren(false);
+        mContentCol.addView(mNotifSlot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        reparentLiveNotificationScroll();
+
+        // Circular tonal footer (Settings, Edit, Power) + conditional flat M3 Clear all pill
+        mFooterRow = new LinearLayout(ctx);
+        mFooterRow.setOrientation(LinearLayout.HORIZONTAL);
+        mFooterRow.setGravity(Gravity.CENTER_VERTICAL);
+        mFooterRow.setPadding(dp(10), dp(4), dp(10), dp(10));
+        mContentCol.addView(mFooterRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        loadTileOrder();
+        buildQsAndFooter();
+        applyThemeInternal();
+        updateHeaderDateAndStatus();
+        applyVisualState(0f);
+    }
+
+    private void reparentLiveNotificationScroll() {
+        try {
+            if (mBar.mScrollView != null) {
+                mNotifScroll = mBar.mScrollView;
+                ViewGroup parent = (ViewGroup) mNotifScroll.getParent();
+                if (parent != null) parent.removeView(mNotifScroll);
+                mNotifScroll.setVisibility(View.VISIBLE);
+                mNotifScroll.setVerticalScrollBarEnabled(false);
+                mNotifScroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
+                mNotifSlot.addView(mNotifScroll, new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void buildQsAndFooter() {
+        mQsHost.removeAllViews();
+        mFooterRow.removeAllViews();
+        mTileViews.clear();
+        mStage1Rows.clear();
+
+        mPillH = dp(38);
+        mRowGap = dp(6);
+        int brightH = dp(28);
+        int brightGap = dp(8);
+        mBrightTargetH = brightH + brightGap;
+
+        // Stage 2: Brightness pill slider slot
+        mBrightSlot = new FrameLayout(mCtx);
+        mBrightSlot.setClipChildren(true);
+        mBrightPill = new BrightnessPillView(mCtx);
+        mBrightSlot.addView(mBrightPill, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, brightH, Gravity.TOP));
+        mQsHost.addView(mBrightSlot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0));
+
+        // Stage 1: top 2x2 wide M3 pills
+        mStage1Box = new LinearLayout(mCtx);
+        mStage1Box.setOrientation(LinearLayout.VERTICAL);
+        mStage1Box.setClipChildren(false);
+        mQsHost.addView(mStage1Box, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Stage 2: remaining rows
+        mStage2Slot = new FrameLayout(mCtx);
+        mStage2Slot.setClipChildren(true);
+        mStage2Box = new LinearLayout(mCtx);
+        mStage2Box.setOrientation(LinearLayout.VERTICAL);
+        mStage2Slot.addView(mStage2Box, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+        mQsHost.addView(mStage2Slot, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0));
+
+        int s2Rows = 0;
+        for (int i = 0; i < mTileOrder.size(); i += 2) {
+            LinearLayout row = new LinearLayout(mCtx);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, mPillH);
+            rLp.bottomMargin = mRowGap;
+
+            TileViews left = createTile(mTileOrder.get(i));
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            lLp.rightMargin = mRowGap;
+            row.addView(left.pill, lLp);
+            mTileViews.add(left);
+
+            if (i + 1 < mTileOrder.size()) {
+                TileViews right = createTile(mTileOrder.get(i + 1));
+                row.addView(right.pill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                mTileViews.add(right);
+            } else {
+                row.addView(new View(mCtx), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+            }
+
+            if (i < 4) {
+                mStage1Box.addView(row, rLp);
+                mStage1Rows.add(row);
+            } else {
+                mStage2Box.addView(row, rLp);
+                s2Rows++;
+            }
+        }
+        mStage2TargetH = Math.max(0, s2Rows * (mPillH + mRowGap));
+
+        // Footer: circular tonal Settings, Edit, Power + conditional Clear all pill
+        mFooterRow.addView(createCircleBtn("mp_ic_settings", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pulse(v);
+                launchSettings(Settings.ACTION_SETTINGS);
+            }
+        }));
+        mFooterRow.addView(new View(mCtx), new LinearLayout.LayoutParams(dp(8), 1));
+        mFooterRow.addView(createCircleBtn("mp_ic_edit", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pulse(v);
+                showQsEditorDialog();
+            }
+        }));
+        mFooterRow.addView(new View(mCtx), new LinearLayout.LayoutParams(dp(8), 1));
+        mFooterRow.addView(createCircleBtn("mp_ic_power", new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pulse(v);
+                try {
+                    PowerManager pm = (PowerManager) mCtx.getSystemService(Context.POWER_SERVICE);
+                    if (pm != null) pm.goToSleep(SystemClock.uptimeMillis());
+                } catch (Throwable ignored) {
+                }
+            }
+        }));
+        mFooterRow.addView(new View(mCtx), new LinearLayout.LayoutParams(0, 1, 1f));
+
+        mClearPill = new TextView(mCtx);
+        mClearPill.setText("Clear all");
+        PixelFont.applyMedium(mClearPill);
+        mClearPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12f));
+        mClearPill.setGravity(Gravity.CENTER);
+        mClearPill.setPadding(dp(16), 0, dp(16), 0);
+        mClearPill.setVisibility(View.GONE);
+        mClearPill.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pulse(v);
+                if (mBar.mClearButton != null) mBar.mClearButton.performClick();
+                postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        updateClearPillVisibility();
+                        if (!mHasClearable) collapse();
+                    }
+                }, 140);
+            }
+        });
+        mFooterRow.addView(mClearPill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(32)));
+        updateClearPillVisibility();
+    }
+
+    // ------------------------------------------------------------------
+    // Window-level touch tracking (OWNED 100% by PixelShadeView!)
+    // ------------------------------------------------------------------
+    public boolean onWindowInterceptTouch(MotionEvent ev) {
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) {
+            mDownX = ev.getRawX();
+            mDownY = ev.getRawY();
+            mDownExp = mExpansion;
+            mDraggingVertical = false;
+            mTracking = false;
+
+            // Don't hijack horizontal brightness pill scrubbing
+            if (mExpansion > 1.05f && mBrightPill != null && mBrightPill.isShown()) {
+                mBrightPill.getGlobalVisibleRect(mBrightHitRect);
+                if (mBrightHitRect.contains((int) ev.getRawX(), (int) ev.getRawY())) {
+                    return false;
+                }
+            }
+            mTracking = true;
+            cancelAnimations();
+            resetVelocity();
+            mVelTracker.addMovement(ev);
+            return false;
+        }
+        if (act == MotionEvent.ACTION_MOVE && mTracking) {
+            mVelTracker.addMovement(ev);
+            float dx = ev.getRawX() - mDownX;
+            float dy = ev.getRawY() - mDownY;
+            if (!mDraggingVertical && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
+                boolean canPullDown = (mExpansion < 1.99f && dy > 0f);
+                boolean canPullUp = (mExpansion > 0.01f && dy < 0f
+                        && (mNotifScroll == null || mNotifScroll.getScrollY() <= 0));
+                if (canPullDown || canPullUp) {
+                    mDraggingVertical = true;
+                    if (mExpansion <= 0.001f) {
+                        openWindowForShade();
+                    }
+                    return true;
+                }
+            }
+        }
+        if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            if (mDraggingVertical) {
+                finishDrag();
+                return true;
+            }
+            mTracking = false;
+            recycleVelocity();
+        }
+        return mDraggingVertical;
+    }
+
+    public boolean onWindowTouch(MotionEvent ev) {
+        int act = ev.getActionMasked();
+        if (act == MotionEvent.ACTION_DOWN) {
+            if (!mTracking) {
+                mDownX = ev.getRawX();
+                mDownY = ev.getRawY();
+                mDownExp = mExpansion;
+                mDraggingVertical = false;
+                mTracking = true;
+                cancelAnimations();
+                resetVelocity();
+            }
+            mVelTracker.addMovement(ev);
+            return mExpansion > 0f;
+        }
+        if (act == MotionEvent.ACTION_MOVE && mTracking) {
+            mVelTracker.addMovement(ev);
+            float dy = ev.getRawY() - mDownY;
+            if (!mDraggingVertical && Math.abs(dy) > mTouchSlop) {
+                boolean canPullDown = (mExpansion < 1.99f && dy > 0f);
+                boolean canPullUp = (mExpansion > 0.01f && dy < 0f);
+                if (canPullDown || canPullUp) {
+                    mDraggingVertical = true;
+                    if (mExpansion <= 0.001f) openWindowForShade();
+                }
+            }
+            if (mDraggingVertical) {
+                // Stage 0->1 maps to 125dp drag; Stage 1->2 maps to 110dp drag
+                float stageRange = (mDownExp < 1f && dy > 0f) ? dp(125) : dp(110);
+                float next = clamp(mDownExp + dy / Math.max(1f, stageRange), 0f, 2.0f);
+                applyVisualState(next);
+                return true;
+            }
+        }
+        if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            if (mDraggingVertical) {
+                finishDrag();
+                return true;
+            }
+            mTracking = false;
+            recycleVelocity();
+        }
+        return mExpansion > 0f;
+    }
+
+    private void finishDrag() {
+        mDraggingVertical = false;
+        mTracking = false;
+        float vy = 0f;
+        if (mVelTracker != null) {
+            mVelTracker.computeCurrentVelocity(1000);
+            vy = mVelTracker.getYVelocity();
+            recycleVelocity();
+        }
+        float expVel = vy / Math.max(1f, dp(120));
+        float cur = mExpansion;
+
+        if (cur < 1.0f) {
+            if (expVel > 1.4f || (cur >= 0.32f && expVel > -1.0f)) {
+                if (expVel > 5.2f) animateSpringTo(2.0f, expVel * 0.4f);
+                else animateSpringTo(1.0f, expVel * 0.45f);
+            } else {
+                collapse();
+            }
+        } else {
+            if (expVel > 1.3f || (cur >= 1.34f && expVel > -1.0f)) {
+                animateSpringTo(2.0f, expVel * 0.45f);
+            } else if (expVel < -5.0f) {
+                collapse();
+            } else {
+                animateSpringTo(1.0f, expVel * 0.4f);
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // Programmatic open / expand / collapse
+    // ------------------------------------------------------------------
+    private void openWindowForShade() {
+        mCollapsing = false;
+        updateHeaderDateAndStatus();
+        refreshTilesInternal();
+        if (mBrightPill != null) mBrightPill.syncFromSettings();
+        setVisibility(View.VISIBLE);
+        try {
+            mBar.makeExpandedVisible();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    public void expandToStage(int stage) {
+        cancelAnimations();
+        openWindowForShade();
+        float target = stage >= 2 ? 2.0f : 1.0f;
+        animateSpringTo(target, 2.2f);
+    }
+
+    public void collapse() {
+        if (mExpansion <= 0.001f && getVisibility() != View.VISIBLE) {
+            return;
+        }
+        if (mCollapsing) return;
+        cancelAnimations();
+        mCollapsing = true;
+        final float start = Math.max(0f, mExpansion);
+        mExitAnim = ValueAnimator.ofFloat(start, 0f);
+        mExitAnim.setDuration(Math.max(160L, Math.round(240f * Math.min(1f, start))));
+        mExitAnim.setInterpolator(PixelPathInterpolator.emphasizedAccel());
+        mExitAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                applyVisualState(((Float) animation.getAnimatedValue()).floatValue());
+            }
+        });
+        mExitAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                mCollapsing = false;
+                mExitAnim = null;
+                applyVisualState(0f);
+                setVisibility(View.GONE);
+                try {
+                    mBar.makeExpandedInvisible();
+                } catch (Throwable ignored) {
+                }
+            }
+        });
+        mExitAnim.start();
+    }
+
+    /** Called only when external system forces window hidden (no exit anim in flight). */
+    public void forceClosed() {
+        if (mCollapsing) return;
+        cancelAnimations();
+        applyVisualState(0f);
+        setVisibility(View.GONE);
+    }
+
+    private void animateSpringTo(float target, float initialVel) {
+        cancelAnimations();
+        mCollapsing = false;
+        mSpringTarget = target;
+        mSpringVel = initialVel;
+        mSpringRunning = true;
+        mLastFrameNs = 0L;
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    @Override
+    public void doFrame(long frameTimeNanos) {
+        if (!mSpringRunning) return;
+        float dt = (mLastFrameNs == 0L) ? (1f / 60f) : ((frameTimeNanos - mLastFrameNs) / 1e9f);
+        mLastFrameNs = frameTimeNanos;
+        if (dt > 0.05f) dt = 0.05f;
+
+        // Damped spring oscillator (zeta ~= 0.72 -> crisp subtle Pixel overshoot settle!)
+        float stiffness = 280f;
+        float damping = 24f;
+        float x = mExpansion;
+        float disp = x - mSpringTarget;
+        float accel = -stiffness * disp - damping * mSpringVel;
+        mSpringVel += accel * dt;
+        x += mSpringVel * dt;
+
+        if (Math.abs(x - mSpringTarget) < 0.004f && Math.abs(mSpringVel) < 0.02f) {
+            mSpringRunning = false;
+            applyVisualState(mSpringTarget);
+            if (mSpringTarget <= 0.001f) {
+                setVisibility(View.GONE);
+                try {
+                    mBar.makeExpandedInvisible();
+                } catch (Throwable ignored) {
+                }
+            }
+            return;
+        }
+        applyVisualState(clamp(x, 0f, 2.08f));
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    private void cancelAnimations() {
+        if (mSpringRunning) {
+            mSpringRunning = false;
+            Choreographer.getInstance().removeFrameCallback(this);
+        }
+        if (mExitAnim != null) {
+            mExitAnim.cancel();
+            mExitAnim = null;
+        }
+        mCollapsing = false;
+    }
+
+    // ------------------------------------------------------------------
+    // Signature Pixel layered visual choreography (0.0 -> 1.0 -> 2.0)
+    // ------------------------------------------------------------------
+    public void applyVisualState(float exp) {
+        mExpansion = exp;
+
+        // Stage 0 -> 1 progress (unclamped slightly above 1.0 for spring overshoot breathe!)
+        float p1 = clamp01(exp);
+        float over1 = Math.max(0f, Math.min(0.08f, exp - 1.0f)); // spring overshoot around Stage 1
+
+        // 1. Full-screen OLED #000000 scrim fades smoothly in early (NO rolling black curtain!)
+        float scrimAlpha = clamp01(p1 * 1.40f);
+        mScrimView.setAlpha(scrimAlpha);
+
+        // 2. Header unfolds cleanly from top (scale 0.94 -> 1.0, alpha, translationY)
+        float hAlpha = clamp01(p1 * 1.25f);
+        float hScale = 0.94f + 0.06f * p1 + over1 * 0.12f;
+        mHeaderRow.setAlpha(hAlpha);
+        mHeaderRow.setScaleX(hScale);
+        mHeaderRow.setScaleY(hScale);
+        mHeaderRow.setTranslationY(-dp(24) * (1f - p1) + dp(18) * over1);
+
+        // 3. Stage 1 2x2 QS rows unfold with staggered parallax!
+        for (int i = 0; i < mStage1Rows.size(); i++) {
+            View row = mStage1Rows.get(i);
+            float delay = i * 0.10f;
+            float pr = clamp01((p1 - delay) / (1f - delay));
+            float sc = 0.94f + 0.06f * pr + over1 * 0.15f;
+            row.setAlpha(pr);
+            row.setScaleX(sc);
+            row.setScaleY(sc);
+            row.setTranslationY(-dp(28 + i * 6) * (1f - pr) + dp(24) * over1);
+        }
+
+        // 4. Stage 1 -> 2 continuous height morph (Brightness pill + extra 2x2 rows!)
+        float s2 = clamp01(exp - 1.0f);
+        float s2Over = Math.max(0f, exp - 2.0f);
+        if (mBrightSlot != null) {
+            ViewGroup.LayoutParams lp = mBrightSlot.getLayoutParams();
+            int bh = Math.round(mBrightTargetH * s2);
+            if (lp.height != bh) {
+                lp.height = bh;
+                mBrightSlot.setLayoutParams(lp);
+            }
+            mBrightSlot.setAlpha(clamp01(s2 * 1.15f));
+            mBrightSlot.setScaleX(0.95f + 0.05f * s2 + s2Over * 0.10f);
+            mBrightSlot.setScaleY(0.84f + 0.16f * s2 + s2Over * 0.15f);
+            mBrightSlot.setVisibility(s2 > 0.01f ? View.VISIBLE : View.GONE);
+        }
+        if (mStage2Slot != null) {
+            ViewGroup.LayoutParams lp = mStage2Slot.getLayoutParams();
+            int sh = Math.round(mStage2TargetH * s2);
+            if (lp.height != sh) {
+                lp.height = sh;
+                mStage2Slot.setLayoutParams(lp);
+            }
+            mStage2Slot.setAlpha(s2);
+            mStage2Slot.setTranslationY(-dp(14) * (1f - s2) + dp(18) * s2Over);
+            mStage2Slot.setVisibility(s2 > 0.01f ? View.VISIBLE : View.GONE);
+        }
+
+        // 5. Notification stack slides & fades smoothly with subtle parallax underneath
+        float pn = clamp01((p1 - 0.16f) / 0.84f);
+        mNotifSlot.setAlpha(pn);
+        mNotifSlot.setTranslationY(-dp(20) * (1f - pn) + dp(12) * s2Over);
+
+        // 6. Footer fades and lifts smoothly into place
+        float pf = clamp01((p1 - 0.24f) / 0.76f);
+        mFooterRow.setAlpha(pf);
+        mFooterRow.setTranslationY(dp(14) * (1f - pf));
+    }
+
+    // ------------------------------------------------------------------
+    // Live state updates (theme, battery, notifications, QS tiles)
+    // ------------------------------------------------------------------
+    public void onThemeChanged() {
+        applyThemeInternal();
+    }
+
+    public void onBatteryIntent(Intent intent) {
+        if (intent == null) return;
+        int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+        int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+        int st = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+        if (lvl >= 0 && scale > 0) mBatteryPct = Math.round(lvl * 100f / scale);
+        mBatteryCharging = (st == BatteryManager.BATTERY_STATUS_CHARGING
+                || st == BatteryManager.BATTERY_STATUS_FULL);
+        updateHeaderDateAndStatus();
+        refreshTilesInternal();
+    }
+
+    public void setHasClearable(boolean hasClearable) {
+        mHasClearable = hasClearable;
+        updateClearPillVisibility();
+    }
+
+    private void updateClearPillVisibility() {
+        if (mClearPill == null) return;
+        int target = mHasClearable ? View.VISIBLE : View.GONE;
+        if (mClearPill.getVisibility() != target) {
+            mClearPill.setVisibility(target);
+        }
+    }
+
+    public void updateHeaderDateAndStatus() {
+        if (mHeaderDate != null) {
+            CharSequence fmt = DateFormat.format("EEE, MMMM d", new Date());
+            mHeaderDate.setText(fmt);
+        }
+        if (mHeaderStatus != null) {
+            String net = getMobileDataEnabled() ? "3G · " : "";
+            String chg = mBatteryCharging ? "Charging · " : "";
+            mHeaderStatus.setText(net + chg + mBatteryPct + "%");
+        }
+    }
+
+    private void applyThemeInternal() {
+        mAccentColor = loadColor("tassve_accent_color", 0xFFD0BCFF);
+        mAccentOnColor = loadColor("tassve_accent_on_color", 0xFF381E72);
+        if (mBrightPill != null) mBrightPill.setColors(mAccentColor, mAccentOnColor);
+        if (mClearPill != null) {
+            GradientDrawable cb = new GradientDrawable();
+            cb.setColor(0xFF2B2933);
+            cb.setCornerRadius(dp(16));
+            mClearPill.setBackground(cb);
+            mClearPill.setTextColor(mAccentColor);
+        }
+        refreshTilesInternal();
+        updateClearPillVisibility();
+    }
+
+    public void refreshTilesInternal() {
+        for (TileViews tv : mTileViews) bindTileState(tv);
+    }
+
+    private void loadTileOrder() {
+        mTileOrder.clear();
+        try {
+            String raw = Settings.System.getString(mCtx.getContentResolver(), KEY_QS_TILES);
+            if (raw != null && raw.trim().length() > 0) {
+                for (String p : raw.split(",")) {
+                    String id = p.trim().toLowerCase();
+                    if (isValidTile(id) && !mTileOrder.contains(id)) mTileOrder.add(id);
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+        if (mTileOrder.isEmpty()) mTileOrder.addAll(Arrays.asList(DEFAULT_TILES.split(",")));
+    }
+
+    private static boolean isValidTile(String id) {
+        for (String t : ALL_TILE_IDS) if (t.equals(id)) return true;
+        return false;
+    }
+
+    private void saveTileOrder() {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < mTileOrder.size(); i++) {
+            if (i > 0) sb.append(",");
+            sb.append(mTileOrder.get(i));
+        }
+        try {
+            Settings.System.putString(mCtx.getContentResolver(), KEY_QS_TILES, sb.toString());
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private ImageView createCircleBtn(String iconName, OnClickListener click) {
+        ImageView iv = new ImageView(mCtx);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(dp(8), dp(8), dp(8), dp(8));
+        int id = resId(iconName, "drawable");
+        if (id != 0) iv.setImageResource(id);
+        iv.setColorFilter(0xFFF4EFF4, PorterDuff.Mode.SRC_IN);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setShape(GradientDrawable.OVAL);
+        bg.setColor(0xFF2B2933);
+        iv.setBackground(bg);
+        iv.setOnClickListener(click);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(32), dp(32)));
+        return iv;
+    }
+
+    private TileViews createTile(final String id) {
+        final TileViews tv = new TileViews();
+        tv.id = id;
+        tv.pill = new LinearLayout(mCtx);
+        tv.pill.setOrientation(LinearLayout.HORIZONTAL);
+        tv.pill.setGravity(Gravity.CENTER_VERTICAL);
+        tv.pill.setPadding(dp(10), 0, dp(10), 0);
+
+        tv.icon = new ImageView(mCtx);
+        tv.icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(17), dp(17));
+        iLp.rightMargin = dp(8);
+        tv.pill.addView(tv.icon, iLp);
+
+        LinearLayout texts = new LinearLayout(mCtx);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
+
+        tv.title = new TextView(mCtx);
+        PixelFont.applyMedium(tv.title);
+        tv.title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.3f));
+        tv.title.setSingleLine(true);
+        tv.title.setEllipsize(TextUtils.TruncateAt.END);
+        texts.addView(tv.title);
+
+        tv.sub = new TextView(mCtx);
+        PixelFont.applyRegular(tv.sub);
+        tv.sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(9.4f));
+        tv.sub.setSingleLine(true);
+        tv.sub.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sLp.topMargin = -dp(0.5f);
+        texts.addView(tv.sub, sLp);
+
+        tv.pill.addView(texts, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        tv.pill.setOnClickListener(new OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                pulse(v);
+                onTileClick(id);
+            }
+        });
+        tv.pill.setOnLongClickListener(new OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                onTileLongClick(id);
+                return true;
+            }
+        });
+        return tv;
+    }
+
+    private void bindTileState(TileViews tv) {
+        String id = tv.id, title = "", sub = "", icon = "mp_ic_settings";
+        boolean active = false;
+        if ("wifi".equals(id)) {
+            title = "Internet";
+            boolean hasNic = new File("/sys/class/net/wlan0").exists();
+            WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
+            if (!hasNic) { sub = "No Wi-Fi"; icon = "mp_ic_wifi_off"; }
+            else if (wm != null && wm.isWifiEnabled()) { sub = "On"; icon = "mp_ic_wifi"; active = true; }
+            else { sub = "Off"; icon = "mp_ic_wifi_off"; }
+        } else if ("data".equals(id)) {
+            title = "Mobile data";
+            boolean on = getMobileDataEnabled();
+            sub = on ? "3G Active" : "Off";
+            icon = on ? "mp_ic_data" : "mp_ic_data_off";
+            active = on;
+        } else if ("sound".equals(id)) {
+            title = "Sound";
+            AudioManager am = (AudioManager) mCtx.getSystemService(Context.AUDIO_SERVICE);
+            int mode = am != null ? am.getRingerMode() : AudioManager.RINGER_MODE_NORMAL;
+            if (mode == AudioManager.RINGER_MODE_VIBRATE) { sub = "Vibrate"; icon = "mp_ic_sound_vibrate"; active = true; }
+            else if (mode == AudioManager.RINGER_MODE_SILENT) { sub = "Silent"; icon = "mp_ic_sound_silent"; }
+            else { sub = "Ring"; icon = "mp_ic_sound_on"; active = true; }
+        } else if ("rotate".equals(id)) {
+            title = "Auto-rotate";
+            boolean on = Settings.System.getInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
+            sub = on ? "On" : "Locked";
+            icon = on ? "mp_ic_rotate" : "mp_ic_rotate_off";
+            active = on;
+        } else if ("bt".equals(id)) {
+            title = "Bluetooth";
+            BluetoothAdapter ba = safeBtAdapter();
+            if (ba == null) { sub = "Unavailable"; icon = "mp_ic_bt_off"; }
+            else if (ba.isEnabled()) {
+                int bonded = 0;
+                try { Set<BluetoothDevice> s = ba.getBondedDevices(); bonded = s != null ? s.size() : 0; } catch (Throwable ignored) {}
+                sub = bonded > 0 ? bonded + " paired" : "On";
+                icon = "mp_ic_bt"; active = true;
+            } else { sub = "Off"; icon = "mp_ic_bt_off"; }
+        } else if ("airplane".equals(id)) {
+            title = "Airplane";
+            boolean on = Settings.Global.getInt(mCtx.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+            sub = on ? "On" : "Off"; icon = "mp_ic_airplane"; active = on;
+        } else if ("battery".equals(id)) {
+            title = "Battery";
+            sub = (mBatteryCharging ? "Charging " : "") + mBatteryPct + "%";
+            icon = mBatteryCharging ? "mp_ic_battery_chg" : "mp_ic_battery";
+            active = mBatteryCharging;
+        } else {
+            title = "Settings"; sub = "System"; icon = "mp_ic_settings";
+        }
+        tv.title.setText(title);
+        tv.sub.setText(sub);
+        int ir = resId(icon, "drawable");
+        if (ir != 0) tv.icon.setImageResource(ir);
+
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(19));
+        if (active) {
+            bg.setColor(mAccentColor);
+            tv.title.setTextColor(mAccentOnColor);
+            tv.sub.setTextColor((mAccentOnColor & 0x00FFFFFF) | 0xCC000000);
+            tv.icon.setColorFilter(mAccentOnColor, PorterDuff.Mode.SRC_IN);
+        } else {
+            bg.setColor(0xFF1F1E25);
+            tv.title.setTextColor(0xFFF4EFF4);
+            tv.sub.setTextColor(0xFF9C96A8);
+            tv.icon.setColorFilter(0xFFF4EFF4, PorterDuff.Mode.SRC_IN);
+        }
+        tv.pill.setBackground(bg);
+    }
+
+    private void onTileClick(String id) {
+        if ("wifi".equals(id)) {
+            boolean hasNic = new File("/sys/class/net/wlan0").exists();
+            WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
+            if (!hasNic) Toast.makeText(mCtx, "No Wi-Fi hardware (emulator eth0)", Toast.LENGTH_SHORT).show();
+            else if (wm != null && !wm.setWifiEnabled(!wm.isWifiEnabled()))
+                Toast.makeText(mCtx, "Wi-Fi toggle unavailable", Toast.LENGTH_SHORT).show();
+        } else if ("data".equals(id)) {
+            if (!setMobileDataEnabled(!getMobileDataEnabled())) launchSettings(Settings.ACTION_DATA_ROAMING_SETTINGS);
+            updateHeaderDateAndStatus();
+        } else if ("sound".equals(id)) {
+            AudioManager am = (AudioManager) mCtx.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                int c = am.getRingerMode();
+                am.setRingerMode(c == AudioManager.RINGER_MODE_NORMAL ? AudioManager.RINGER_MODE_VIBRATE
+                        : (c == AudioManager.RINGER_MODE_VIBRATE ? AudioManager.RINGER_MODE_SILENT : AudioManager.RINGER_MODE_NORMAL));
+            }
+        } else if ("rotate".equals(id)) {
+            int cur = Settings.System.getInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
+            try { Settings.System.putInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, cur == 0 ? 1 : 0); } catch (Throwable ignored) {}
+        } else if ("bt".equals(id)) {
+            showBluetoothQuickDialog();
+            return;
+        } else if ("airplane".equals(id)) {
+            boolean next = Settings.Global.getInt(mCtx.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 0;
+            try {
+                Settings.Global.putInt(mCtx.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, next ? 1 : 0);
+                Intent bi = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+                bi.putExtra("state", next);
+                mCtx.sendBroadcast(bi);
+            } catch (Throwable ignored) {}
+        } else if ("battery".equals(id)) {
+            launchSettings(Intent.ACTION_POWER_USAGE_SUMMARY);
+            return;
+        } else if ("settings".equals(id)) {
+            launchSettings(Settings.ACTION_SETTINGS);
+            return;
+        }
+        refreshTilesInternal();
+    }
+
+    private void onTileLongClick(String id) {
+        if ("wifi".equals(id)) launchSettings(Settings.ACTION_WIFI_SETTINGS);
+        else if ("bt".equals(id)) launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+        else if ("data".equals(id)) launchSettings(Settings.ACTION_DATA_ROAMING_SETTINGS);
+        else if ("sound".equals(id)) launchSettings(Settings.ACTION_SOUND_SETTINGS);
+        else if ("rotate".equals(id)) launchSettings(Settings.ACTION_DISPLAY_SETTINGS);
+        else if ("airplane".equals(id)) launchSettings(Settings.ACTION_AIRPLANE_MODE_SETTINGS);
+        else if ("battery".equals(id)) launchSettings(Intent.ACTION_POWER_USAGE_SUMMARY);
+        else showQsEditorDialog();
+    }
+
+    // ------------------------------------------------------------------
+    // Pure Material 3 Rounded Modal Dialogs (ZERO Holo divider line!)
+    // ------------------------------------------------------------------
+    private Dialog buildM3Modal(LinearLayout outCard) {
+        Dialog d = new Dialog(mCtx);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_PANEL);
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.62f;
+            w.setAttributes(lp);
+        }
+        GradientDrawable cBg = new GradientDrawable();
+        cBg.setColor(0xFF211F26);
+        cBg.setCornerRadius(dp(26));
+        outCard.setOrientation(LinearLayout.VERTICAL);
+        outCard.setPadding(dp(18), dp(18), dp(18), dp(16));
+        outCard.setBackground(cBg);
+        return d;
+    }
+
+    private void showM3Animated(Dialog d, LinearLayout card) {
+        d.setContentView(card);
+        Window w = d.getWindow();
+        if (w != null) w.setLayout(dp(276), ViewGroup.LayoutParams.WRAP_CONTENT);
+        card.setAlpha(0f);
+        card.setScaleX(0.92f);
+        card.setScaleY(0.92f);
+        d.show();
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                .setDuration(260)
+                .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                .start();
+    }
+
+    private TextView createPillBtn(String text, boolean filled, OnClickListener click) {
+        TextView btn = new TextView(mCtx);
+        btn.setText(text);
+        PixelFont.applyMedium(btn);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12f));
+        btn.setGravity(Gravity.CENTER);
+        btn.setPadding(dp(16), 0, dp(16), 0);
+        btn.setMinimumHeight(dp(34));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setCornerRadius(dp(17));
+        if (filled) { bg.setColor(mAccentColor); btn.setTextColor(mAccentOnColor); }
+        else { bg.setColor(0xFF2B2933); btn.setTextColor(mAccentColor); }
+        btn.setBackground(bg);
+        btn.setOnClickListener(click);
+        return btn;
+    }
+
+    private void showBluetoothQuickDialog() {
+        try {
+            LinearLayout card = new LinearLayout(mCtx);
+            final Dialog d = buildM3Modal(card);
+            final BluetoothAdapter ba = safeBtAdapter();
+
+            LinearLayout header = new LinearLayout(mCtx);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(mCtx);
+            title.setText("Bluetooth");
+            PixelFont.applyMedium(title);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(16.5f));
+            title.setTextColor(0xFFF4EFF4);
+            header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView toggle = new TextView(mCtx);
+            PixelFont.applyMedium(toggle);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setPadding(dp(14), 0, dp(14), 0);
+            final Runnable syncToggle = new Runnable() {
+                @Override
+                public void run() {
+                    boolean on = (ba != null && ba.isEnabled());
+                    toggle.setText(ba == null ? "N/A" : (on ? "On" : "Off"));
+                    GradientDrawable tBg = new GradientDrawable();
+                    tBg.setCornerRadius(dp(14));
+                    tBg.setColor(on ? mAccentColor : 0xFF2B2933);
+                    toggle.setBackground(tBg);
+                    toggle.setTextColor(on ? mAccentOnColor : 0xFFB5B0C0);
+                }
+            };
+            syncToggle.run();
+            toggle.setOnClickListener(new OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    if (ba == null) {
+                        Toast.makeText(mCtx, "No Bluetooth adapter on this device", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (ba.isEnabled()) ba.disable();
+                    else ba.enable();
+                    v.postDelayed(syncToggle, 200);
+                    refreshTilesInternal();
+                }
+            });
+            header.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)));
+            card.addView(header);
+
+            LinearLayout body = new LinearLayout(mCtx);
+            body.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.topMargin = dp(12);
+            bLp.bottomMargin = dp(14);
+            TextView msg = new TextView(mCtx);
+            PixelFont.applyRegular(msg);
+            msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+            msg.setTextColor(0xFFB5B0C0);
+            if (ba == null) msg.setText("No Bluetooth adapter detected on this emulator. Works with real BT hardware on GT-S5570I.");
+            else if (!ba.isEnabled()) msg.setText("Turn on Bluetooth to see paired devices.");
+            else {
+                Set<BluetoothDevice> b = ba.getBondedDevices();
+                if (b == null || b.isEmpty()) msg.setText("No paired devices yet.");
+                else msg = null;
+            }
+            if (msg != null) body.addView(msg);
+            else if (ba != null) {
+                for (BluetoothDevice dev : ba.getBondedDevices()) {
+                    TextView row = new TextView(mCtx);
+                    PixelFont.applyMedium(row);
+                    String nm = dev.getName();
+                    row.setText((nm != null && nm.length() > 0 ? nm : dev.getAddress()) + " · Paired");
+                    row.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12.5f));
+                    row.setTextColor(0xFFF4EFF4);
+                    row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                    GradientDrawable rBg = new GradientDrawable();
+                    rBg.setColor(0xFF2B2933);
+                    rBg.setCornerRadius(dp(14));
+                    row.setBackground(rBg);
+                    row.setOnClickListener(new OnClickListener() {
+                        @Override public void onClick(View v) { d.dismiss(); launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS); }
+                    });
+                    LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    rl.bottomMargin = dp(6);
+                    body.addView(row, rl);
+                }
+            }
+            card.addView(body, bLp);
+
+            LinearLayout actions = new LinearLayout(mCtx);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            actions.addView(createPillBtn("Pair new", false, new OnClickListener() {
+                @Override public void onClick(View v) { d.dismiss(); launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS); }
+            }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            actions.addView(new View(mCtx), new LinearLayout.LayoutParams(dp(8), 1));
+            actions.addView(createPillBtn("Done", true, new OnClickListener() {
+                @Override public void onClick(View v) { d.dismiss(); }
+            }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            card.addView(actions);
+            showM3Animated(d, card);
+        } catch (Throwable t) {
+            launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+        }
+    }
+
+    private void showQsEditorDialog() {
+        try {
+            LinearLayout card = new LinearLayout(mCtx);
+            final Dialog d = buildM3Modal(card);
+
+            TextView title = new TextView(mCtx);
+            title.setText("Edit Quick Settings");
+            PixelFont.applyMedium(title);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(16.5f));
+            title.setTextColor(0xFFF4EFF4);
+            card.addView(title);
+
+            TextView hint = new TextView(mCtx);
+            PixelFont.applyRegular(hint);
+            hint.setText("First 4 tiles appear in Stage 1 peek");
+            hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11f));
+            hint.setTextColor(0xFFB5B0C0);
+            LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hLp.topMargin = dp(3);
+            hLp.bottomMargin = dp(12);
+            card.addView(hint, hLp);
+
+            ScrollView sv = new ScrollView(mCtx);
+            sv.setVerticalScrollBarEnabled(false);
+            final LinearLayout list = new LinearLayout(mCtx);
+            list.setOrientation(LinearLayout.VERTICAL);
+            sv.addView(list);
+            card.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(216)));
+
+            final Runnable[] rebuilder = new Runnable[1];
+            rebuilder[0] = new Runnable() {
+                @Override
+                public void run() {
+                    list.removeAllViews();
+                    for (int i = 0; i < mTileOrder.size(); i++) {
+                        final int idx = i;
+                        String id = mTileOrder.get(i);
+                        boolean inPeek = (i < 4);
+                        LinearLayout row = new LinearLayout(mCtx);
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.setGravity(Gravity.CENTER_VERTICAL);
+                        row.setPadding(dp(12), dp(6), dp(6), dp(6));
+                        GradientDrawable rBg = new GradientDrawable();
+                        rBg.setColor(inPeek ? 0xFF2D283E : 0xFF2B2933);
+                        rBg.setCornerRadius(dp(16));
+                        row.setBackground(rBg);
+
+                        View dot = new View(mCtx);
+                        GradientDrawable dBg = new GradientDrawable();
+                        dBg.setShape(GradientDrawable.OVAL);
+                        dBg.setColor(inPeek ? mAccentColor : 0xFF6E697A);
+                        dot.setBackground(dBg);
+                        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(dp(7), dp(7));
+                        dotLp.rightMargin = dp(10);
+                        row.addView(dot, dotLp);
+
+                        TextView lbl = new TextView(mCtx);
+                        PixelFont.applyMedium(lbl);
+                        lbl.setText(tileLabel(id));
+                        lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12.2f));
+                        lbl.setTextColor(inPeek ? mAccentColor : 0xFFF4EFF4);
+                        row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                        if (i > 0) row.addView(createEditorIconBtn("mp_ic_up", new OnClickListener() {
+                            @Override public void onClick(View v) {
+                                String tmp = mTileOrder.remove(idx);
+                                mTileOrder.add(idx - 1, tmp);
+                                saveTileOrder(); rebuilder[0].run();
+                            }
+                        }));
+                        if (i < mTileOrder.size() - 1) row.addView(createEditorIconBtn("mp_ic_down", new OnClickListener() {
+                            @Override public void onClick(View v) {
+                                String tmp = mTileOrder.remove(idx);
+                                mTileOrder.add(idx + 1, tmp);
+                                saveTileOrder(); rebuilder[0].run();
+                            }
+                        }));
+                        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
+                        rl.bottomMargin = dp(5);
+                        list.addView(row, rl);
+                    }
+                }
+            };
+            rebuilder[0].run();
+
+            LinearLayout actions = new LinearLayout(mCtx);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aLp.topMargin = dp(12);
+            actions.addView(createPillBtn("Done", true, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    buildQsAndFooter();
+                    applyThemeInternal();
+                    applyVisualState(2.0f);
+                    d.dismiss();
+                }
+            }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            card.addView(actions, aLp);
+            showM3Animated(d, card);
+        } catch (Throwable ignored) {}
+    }
+
+    private ImageView createEditorIconBtn(String iconName, OnClickListener click) {
+        ImageView iv = new ImageView(mCtx);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+        int id = resId(iconName, "drawable");
+        if (id != 0) iv.setImageResource(id);
+        iv.setColorFilter(mAccentColor, PorterDuff.Mode.SRC_IN);
+        iv.setOnClickListener(click);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(26), dp(26)));
+        return iv;
+    }
+
+    private static String tileLabel(String id) {
+        if ("wifi".equals(id)) return "Internet";
+        if ("data".equals(id)) return "Mobile data";
+        if ("sound".equals(id)) return "Sound";
+        if ("rotate".equals(id)) return "Auto-rotate";
+        if ("bt".equals(id)) return "Bluetooth";
+        if ("airplane".equals(id)) return "Airplane";
+        if ("battery".equals(id)) return "Battery";
+        return "Settings";
+    }
+
+    private void resetVelocity() {
+        if (mVelTracker == null) mVelTracker = VelocityTracker.obtain();
+        else mVelTracker.clear();
+    }
+
+    private void recycleVelocity() {
+        if (mVelTracker != null) { mVelTracker.recycle(); mVelTracker = null; }
+    }
+
+    private static float clamp01(float v) { return v < 0f ? 0f : (v > 1f ? 1f : v); }
+    private static float clamp(float v, float lo, float hi) { return v < lo ? lo : (v > hi ? hi : v); }
+
+    private BluetoothAdapter safeBtAdapter() {
+        try { return BluetoothAdapter.getDefaultAdapter(); } catch (Throwable ignored) { return null; }
+    }
+
+    private boolean getMobileDataEnabled() {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) mCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Method m = ConnectivityManager.class.getDeclaredMethod("getMobileDataEnabled");
+            m.setAccessible(true);
+            return Boolean.TRUE.equals(m.invoke(cm));
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private boolean setMobileDataEnabled(boolean enabled) {
+        try {
+            ConnectivityManager cm = (ConnectivityManager) mCtx.getSystemService(Context.CONNECTIVITY_SERVICE);
+            if (cm == null) return false;
+            Method m = ConnectivityManager.class.getDeclaredMethod("setMobileDataEnabled", boolean.class);
+            m.setAccessible(true);
+            m.invoke(cm, enabled);
+            return true;
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private void launchSettings(String action) {
+        try {
+            Intent i = new Intent(action);
+            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            mCtx.startActivity(i);
+            collapse();
+        } catch (Throwable ignored) {}
+    }
+
+    private void pulse(View v) {
+        try {
+            ScaleAnimation sa = new ScaleAnimation(1f, 0.94f, 1f, 0.94f,
+                    ScaleAnimation.RELATIVE_TO_SELF, 0.5f, ScaleAnimation.RELATIVE_TO_SELF, 0.5f);
+            sa.setDuration(80);
+            sa.setRepeatCount(1);
+            sa.setRepeatMode(ScaleAnimation.REVERSE);
+            v.startAnimation(sa);
+        } catch (Throwable ignored) {}
+    }
+
+    private int loadColor(String key, int fallback) {
+        try {
+            String hex = Settings.System.getString(mCtx.getContentResolver(), key);
+            if (hex != null && hex.trim().length() > 0) {
+                hex = hex.trim();
+                if (!hex.startsWith("#")) hex = "#" + hex;
+                return Color.parseColor(hex);
+            }
+        } catch (Throwable ignored) {}
+        return fallback;
+    }
+
+    private int resId(String name, String type) {
+        return mCtx.getResources().getIdentifier(name, type, mCtx.getPackageName());
+    }
+}
