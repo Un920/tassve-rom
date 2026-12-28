@@ -80,4 +80,20 @@ Scope covered exclusively **Issues #4, #5, #6, #7, #8, #9, #17, #18**, and `Tass
 - **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
 - **Live proof screenshots** (`..\artifacts\screenshots\`): `m4_7b_p2_home.png`, `m4_7b_p2_picker_sheet.png`, `m4_7b_p2_widget_resize.png`.
 
+## Follow-Up Fixes (Polish Pass 3 & SystemUI Backdrop)
+
+1. **Drawer Popup Leak on Close (`15fe7ef`):** `AppDrawerSheet.java` cancels `mItemLongPressRunnable` and clears `mItemPointerDown` on swipe-close start (`onInterceptTouchEvent`, `onTouchEvent`), `close()`, and inside the runnable guard (`!mOpen || mSwipingClose || getTranslationY() > 4f`).
+2. **Dock Add/Remove Flicker (`15fe7ef`):** `TassveLauncherActivity.renderDock()` reconciles existing dock `ImageView`s in place by `componentKey()` instead of calling `removeAllViews()` with duplicate scale animations.
+3. **Dragged App Hovering Over Dock (`15fe7ef`):** `WorkspaceView` delegates its dragged app ghost to `mRoot`'s top-most `mDragGhost` via `onExternalDragGhost()` so dragged icons always float over the dock capsule.
+4. **Shade Block During Widget Resize (`9206cc1`):** `WorkspaceView.isDragging()` now returns `mDraggingIcon || mResizeEdge != RESIZE_NONE` and calls `requestDisallowInterceptTouchEvent(true)` when resizing starts.
+5. **Gliding Drop Outline & Red Collision Tint (`9206cc1`):** `WorkspaceView` smoothly lerps `mDropOutlineCur` (`k = 0.34f` via `postInvalidateOnAnimation()`) tile-to-tile during drag and tints outlines Material 3 red (`#FF5449`) when an icon hovers over a widget or a widget/resize collides.
+6. **Notification Shade Tint-Only & Recents Baked Blur (`be3d61e`):** `PixelShadeView.java` scrim lowered from solid `0xFF000000` to translucent `0x88000000` (tint only, zero blur for 1-core ARMv6 performance). `MiniPixelRecentsHelper.java` caches a 4-pass pre-blurred `60×80` wallpaper (~19 KB RAM, `~22%` dark tint `0x38`, invalidated on wallpaper generation change) behind `recents_bg_protect`.
+
+### Final Verification (`15fe7ef`–`be3d61e`)
+- `TassVELauncher.apk`: `142,256 B` (`138.9 KB`), SHA-256 `CA8CAD722DABC89348B6F57BAC40FD59A423D4AC51F9A1F56E98A480BC2E16DE`, PSS `7,382 KB` (~`7.2 MB`).
+- `SystemUI.apk`: `1,328,800 B` (`SystemUIService` verified), PSS `10,954 KB` (~`10.7 MB`).
+- Stability: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `lmk=0`.
+- Safety: `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+
+
 
