@@ -63,3 +63,21 @@ Scope covered exclusively **Issues #4, #5, #6, #7, #8, #9, #17, #18**, and `Tass
 - **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
 - **Live proof screenshots** (`..\artifacts\screenshots\`): `m4_7b_fix_home.png`, `m4_7b_fix_drawer.png`, `m4_7b_fix_drawer_popup.png`, `m4_7b_fix_wallpaper_exported.png`, `m4_7b_fix_dock_3.png`, `m4_7b_fix_dock_5.png`.
 
+## Follow-Up Fixes (Polish Pass 2)
+
+1. **Pure Blur Default (`0%` Tint) + Configurable Tint Setting:** Removed hardcoded dock dark veil (`0x331B1824`) and parameterized `WallpaperBlurHelper` via `Settings.System` key `tassve_blur_tint` (default `0` = pure blur only). Added live `0% / 20% / 40% / 60%` tint selector in both `TassVEStyle` and Launcher's Home Settings sheet.
+2. **Direct Wallpaper Picker + Gallery/Files M3 Sheet:** `StyleActivity.openWallpaperPicker()` now launches `com.tassve.launcher/.WallpaperPickerActivity` directly (eliminating the legacy white Holo `Choose wallpaper` dialog). Clicking `Choose photo` inside `WallpaperPickerOverlay` opens a `28dp` M3 bottom sheet offering **Gallery** (`MediaStore`) vs **Files** (`com.tassve.files/.FilesActivity`).
+3. **Pixel Insert-Between Dock & Live Gap Preview:** Updated `LayoutStore.dropPageItemToDock()` and `dropDrawerItemToDock()` to **insert in between** existing dock icons when `dock.size() < 5` (swap only when full). Added `dockInsertIndexAtScreen()` + `updateDockHoverPreview()` so dock icons smoothly slide apart/reorder (`180ms` M3 Emphasized Decel) while hovering.
+4. **Drop Outlines & Landing Animations for All Home Elements:** `WorkspaceView` now draws a rounded Material You cell/rect drop-zone outline for both app icons (`1×1`) and widgets (`spanX × spanY`) during drag, and animates dropped icons smoothly from release coordinates into final slot bounds (`ValueAnimator`, `210ms`, `scale 1.12 -> 1.0`).
+5. **Interactive 4-Edge Pill Handle Widget Resize:** Replaced the broken corner tap circle with a Pixel rounded selection frame and 4 midpoint pill handles (`RESIZE_LEFT`, `RESIZE_TOP`, `RESIZE_RIGHT`, `RESIZE_BOTTOM`). Dragging any handle updates a live cell-snapped preview rect and commits valid bounds on release.
+6. **Unified `Wallpaper & style` & Exact Cloud Clock Preview:** `SettingsActivity` now launches `com.tassve.style/.StyleActivity` directly so there is one source of truth. Replaced the spiky star inside `StylePreviewView.java` with the exact soft 12-lobe rounded cloud Pixel clock (pill hands, orbiting seconds dot, compact date).
+7. **Zero-Overshoot `PageIndicatorView`:** Replaced the stretch-overshoot formula with cumulative left-to-right width interpolation (`dotW -> pillW` with exact color blending) for zero overshoot and symmetric spacing.
+
+### Polish Pass 2 Verification
+- **Built APKs:** `TassVELauncher.apk` (`138,160 B`, SHA-256 `7D09B4EC5E8B...`), `TassVEStyle.apk` (`29,157 B`, SHA-256 `0EB9B9DBDC59...`), `TassVESettings.apk` (`46,913 B`, SHA-256 `3B0A9955204E...`).
+- **Cold reboot:** `63.3 s`. `TassVELauncher` PSS: `8,072 KB` (~`7.9 MB`).
+- **Stability:** `fatal=0`, `anr=0`, `native=0`, `strict=0`, `lmk=0`.
+- **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+- **Live proof screenshots** (`..\artifacts\screenshots\`): `m4_7b_p2_home.png`, `m4_7b_p2_picker_sheet.png`, `m4_7b_p2_widget_resize.png`.
+
+

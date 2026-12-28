@@ -294,7 +294,19 @@ public final class SettingsActivity extends Activity {
             for (int i = 0; i < match.size(); i++) {
                 final CatEntry e = match.get(i);
                 card.addView(makeCategoryRow(e.title, e.sub, e.icon, e.badge, new View.OnClickListener() {
-                    @Override public void onClick(View v) { mPage = e.page; render(); }
+                    @Override public void onClick(View v) {
+                        if (e.page == PAGE_STYLE) {
+                            try {
+                                Intent i = new Intent();
+                                i.setClassName("com.tassve.style", "com.tassve.style.StyleActivity");
+                                startActivity(i);
+                                return;
+                            } catch (Exception ignored) {
+                            }
+                        }
+                        mPage = e.page;
+                        render();
+                    }
                 }));
                 if (i < match.size() - 1) addDivider(card);
             }

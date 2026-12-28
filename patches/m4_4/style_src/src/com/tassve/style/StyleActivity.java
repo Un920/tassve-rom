@@ -47,6 +47,7 @@ public final class StyleActivity extends Activity {
     private TextView mThemedToggle;
 
     private LinearLayout mClockRow;
+    private LinearLayout mTintRow;
     private TextView mBlurToggle;
     private TextView mSearchToggle;
     private TextView mWallpaperBtn;
@@ -209,6 +210,19 @@ public final class StyleActivity extends Activity {
                 refreshUi();
             }
         });
+        TextView tintLbl = new TextView(this);
+        tintLbl.setText("Dock & drawer tint");
+        tintLbl.setTypeface(mNormal);
+        tintLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
+        tintLbl.setTextColor(StyleStore.INK_SECONDARY);
+        tintLbl.setPadding(2, 2, 0, 2);
+        homeCard.addView(tintLbl);
+        mTintRow = new LinearLayout(this);
+        mTintRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 22);
+        tLp.bottomMargin = 5;
+        homeCard.addView(mTintRow, tLp);
         mSearchToggle = makeToggleRow(homeCard, "Home search bar", new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -434,6 +448,19 @@ public final class StyleActivity extends Activity {
         }
 
         styleTogglePill(mBlurToggle, mStore.drawerBlur);
+        mTintRow.removeAllViews();
+        int[] tints = new int[] { 0, 20, 40, 60 };
+        String[] tintLabels = new String[] { "0%", "20%", "40%", "60%" };
+        for (int i = 0; i < tints.length; i++) {
+            final int tv = tints[i];
+            mTintRow.addView(makeChoicePill(tintLabels[i], mStore.blurTint == tv, new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    mStore.setBlurTint(tv);
+                    refreshUi();
+                }
+            }, i < tints.length - 1 ? 4 : 0));
+        }
         styleTogglePill(mSearchToggle, mStore.showSearchBar);
 
         GradientDrawable wpBg = new GradientDrawable();
@@ -514,9 +541,15 @@ public final class StyleActivity extends Activity {
 
     private void openWallpaperPicker() {
         try {
+            Intent direct = new Intent("com.tassve.launcher.ACTION_WALLPAPER_PICKER");
+            direct.setClassName("com.tassve.launcher", "com.tassve.launcher.WallpaperPickerActivity");
+            startActivity(direct);
+            return;
+        } catch (Exception ignored) {
+        }
+        try {
             Intent pick = new Intent(Intent.ACTION_SET_WALLPAPER);
-            Intent chooser = Intent.createChooser(pick, "Choose wallpaper");
-            startActivity(chooser);
+            startActivity(pick);
         } catch (Exception e) {
             Toast.makeText(this, "No wallpaper picker installed", Toast.LENGTH_SHORT).show();
         }

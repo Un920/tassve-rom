@@ -21,6 +21,7 @@ final class ThemeManager {
     static final String KEY_THEMED_ICONS = "tassve_themed_icons";
     static final String KEY_SHOW_SEARCH_BAR = "tassve_show_search_bar";
     static final String KEY_DRAWER_BLUR = "tassve_drawer_blur";
+    static final String KEY_BLUR_TINT = "tassve_blur_tint";
     static final String KEY_CLOCK_STYLE = "tassve_clock_widget_style";
 
     static final String DEFAULT_ACCENT = "#D0BCFF";
@@ -48,6 +49,7 @@ final class ThemeManager {
     boolean themedIcons = false;
     boolean showSearchBar = false;
     boolean drawerBlur = true;
+    int blurTint = 0; // 0..80 (default 0 = pure blur only, zero dark tint)
     String clockWidgetStyle = DEFAULT_CLOCK;
 
     private final Context mContext;
@@ -97,6 +99,7 @@ final class ThemeManager {
         int themed = getInt(cr, KEY_THEMED_ICONS, 0);
         int search = getInt(cr, KEY_SHOW_SEARCH_BAR, 0);
         int blur = getInt(cr, KEY_DRAWER_BLUR, 1);
+        int tint = getInt(cr, KEY_BLUR_TINT, 0);
         String clock = getString(cr, KEY_CLOCK_STYLE, DEFAULT_CLOCK);
 
         if (extraIntent != null) {
@@ -121,6 +124,9 @@ final class ThemeManager {
             if (extraIntent.hasExtra("drawer_blur")) {
                 blur = extraIntent.getIntExtra("drawer_blur", blur);
             }
+            if (extraIntent.hasExtra("blur_tint")) {
+                tint = extraIntent.getIntExtra("blur_tint", tint);
+            }
             if (extraIntent.hasExtra("clock_widget_style")) {
                 String v = extraIntent.getStringExtra("clock_widget_style");
                 if (v != null && v.length() > 0) clock = v;
@@ -133,6 +139,7 @@ final class ThemeManager {
         themedIcons = themed != 0;
         showSearchBar = search != 0;
         drawerBlur = blur != 0;
+        blurTint = Math.max(0, Math.min(80, tint));
         clockWidgetStyle = sanitizeClock(clock);
     }
 

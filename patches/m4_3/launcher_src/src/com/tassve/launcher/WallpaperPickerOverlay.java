@@ -28,6 +28,7 @@ import android.widget.TextView;
 final class WallpaperPickerOverlay extends FrameLayout {
     interface Callbacks {
         void onApplyBundled(String drawableName);
+        void onChooseFromGallery();
         void onChooseFromFiles();
         void onDismiss();
     }
@@ -127,14 +128,26 @@ final class WallpaperPickerOverlay extends FrameLayout {
         actions.setOrientation(LinearLayout.HORIZONTAL);
 
         mFilesBtn = new TextView(context);
-        mFilesBtn.setText("Choose from files");
+        mFilesBtn.setText("Choose photo");
         mFilesBtn.setTypeface(mMed);
         mFilesBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.2f);
         mFilesBtn.setGravity(Gravity.CENTER);
         mFilesBtn.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                if (mCallbacks != null) mCallbacks.onChooseFromFiles();
+                M3SheetHelper.Item[] opts = {
+                        new M3SheetHelper.Item("Gallery", "Browse pictures & photos", false, "ic_mono_gallery"),
+                        new M3SheetHelper.Item("Files", "Pick using lean TassVE Files", false, "ic_mono_files")
+                };
+                M3SheetHelper.showBottomSheet(WallpaperPickerOverlay.this, "Choose custom photo",
+                        opts, mTheme, new M3SheetHelper.OnItemSelected() {
+                            @Override
+                            public void onSelect(int index) {
+                                if (mCallbacks == null) return;
+                                if (index == 0) mCallbacks.onChooseFromGallery();
+                                else mCallbacks.onChooseFromFiles();
+                            }
+                        });
             }
         });
         LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(0, 32, 1.15f);

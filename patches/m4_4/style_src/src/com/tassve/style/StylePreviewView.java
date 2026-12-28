@@ -52,12 +52,15 @@ final class StylePreviewView extends View {
         float leftCx = w * 0.25f;
         if ("scalloped_analog".equals(mStore.clockWidgetStyle)) {
             float cy = h * 0.50f;
-            float r0 = Math.min(w * 0.12f, h * 0.34f);
-            float amp = r0 * 0.12f;
+            float outerR = Math.min(w * 0.145f, h * 0.39f);
+            // Exact soft 12-lobe rounded Pixel cloud silhouette (matches ScallopedClockRenderer)
+            float baseR = outerR * 0.885f;
+            float amp = outerR * 0.115f;
             mPath.reset();
-            for (int i = 0; i <= 48; i++) {
-                double th = (i / 48.0) * Math.PI * 2.0;
-                double r = r0 + amp * Math.cos(12.0 * th);
+            for (int i = 0; i <= 144; i++) {
+                double th = (2.0 * Math.PI * i) / 144.0;
+                double wave = 0.5 + 0.5 * Math.cos(12.0 * th);
+                double r = baseR + amp * Math.sqrt(wave);
                 float px = leftCx + (float) (Math.cos(th) * r);
                 float py = cy + (float) (Math.sin(th) * r);
                 if (i == 0) mPath.moveTo(px, py);
@@ -65,16 +68,49 @@ final class StylePreviewView extends View {
             }
             mPath.close();
             mPaint.setStyle(Paint.Style.FILL);
-            mPaint.setColor(mStore.accentColor);
+            mPaint.setColor(mStore.tonalMix(0xE8242030, 0.24f));
+            canvas.drawPath(mPath, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(0.9f);
+            mPaint.setColor(0x2EFFFFFF);
             canvas.drawPath(mPath, mPaint);
 
-            // Hands
+            // Compact date tucked inside face
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setTextAlign(Paint.Align.CENTER);
+            mPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            mPaint.setTextSize(Math.max(5.5f, outerR * 0.22f));
+            mPaint.setColor(0xDDF4EFF4);
+            canvas.drawText("Mon 28", leftCx, cy + outerR * 0.43f, mPaint);
+
+            // Thick rounded pill hour hand (accent)
+            double hAng = Math.toRadians((10 + 10 / 60.0) * 30.0 - 90.0);
             mPaint.setStyle(Paint.Style.STROKE);
-            mPaint.setStrokeWidth(2.0f);
             mPaint.setStrokeCap(Paint.Cap.ROUND);
-            mPaint.setColor(mStore.accentOnColor);
-            canvas.drawLine(leftCx, cy, leftCx - r0 * 0.42f, cy - r0 * 0.22f, mPaint);
-            canvas.drawLine(leftCx, cy, leftCx + r0 * 0.52f, cy - r0 * 0.32f, mPaint);
+            mPaint.setStrokeWidth(Math.max(3.2f, outerR * 0.165f));
+            mPaint.setColor(mStore.accentColor);
+            canvas.drawLine(leftCx, cy,
+                    leftCx + (float) Math.cos(hAng) * outerR * 0.46f,
+                    cy + (float) Math.sin(hAng) * outerR * 0.46f, mPaint);
+
+            // Thick rounded pill minute hand (crisp ink)
+            double mAng = Math.toRadians(10 * 6.0 - 90.0);
+            mPaint.setStrokeWidth(Math.max(2.4f, outerR * 0.118f));
+            mPaint.setColor(StyleStore.INK_PRIMARY);
+            canvas.drawLine(leftCx, cy,
+                    leftCx + (float) Math.cos(mAng) * outerR * 0.66f,
+                    cy + (float) Math.sin(mAng) * outerR * 0.66f, mPaint);
+
+            // Circular orbiting seconds dot + center pivot
+            double sAng = Math.toRadians(22 * 6.0 - 90.0);
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(mStore.accentColor);
+            canvas.drawCircle(
+                    leftCx + (float) Math.cos(sAng) * outerR * 0.72f,
+                    cy + (float) Math.sin(sAng) * outerR * 0.72f,
+                    Math.max(1.6f, outerR * 0.068f), mPaint);
+            mPaint.setColor(StyleStore.INK_PRIMARY);
+            canvas.drawCircle(leftCx, cy, Math.max(1.4f, outerR * 0.052f), mPaint);
         } else if ("minimal".equals(mStore.clockWidgetStyle)) {
             mPaint.setStyle(Paint.Style.FILL);
             mPaint.setTextAlign(Paint.Align.CENTER);

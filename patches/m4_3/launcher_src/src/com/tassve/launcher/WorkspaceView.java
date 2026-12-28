@@ -82,6 +82,23 @@ final class WorkspaceView extends View {
     private static final long EDGE_FLIP_DELAY_MS = 400L;
     private static final int MAX_PAGES = 8;
 
+    // Real Pixel 4-edge interactive widget resize state
+    private static final int RESIZE_NONE = 0;
+    private static final int RESIZE_LEFT = 1;
+    private static final int RESIZE_TOP = 2;
+    private static final int RESIZE_RIGHT = 3;
+    private static final int RESIZE_BOTTOM = 4;
+    private int mResizeEdge = RESIZE_NONE;
+    private int mResizeCol, mResizeRow, mResizeSpanX, mResizeSpanY;
+    private final RectF mResizePreviewRect = new RectF();
+
+    // Smooth Pixel landing animation for dropped app icons
+    private AppItem mLandingItem;
+    private int mLandingPage = -1;
+    private float mLandingStartX, mLandingStartY, mLandingEndX, mLandingEndY;
+    private float mLandingProgress = 1f;
+    private android.animation.ValueAnimator mLandingAnim;
+
     private final Runnable mEdgeFlipRunnable = new Runnable() {
         @Override
         public void run() {
@@ -347,11 +364,86 @@ final class WorkspaceView extends View {
         return null;
     }
 
-    private boolean hitResizeHandle(int pageIdx, WidgetItem w, float localX, float localY) {
+    private int hitResizeEdge(int pageIdx, WidgetItem w, float localX, float localY) {
         RectF r = rectForWidget(pageIdx, w);
-        float rx = r.right - pageIdx * getWidth();
-        float ry = r.bottom;
-        return Math.abs(localX - rx) <= 18f && Math.abs(localY - ry) <= 18f;
+        float offX = pageIdx * getWidth();
+        float left = r.left - offX;
+        float right = r.right - offX;
+        float cx = (left + right) / 2f;
+        float cy = (r.top + r.bottom) / 2f;
+        float hit = 14f;
+        if (Math.abs(localX - left) <= hit && Math.abs(localY - cy) <= hit + 10f) return RESIZE_LEFT;
+        if (Math.abs(localX - right) <= hit && Math.abs(localY - cy) <= hit + 10f) return RESIZE_RIGHT;
+        if (Math.abs(localY - r.top) <= hit && Math.abs(localX - cx) <= hit + 10f) return RESIZE_TOP;
+        if (Math.abs(localY - r.bottom) <= hit && Math.abs(localX - cx) <= hit + 10f) return RESIZE_BOTTOM;
+        return RESIZE_NONE;
+    }
+
+    private void updateResizeTarget(float localX, float localY) {
+        if (mSelectedWidget == null || mResizeEdge == RESIZE_NONE) return;
+        float cw = cellWidth();
+        float ch = cellHeight();
+        int origL = mSelectedWidget.col;
+        int origT = mSelectedWidget.row;
+        int origR = origL + mSelectedWidget.spanX;
+        int origB = origT + mSelectedWidget.spanY;
+        int l = origL, t = origT, r = origR, b = origB;
+        int colAt = Math.round((localX - 6f) / cw);
+        int rowAt = Math.round((localY - 4f) / ch);
+
+        if (mResizeEdge == RESIZE_LEFT) {
+            l = Math.max(0, Math.min(origR - 1, colAt));
+        } else if (mResizeEdge == RESIZE_RIGHT) {
+            r = Math.max(origL + 1, Math.min(LayoutStore.COLS, colAt));
+        } else if (mResizeEdge == RESIZE_TOP) {
+            t = Math.max(0, Math.min(origB - 1, rowAt));
+        } else if (mResizeEdge == RESIZE_BOTTOM) {
+            b = Math.max(origT + 1, Math.min(LayoutStore.ROWS, rowAt));
+        }
+        int sx = Math.max(1, r - l);
+        int sy = Math.max(1, b - t);
+        if (mStore.isRectFree(mCurrentPage, l, t, sx, sy, mSelectedWidget)) {
+            mResizeCol = l;
+            mResizeRow = t;
+            mResizeSpanX = sx;
+            mResizeSpanY = sy;
+        }
+        float pxL = mCurrentPage * getWidth() + 6f + mResizeCol * cw + 3f;
+        float pxT = 4f + mResizeRow * ch + 3f;
+        mResizePreviewRect.set(pxL, pxT, pxL + mResizeSpanX * cw - 6f, pxT + mResizeSpanY * ch - 6f);
+        invalidate();
+    }
+
+    private void startLandingAnim(final AppItem item, int pageIdx, float fromLocalX, float fromLocalY, int targetSlot) {
+        if (mLandingAnim != null) mLandingAnim.cancel();
+        RectF dst = iconRectForSlot(pageIdx, targetSlot);
+        mLandingItem = item;
+        mLandingPage = pageIdx;
+        mLandingStartX = mCurrentPage * getWidth() + fromLocalX;
+        mLandingStartY = fromLocalY;
+        mLandingEndX = dst.centerX();
+        mLandingEndY = dst.centerY();
+        mLandingProgress = 0f;
+        mLandingAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        mLandingAnim.setDuration(210L);
+        mLandingAnim.setInterpolator(PixelPathInterpolator.emphasizedDecel());
+        mLandingAnim.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(android.animation.ValueAnimator animation) {
+                mLandingProgress = (Float) animation.getAnimatedValue();
+                invalidate();
+            }
+        });
+        mLandingAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                mLandingItem = null;
+                mLandingPage = -1;
+                mLandingProgress = 1f;
+                invalidate();
+            }
+        });
+        mLandingAnim.start();
     }
 
     private void startIconDrag(AppItem item, int pageIdx, float x, float y) {
@@ -464,6 +556,7 @@ final class WorkspaceView extends View {
                 } else if (targetSlot != mDragFromSlot && mStore.isCellFree(mDragFromPage, cr[0], cr[1], null, mDragItem)) {
                     mDragItem.slot = targetSlot;
                     mStore.save();
+                    startLandingAnim(mDragItem, mDragFromPage, x, y, targetSlot);
                     if (mCallbacks != null) mCallbacks.onLayoutModified();
                 } else if (targetSlot != mDragFromSlot) {
                     // Swap with another icon if not occupied by a widget
@@ -475,8 +568,11 @@ final class WorkspaceView extends View {
                         occ.slot = mDragFromSlot;
                         mDragItem.slot = targetSlot;
                         mStore.save();
+                        startLandingAnim(mDragItem, mDragFromPage, x, y, targetSlot);
                         if (mCallbacks != null) mCallbacks.onLayoutModified();
                     }
+                } else {
+                    startLandingAnim(mDragItem, mDragFromPage, x, y, mDragFromSlot);
                 }
             }
         }
@@ -515,6 +611,7 @@ final class WorkspaceView extends View {
         for (AppItem it : mStore.pages.get(p)) {
             if (it.slot < 0 || it.slot >= LayoutStore.MAX_SLOTS) continue;
             if (mDraggingIcon && it == mDragItem) continue;
+            if (mLandingItem == it && mLandingPage == p && mLandingProgress < 1f) continue;
             RectF dst = iconRectForSlot(p, it.slot);
             Bitmap bmp = mIcons.getIcon(it, mTheme);
             if (bmp != null) {
@@ -606,13 +703,23 @@ final class WorkspaceView extends View {
                     r.centerX(), r.centerY() + 4f, mTextPaint);
         }
 
-        // Long-press resize frame + bottom-right resize knob!
+        // Pixel 4-edge rounded selection frame + centered pill drag handles
         if (selected) {
+            mStrokePaint.setStyle(Paint.Style.STROKE);
             mStrokePaint.setColor(mTheme.accentColor);
-            mStrokePaint.setStrokeWidth(2f);
-            canvas.drawRoundRect(r, 12f, 12f, mStrokePaint);
+            mStrokePaint.setStrokeWidth(2.0f);
+            canvas.drawRoundRect(r, 14f, 14f, mStrokePaint);
+
+            mPillPaint.setStyle(Paint.Style.FILL);
             mPillPaint.setColor(mTheme.accentColor);
-            canvas.drawCircle(r.right, r.bottom, 6f, mPillPaint);
+            float cx = r.centerX();
+            float cy = r.centerY();
+            // Horizontal pill handles (top & bottom)
+            canvas.drawRoundRect(new RectF(cx - 11f, r.top - 2.5f, cx + 11f, r.top + 2.5f), 2.5f, 2.5f, mPillPaint);
+            canvas.drawRoundRect(new RectF(cx - 11f, r.bottom - 2.5f, cx + 11f, r.bottom + 2.5f), 2.5f, 2.5f, mPillPaint);
+            // Vertical pill handles (left & right)
+            canvas.drawRoundRect(new RectF(r.left - 2.5f, cy - 11f, r.left + 2.5f, cy + 11f), 2.5f, 2.5f, mPillPaint);
+            canvas.drawRoundRect(new RectF(r.right - 2.5f, cy - 11f, r.right + 2.5f, cy + 11f), 2.5f, 2.5f, mPillPaint);
         }
     }
 
@@ -629,11 +736,36 @@ final class WorkspaceView extends View {
             drawPageContent(canvas, p);
         }
 
-        // Drag-to-remove pill + ghost preview
+        // Live interactive resize preview outline (when dragging one of the 4 edge pill handles)
+        if (mResizeEdge != RESIZE_NONE && mSelectedWidget != null) {
+            mPillPaint.setStyle(Paint.Style.FILL);
+            mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x26));
+            canvas.drawRoundRect(mResizePreviewRect, 14f, 14f, mPillPaint);
+            mStrokePaint.setStyle(Paint.Style.STROKE);
+            mStrokePaint.setStrokeWidth(2.0f);
+            mStrokePaint.setColor(mTheme.accentColor);
+            canvas.drawRoundRect(mResizePreviewRect, 14f, 14f, mStrokePaint);
+        }
+
+        // Smooth Pixel landing animation for dropped app icon
+        if (mLandingItem != null && mLandingPage >= 0 && mLandingProgress < 1f) {
+            Bitmap bmp = mIcons.getIcon(mLandingItem, mTheme);
+            if (bmp != null) {
+                float cx = mLandingStartX + (mLandingEndX - mLandingStartX) * mLandingProgress;
+                float cy = mLandingStartY + (mLandingEndY - mLandingStartY) * mLandingProgress;
+                float scale = 1.12f - 0.12f * mLandingProgress;
+                float half = (IconPackManager.ICON_PX * scale) / 2f;
+                mDstRect.set(cx - half, cy - half, cx + half, cy + half);
+                canvas.drawBitmap(bmp, mSrcRect, mDstRect, mBitmapPaint);
+            }
+        }
+
+        // Drag-to-remove pill + drop cell outline + ghost preview (for ALL elements!)
         if (mDraggingIcon && (mDragItem != null || mDragWidget != null)) {
             float pillW = 94f;
             float pillTop = 2f;
             mTempRect.set(scrollX + w / 2f - pillW / 2f, pillTop, scrollX + w / 2f + pillW / 2f, pillTop + 22f);
+            mPillPaint.setStyle(Paint.Style.FILL);
             mPillPaint.setColor(mOverRemoveZone ? 0xE6B3261E : 0xEE1D1B24);
             canvas.drawRoundRect(mTempRect, 11f, 11f, mPillPaint);
             mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -641,6 +773,35 @@ final class WorkspaceView extends View {
             mTextPaint.setColor(mOverRemoveZone ? 0xFFFFFFFF : mTheme.accentColor);
             canvas.drawText("×  Remove", scrollX + w / 2f, pillTop + 14.5f, mTextPaint);
             mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+
+            if (!mOverRemoveZone && mDragY <= getHeight() - 4f) {
+                int[] cr = cellAt(mDragX, mDragY);
+                float cw = cellWidth();
+                float ch = cellHeight();
+                if (mDragItem != null) {
+                    int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
+                    RectF dropR = iconRectForSlot(mCurrentPage, targetSlot);
+                    mTempRect.set(dropR.left - 4f, dropR.top - 4f, dropR.right + 4f, dropR.bottom + 4f);
+                    mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x24));
+                    canvas.drawRoundRect(mTempRect, 12f, 12f, mPillPaint);
+                    mStrokePaint.setStyle(Paint.Style.STROKE);
+                    mStrokePaint.setStrokeWidth(1.5f);
+                    mStrokePaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0xCC));
+                    canvas.drawRoundRect(mTempRect, 12f, 12f, mStrokePaint);
+                } else if (mDragWidget != null) {
+                    int nc = Math.max(0, Math.min(LayoutStore.COLS - mDragWidget.spanX, cr[0]));
+                    int nr = Math.max(0, Math.min(LayoutStore.ROWS - mDragWidget.spanY, cr[1]));
+                    float pl = mCurrentPage * w + 6f + nc * cw + 3f;
+                    float pt = 4f + nr * ch + 3f;
+                    mTempRect.set(pl, pt, pl + mDragWidget.spanX * cw - 6f, pt + mDragWidget.spanY * ch - 6f);
+                    mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x24));
+                    canvas.drawRoundRect(mTempRect, 14f, 14f, mPillPaint);
+                    mStrokePaint.setStyle(Paint.Style.STROKE);
+                    mStrokePaint.setStrokeWidth(1.6f);
+                    mStrokePaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0xCC));
+                    canvas.drawRoundRect(mTempRect, 14f, 14f, mStrokePaint);
+                }
+            }
 
             if (mDragItem != null) {
                 Bitmap bmp = mIcons.getIcon(mDragItem, mTheme);
@@ -655,7 +816,7 @@ final class WorkspaceView extends View {
                 float hh = mDragWidget.spanY * cellHeight() * 0.6f;
                 mTempRect.set(scrollX + mDragX - ww / 2f, mDragY - hh / 2f,
                         scrollX + mDragX + ww / 2f, mDragY + hh / 2f);
-                mPillPaint.setColor(0x66D0BCFF);
+                mPillPaint.setColor(mTheme.withAlpha(mTheme.accentColor, 0x44));
                 canvas.drawRoundRect(mTempRect, 12f, 12f, mPillPaint);
             }
         }
@@ -680,22 +841,37 @@ final class WorkspaceView extends View {
                 mSwipeUpTriggered = false;
                 mHandler.removeCallbacks(mLongPressRunnable);
 
-                // If a widget resize handle is tapped, cycle its size immediately!
-                if (mSelectedWidget != null && hitResizeHandle(mCurrentPage, mSelectedWidget, x, y)) {
-                    mSelectedWidget.toggleSize(LayoutStore.COLS, LayoutStore.ROWS);
-                    mStore.save();
-                    invalidate();
-                    return true;
+                // Start real Pixel interactive drag-to-resize on any of the 4 edge pill handles
+                if (mSelectedWidget != null) {
+                    int edge = hitResizeEdge(mCurrentPage, mSelectedWidget, x, y);
+                    if (edge != RESIZE_NONE) {
+                        mResizeEdge = edge;
+                        mResizeCol = mSelectedWidget.col;
+                        mResizeRow = mSelectedWidget.row;
+                        mResizeSpanX = mSelectedWidget.spanX;
+                        mResizeSpanY = mSelectedWidget.spanY;
+                        updateResizeTarget(x, y);
+                        return true;
+                    }
                 }
                 mHandler.postDelayed(mLongPressRunnable, ViewConfiguration.getLongPressTimeout());
                 return true;
 
             case MotionEvent.ACTION_MOVE:
+                if (mResizeEdge != RESIZE_NONE && mSelectedWidget != null) {
+                    updateResizeTarget(x, y);
+                    return true;
+                }
                 if (mDraggingIcon) {
                     mDragX = x;
                     mDragY = y;
                     mOverRemoveZone = y < 26f;
                     updateEdgeFlip(x);
+                    if (mCallbacks != null && mDragItem != null) {
+                        int[] loc = new int[2];
+                        getLocationOnScreen(loc);
+                        mCallbacks.onDragOverlayChanged(y > getHeight() - 4f, loc[0] + x, loc[1] + y);
+                    }
                     invalidate();
                     return true;
                 }
@@ -736,7 +912,17 @@ final class WorkspaceView extends View {
 
             case MotionEvent.ACTION_UP:
                 mHandler.removeCallbacks(mLongPressRunnable);
-                if (mDraggingIcon) {
+                if (mResizeEdge != RESIZE_NONE && mSelectedWidget != null) {
+                    mSelectedWidget.col = mResizeCol;
+                    mSelectedWidget.row = mResizeRow;
+                    mSelectedWidget.spanX = mResizeSpanX;
+                    mSelectedWidget.spanY = mResizeSpanY;
+                    mResizeEdge = RESIZE_NONE;
+                    mStore.save();
+                    if (mCallbacks != null) mCallbacks.onLayoutModified();
+                    invalidate();
+                } else if (mDraggingIcon) {
+                    if (mCallbacks != null) mCallbacks.onDragOverlayChanged(false, 0f, 0f);
                     finishDrag(x, y);
                 } else if (mDraggingHorizontal) {
                     mVelocity.computeCurrentVelocity(1000);
@@ -771,7 +957,11 @@ final class WorkspaceView extends View {
             case MotionEvent.ACTION_CANCEL:
                 mHandler.removeCallbacks(mLongPressRunnable);
                 cancelEdgeFlip();
-                if (mDraggingIcon) {
+                if (mResizeEdge != RESIZE_NONE) {
+                    mResizeEdge = RESIZE_NONE;
+                    invalidate();
+                } else if (mDraggingIcon) {
+                    if (mCallbacks != null) mCallbacks.onDragOverlayChanged(false, 0f, 0f);
                     mDraggingIcon = false;
                     mDragItem = null;
                     mDragWidget = null;

@@ -492,26 +492,24 @@ final class LayoutStore {
         save();
     }
 
-    /** Drop a page icon onto a dock slot (inserting if free, or swapping with existing dock icon). */
-    void dropPageItemToDock(int pageIdx, AppItem pageItem, int targetDockIdx) {
+    /** Drop a page icon onto a dock slot: inserts in between when dock < DOCK_SLOTS, swaps when full. */
+    void dropPageItemToDock(int pageIdx, AppItem pageItem, int insertIdx) {
         if (pageIdx < 0 || pageIdx >= pages.size() || pageItem == null) return;
         List<AppItem> page = pages.get(pageIdx);
         int origSlot = pageItem.slot;
-        if (targetDockIdx < 0) targetDockIdx = dock.size();
-        if (targetDockIdx >= DOCK_SLOTS) targetDockIdx = DOCK_SLOTS - 1;
+        int pos = Math.max(0, Math.min(dock.size(), insertIdx));
 
-        if (dock.size() < DOCK_SLOTS && targetDockIdx >= dock.size()) {
+        if (dock.size() < DOCK_SLOTS) {
             page.remove(pageItem);
-            dock.add(pageItem.copyWithSlot(dock.size()));
-        } else if (targetDockIdx < dock.size()) {
-            AppItem displaced = dock.get(targetDockIdx);
-            dock.set(targetDockIdx, pageItem.copyWithSlot(targetDockIdx));
+            dock.add(pos, pageItem.copyWithSlot(pos));
+        } else {
+            int swapIdx = Math.max(0, Math.min(DOCK_SLOTS - 1, insertIdx));
+            AppItem displaced = dock.get(swapIdx);
+            dock.set(swapIdx, pageItem.copyWithSlot(swapIdx));
             int idx = page.indexOf(pageItem);
             if (idx >= 0) {
                 page.set(idx, displaced.copyWithSlot(origSlot));
             }
-        } else {
-            return;
         }
         for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
         save();
@@ -551,8 +549,8 @@ final class LayoutStore {
         return true;
     }
 
-    /** Drop an app from the drawer directly onto a dock slot (replaces or inserts). */
-    void dropDrawerItemToDock(AppItem item, int targetDockIdx) {
+    /** Drop an app from the drawer directly into the dock: inserts in between when < DOCK_SLOTS, swaps when full. */
+    void dropDrawerItemToDock(AppItem item, int insertIdx) {
         if (item == null) return;
         for (AppItem d : dock) {
             if (d.packageName.equals(item.packageName) && d.className.equals(item.className)) {
@@ -560,10 +558,10 @@ final class LayoutStore {
             }
         }
         if (dock.size() < DOCK_SLOTS) {
-            int pos = Math.max(0, Math.min(dock.size(), targetDockIdx));
+            int pos = Math.max(0, Math.min(dock.size(), insertIdx));
             dock.add(pos, item.copyWithSlot(pos));
         } else {
-            int pos = Math.max(0, Math.min(DOCK_SLOTS - 1, targetDockIdx));
+            int pos = Math.max(0, Math.min(DOCK_SLOTS - 1, insertIdx));
             dock.set(pos, item.copyWithSlot(pos));
         }
         for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;

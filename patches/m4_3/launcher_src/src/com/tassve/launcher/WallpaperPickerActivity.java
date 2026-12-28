@@ -49,6 +49,22 @@ public final class WallpaperPickerActivity extends Activity {
             }
 
             @Override
+            public void onChooseFromGallery() {
+                try {
+                    Intent pick = new Intent(Intent.ACTION_PICK,
+                            android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+                    pick.setType("image/*");
+                    startActivityForResult(pick, REQ_PICK_FILES);
+                } catch (Exception e) {
+                    try {
+                        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_FILES);
+                    } catch (Exception ignored) {
+                        Toast.makeText(WallpaperPickerActivity.this, "Gallery not available", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            }
+
+            @Override
             public void onChooseFromFiles() {
                 try {
                     Intent pick = new Intent(Intent.ACTION_GET_CONTENT);

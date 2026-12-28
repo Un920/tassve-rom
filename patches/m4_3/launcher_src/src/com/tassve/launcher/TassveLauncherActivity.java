@@ -238,9 +238,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
             @Override
             public boolean onTryDropToDock(int pageIdx, AppItem item, float rawX, float rawY) {
-                int slot = dockSlotAtScreen(rawX, rawY);
-                if (slot < 0) return false;
-                mStore.dropPageItemToDock(pageIdx, item, slot);
+                clearDockHoverPreview();
+                int insertIdx = dockInsertIndexAtScreen(rawX, rawY);
+                if (insertIdx < 0) return false;
+                mStore.dropPageItemToDock(pageIdx, item, insertIdx);
                 renderDock();
                 mWorkspace.invalidate();
                 return true;
@@ -248,6 +249,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
             @Override
             public void onDragOverlayChanged(boolean active, float rawX, float rawY) {
+                if (active) updateDockHoverPreview(rawX, rawY, -1);
+                else clearDockHoverPreview();
             }
         });
         mHomeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
@@ -339,9 +342,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     mSrc.set(sx0, sy0, sx1, sy1);
                     mDst.set(0, 0, w, h);
                     canvas.drawBitmap(blurred, mSrc, mDst, mWpPaint);
-                    // Light frosted veil so wallpaper shines clearly behind dock icons
-                    mTintPaint.setColor(0x331B1824);
-                    canvas.drawRect(0, 0, w, h, mTintPaint);
+                    // Tint is now controlled purely by WallpaperBlurHelper (tassve_blur_tint, default 0 = pure blur only)
                 } else {
                     mTintPaint.setColor(0xB81D1B24);
                     canvas.drawRect(0, 0, w, h, mTintPaint);
@@ -447,9 +448,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             @Override
             public void onDragOutDrop(AppItem item, float rawX, float rawY) {
                 hideDragGhost();
-                int dockSlot = dockSlotAtScreen(rawX, rawY);
-                if (dockSlot >= 0) {
-                    mStore.dropDrawerItemToDock(item, dockSlot);
+                clearDockHoverPreview();
+                int insertIdx = dockInsertIndexAtScreen(rawX, rawY);
+                if (insertIdx >= 0) {
+                    mStore.dropDrawerItemToDock(item, insertIdx);
                     renderDock();
                     Toast.makeText(TassveLauncherActivity.this,
                             "Added " + item.label + " to dock", Toast.LENGTH_SHORT).show();
@@ -518,6 +520,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     mDrawer.refreshBlur();
                     Toast.makeText(TassveLauncherActivity.this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
                 }
+            }
+
+            @Override
+            public void onChooseFromGallery() {
+                launchGalleryPicker();
             }
 
             @Override
@@ -755,6 +762,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
     private void applyThemeAll() {
         mIcons.syncTheme(mTheme);
+        mBlur.setTintPercent(mTheme.blurTint);
         mSearchPill.setVisibility(mTheme.showSearchBar ? View.VISIBLE : View.GONE);
         GradientDrawable spBg = new GradientDrawable();
         spBg.setColor(0xC81D1B24);
@@ -804,6 +812,63 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         moveDragGhost(rawX, rawY, showRemove);
     }
 
+    /** Computes exact insertion index (0..dock.size()) between centered dock icon midpoints. */
+    private int dockInsertIndexAtScreen(float rawX, float rawY) {
+        if (mDockCapsule == null) return -1;
+        int[] loc = new int[2];
+        mDockCapsule.getLocationOnScreen(loc);
+        if (rawY < loc[1] - 18 || rawY > loc[1] + mDockCapsule.getHeight() + 18) return -1;
+        if (rawX < loc[0] - 12 || rawX > loc[0] + mDockCapsule.getWidth() + 12) return -1;
+        int count = mDockCapsule.getChildCount();
+        if (count == 0) return 0;
+        for (int i = 0; i < count; i++) {
+            View child = mDockCapsule.getChildAt(i);
+            int[] cLoc = new int[2];
+            child.getLocationOnScreen(cLoc);
+            float midX = cLoc[0] + child.getWidth() / 2f;
+            if (rawX < midX) return i;
+        }
+        return count;
+    }
+
+    private int mLastDockHoverIdx = -1;
+
+    private void updateDockHoverPreview(float rawX, float rawY, int excludeIdx) {
+        int idx = dockInsertIndexAtScreen(rawX, rawY);
+        if (idx == mLastDockHoverIdx) return;
+        mLastDockHoverIdx = idx;
+        int count = mDockCapsule.getChildCount();
+        float shift = 11f;
+        for (int i = 0; i < count; i++) {
+            View child = mDockCapsule.getChildAt(i);
+            if (i == excludeIdx) continue;
+            float tx = 0f;
+            if (idx >= 0 && count < LayoutStore.DOCK_SLOTS) {
+                tx = (i < idx) ? -shift : shift;
+            } else if (idx >= 0 && excludeIdx >= 0) {
+                // Live Pixel reorder slide preview inside dock
+                int clamped = Math.min(idx, count - 1);
+                if (excludeIdx < clamped && i > excludeIdx && i <= clamped) tx = -36f;
+                else if (excludeIdx > clamped && i >= clamped && i < excludeIdx) tx = 36f;
+            }
+            child.animate().translationX(tx)
+                    .setDuration(180L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                    .start();
+        }
+    }
+
+    private void clearDockHoverPreview() {
+        mLastDockHoverIdx = -1;
+        if (mDockCapsule == null) return;
+        for (int i = 0; i < mDockCapsule.getChildCount(); i++) {
+            mDockCapsule.getChildAt(i).animate().translationX(0f)
+                    .setDuration(180L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                    .start();
+        }
+    }
+
     private void moveDragGhost(float rawX, float rawY, boolean showRemove) {
         if (mDragGhost == null || mRoot == null) return;
         int[] rootLoc = new int[2];
@@ -813,8 +878,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mDragGhost.setY(rawY - rootLoc[1] - half);
         if (mWorkspace != null && mWorkspace.isScreenPointInside(rawX, rawY)) {
             mWorkspace.checkExternalEdgeFlip(rawX);
-        } else if (mWorkspace != null) {
-            mWorkspace.cancelEdgeFlip();
+            clearDockHoverPreview();
+        } else {
+            if (mWorkspace != null) mWorkspace.cancelEdgeFlip();
+            updateDockHoverPreview(rawX, rawY, mDockDragging ? mDockDragFromIdx : -1);
         }
         if (showRemove && mRemovePill != null) {
             boolean over = (rawY - rootLoc[1]) < (mStatusBarHeight + 34);
@@ -827,6 +894,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     }
 
     private void hideDragGhost() {
+        clearDockHoverPreview();
         if (mWorkspace != null) mWorkspace.cancelEdgeFlip();
         if (mDragGhost != null) mDragGhost.setVisibility(View.GONE);
         if (mRemovePill != null) mRemovePill.setVisibility(View.GONE);
@@ -1009,9 +1077,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         M3SheetHelper.Item[] items = {
                 new M3SheetHelper.Item("Drawer sort",
                         "Current: " + ("az".equals(mStore.sortMode) ? "A–Z" : "Custom"), false, "ic_mono_files"),
+                new M3SheetHelper.Item("Dock & drawer tint",
+                        "Current: " + mTheme.blurTint + "% (0% = pure blur)", false, "ic_mono_gallery"),
                 new M3SheetHelper.Item("Hidden apps",
                         mStore.hiddenApps.size() + " hidden", false, "ic_mono_gallery"),
-                new M3SheetHelper.Item("Wallpapers", "Built-in & TassVE Files", false, "ic_mono_style"),
+                new M3SheetHelper.Item("Wallpapers", "Built-in & Gallery / Files", false, "ic_mono_style"),
                 new M3SheetHelper.Item("Wallpaper & style", "Colors, shapes & themed icons", false, "ic_mono_style"),
                 new M3SheetHelper.Item("System Settings", "Open device settings", false, "ic_mono_settings")
         };
@@ -1025,11 +1095,21 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     Toast.makeText(TassveLauncherActivity.this,
                             "Drawer sort: " + mStore.sortMode, Toast.LENGTH_SHORT).show();
                 } else if (which == 1) {
-                    showHiddenAppsDialog();
+                    int next = (mTheme.blurTint + 20) > 60 ? 0 : (mTheme.blurTint + 20);
+                    try {
+                        Settings.System.putInt(getContentResolver(), ThemeManager.KEY_BLUR_TINT, next);
+                    } catch (Throwable ignored) {}
+                    Intent b = new Intent(ThemeManager.ACTION_THEME_CHANGED);
+                    b.putExtra("blur_tint", next);
+                    sendBroadcast(b);
+                    Toast.makeText(TassveLauncherActivity.this,
+                            "Blur tint: " + next + "%", Toast.LENGTH_SHORT).show();
                 } else if (which == 2) {
+                    showHiddenAppsDialog();
+                } else if (which == 3) {
                     mPageManager.close();
                     showWallpaperPicker();
-                } else if (which == 3) {
+                } else if (which == 4) {
                     mPageManager.close();
                     try {
                         Intent i = new Intent();
@@ -1072,6 +1152,21 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
         String active = prefs.getString(BootWallpaperReceiver.KEY_WP_NAME, BootWallpaperReceiver.DEFAULT_WP);
         mWallpaperPicker.open(active);
+    }
+
+    private void launchGalleryPicker() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_PICK,
+                    android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
+            pick.setType("image/*");
+            startActivityForResult(pick, REQ_PICK_GALLERY);
+        } catch (Exception e) {
+            try {
+                startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_GALLERY);
+            } catch (Exception ignored) {
+                Toast.makeText(this, "Gallery not available", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void launchTassveFilesPicker() {

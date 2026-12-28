@@ -7,8 +7,9 @@ import android.graphics.RectF;
 import android.view.View;
 
 /**
- * Animated Pixel-style page indicator dots (#24):
- * smoothly morphs active pill width & position in real time from scroll fraction.
+ * Animated Pixel-style page indicator dots:
+ * Smoothly morphs each indicator between a 4px dot and a 12px active pill
+ * using cumulative left-to-right flow (zero overshoot, zero jump).
  */
 final class PageIndicatorView extends View {
     private int mCount = 1;
@@ -29,48 +30,41 @@ final class PageIndicatorView extends View {
         invalidate();
     }
 
+    private static int blendColor(int c0, int c1, float t) {
+        int a0 = (c0 >>> 24) & 0xFF, r0 = (c0 >> 16) & 0xFF, g0 = (c0 >> 8) & 0xFF, b0 = c0 & 0xFF;
+        int a1 = (c1 >>> 24) & 0xFF, r1 = (c1 >> 16) & 0xFF, g1 = (c1 >> 8) & 0xFF, b1 = c1 & 0xFF;
+        int a = Math.round(a0 + (a1 - a0) * t);
+        int r = Math.round(r0 + (r1 - r0) * t);
+        int g = Math.round(g0 + (g1 - g0) * t);
+        int b = Math.round(b0 + (b1 - b0) * t);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     @Override
     protected void onDraw(Canvas canvas) {
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        float dotH = 4f;
-        float dotW = 4f;
-        float pillW = 12f;
-        float gap = 5f;
-        float cy = h / 2f;
+        final float dotH = 4f;
+        final float dotW = 4f;
+        final float pillW = 12f;
+        final float gap = 5f;
+        final float cy = h / 2f;
+        final int inactiveColor = 0x66F4EFF4;
 
-        // Calculate total width (1 pill + (count-1) dots + gaps)
+        // Exact sum of indicator widths stays strictly constant: pillW + (mCount - 1) * dotW
         float totalW = pillW + (mCount - 1) * (dotW + gap);
-        float startX = (w - totalW) / 2f;
-
-        // Draw inactive dots
-        mPaint.setColor(0x66F4EFF4);
-        float x = startX;
-        int base = (int) Math.floor(mOffset);
-        float frac = mOffset - base;
-
-        // Dynamic pill stretch during swipe (Pixel Launcher3 stretch feel!)
-        float stretch = 4f * frac * (1f - frac) * 10f; // peaks +10px at midpoint 0.5
-        float activeLeft = startX + mOffset * (dotW + gap) - stretch * 0.25f;
-        float activeW = pillW + stretch;
+        float x = (w - totalW) / 2f;
 
         for (int i = 0; i < mCount; i++) {
-            float centerX = startX + i * (dotW + gap) + (i == Math.round(mOffset) ? pillW / 2f : dotW / 2f);
-            float lw = dotW;
-            // Shift dots gently to keep spacing balanced around the moving active pill
-            float dx = startX + i * (dotW + gap);
-            if (i > base) dx += (pillW - dotW);
-            float right = dx + lw;
-            mRect.set(dx, cy - dotH / 2f, right, cy + dotH / 2f);
+            float dist = Math.abs(i - mOffset);
+            float t = dist >= 1f ? 0f : (1f - dist);
+            float iw = dotW + (pillW - dotW) * t;
+            mPaint.setColor(blendColor(inactiveColor, mAccent, t));
+            mRect.set(x, cy - dotH / 2f, x + iw, cy + dotH / 2f);
             canvas.drawRoundRect(mRect, dotH / 2f, dotH / 2f, mPaint);
-            x += dotW + gap;
+            x += iw + gap;
         }
-
-        // Draw smoothly morphing active accent pill on top
-        mPaint.setColor(mAccent);
-        mRect.set(activeLeft, cy - dotH / 2f, activeLeft + activeW, cy + dotH / 2f);
-        canvas.drawRoundRect(mRect, dotH / 2f, dotH / 2f, mPaint);
     }
 }

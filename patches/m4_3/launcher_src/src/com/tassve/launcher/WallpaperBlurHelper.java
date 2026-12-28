@@ -27,9 +27,18 @@ final class WallpaperBlurHelper {
     private final Context mContext;
     private Bitmap mCachedBlur;
     private boolean mDirty = true;
+    private int mTintPercent = 0;
 
     WallpaperBlurHelper(Context context) {
         mContext = context.getApplicationContext();
+    }
+
+    void setTintPercent(int tintPct) {
+        int clamped = Math.max(0, Math.min(80, tintPct));
+        if (clamped != mTintPercent) {
+            mTintPercent = clamped;
+            mDirty = true;
+        }
     }
 
     void invalidate() {
@@ -96,10 +105,9 @@ final class WallpaperBlurHelper {
                 blurVertical(tmp, px, BLUR_W, BLUR_H, 4);
             }
 
-            // Lighter translucent dark frosted tint (~30% tint) at full alpha so blurred
-            // wallpaper shines clearly in both the App Drawer and the bottom dock.
+            // Configurable dark frosted tint (default 0% = pure blur only, zero dark veil)
             final int tr = 0x16, tg = 0x14, tb = 0x1D;
-            final int tintA = 0x4E;
+            final int tintA = Math.round(255f * (mTintPercent / 100f));
             final int invA = 255 - tintA;
             for (int i = 0; i < px.length; i++) {
                 int p = px[i];
