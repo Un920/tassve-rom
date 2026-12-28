@@ -221,24 +221,40 @@ final class StyleStore {
         mContext.sendBroadcast(b);
     }
 
-    /** Returns true if Settings.Global animation scales were applied successfully. */
+    /** Applies scale live via IWindowManager.setAnimationScales AND Settings.Global. */
     boolean setAnimScale(float scale) {
         animScale = scale;
         String sval = formatScale(scale);
         putStr(KEY_ANIM_SCALE, sval);
-        boolean globalOk = true;
+        boolean ok = applyLiveAnimScale(scale);
         try {
             ContentResolver cr = mContext.getContentResolver();
             Settings.Global.putFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, scale);
             Settings.Global.putFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, scale);
             Settings.Global.putFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, scale);
         } catch (Throwable ignored) {
-            globalOk = false;
+            ok = false;
         }
         Intent b = new Intent(ACTION_THEME_CHANGED);
         b.putExtra("anim_scale", scale);
         mContext.sendBroadcast(b);
-        return globalOk;
+        return ok;
+    }
+
+    static boolean applyLiveAnimScale(float scale) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
+            if (binder == null) return false;
+            Class<?> stub = Class.forName("android.view.IWindowManager$Stub");
+            Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            if (wm == null) return false;
+            wm.getClass().getMethod("setAnimationScales", float[].class)
+                    .invoke(wm, (Object) new float[] { scale, scale, scale });
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     boolean resetDefaults() {
@@ -263,7 +279,7 @@ final class StyleStore {
         putInt(KEY_QS_TILES, 4);
         putStr(KEY_ANIM_SCALE, "0.5");
 
-        boolean globalOk = true;
+        boolean globalOk = applyLiveAnimScale(DEFAULT_ANIM);
         try {
             ContentResolver cr = mContext.getContentResolver();
             Settings.Global.putFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, DEFAULT_ANIM);
@@ -301,6 +317,7 @@ final class StyleStore {
         if (Math.abs(s - 0.25f) < 0.01f) return "0.25";
         if (Math.abs(s - 0.5f) < 0.01f) return "0.5";
         if (Math.abs(s - 1.0f) < 0.01f) return "1.0";
+        if (Math.abs(s - 2.0f) < 0.01f) return "2.0";
         return String.valueOf(s);
     }
 

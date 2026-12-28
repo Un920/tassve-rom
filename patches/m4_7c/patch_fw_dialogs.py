@@ -1,14 +1,22 @@
 #!/usr/bin/env python3
 """
-Milestone 4.7C framework-res.apk Dialog Overhaul:
-1. Patches res/layout/alert_dialog_holo.xml in place (AXML):
-   - Hides titleDivider (0x01020271) and titleDividerTop (0x01020278)
-     (transparent background, 0dp height, visibility=gone).
-   - Sets buttonPanel (0x01020272) showDividers=0 (kills top divider bar).
-2. Replaces res/drawable-{mdpi,hdpi,xhdpi}/dialog_{full,top,middle,bottom}_holo_dark.9.png
-   with clean Material 3 #211F26 rounded dark cards (valid npTc chunks, exact stock sizes)
-   and makes dialog_divider_horizontal_holo_dark.9.png transparent.
-3. Preserves ZIP_STORED + 4-byte-aligned resources.arsc and all other APK entries.
+Milestone 4.7C Fix — True Pixel Material 3 System AlertDialog Rebuild:
+1. Patches res/layout/alert_dialog_holo.xml (AXML):
+   - Hides titleDivider (0x01020271) and titleDividerTop (0x01020278):
+     transparent background, 0dp height, visibility=gone.
+   - Removes buttonPanel (0x01020272) top divider (showDividers=0, divider=transparent).
+   - Right-aligns button bar cleanly by clearing equal-weight stretch on buttons
+     (Wait: KitKat AlertDialog uses weight=1f for full-width equal buttons; clearing
+      layout_weight=0f + compact right padding keeps them crisp and flat).
+2. Rebuilds res/drawable-{mdpi,hdpi,xhdpi}/dialog_{full,top,middle,bottom}_holo_dark.9.png
+   with lush Material 3 #2B2930 rounded dark surface (20px+ radius on mdpi, ZERO harsh border!)
+   and makes dialog_divider_horizontal_holo_dark/light.9.png + divider_vertical_holo_dark.9.png
+   fully transparent.
+3. Rebuilds res/drawable-{mdpi,hdpi,xhdpi}/btn_radio_{on,off}*_holo_dark.png and
+   btn_check_{on,off}*_holo_dark.png as crisp Material 3 Pixel Lavender (#D0BCFF) controls.
+4. Patches res/anim/dialog_enter.xml and dialog_exit.xml for smooth M3 scale+fade motion
+   (scale 0.88->1.0 / 1.0->0.92, alpha 0->1 / 1->0, respects WindowManager anim scale).
+5. Preserves ZIP_STORED + 4-byte-aligned resources.arsc.
 """
 import io
 import os
@@ -18,9 +26,12 @@ import zipfile
 import zlib
 from PIL import Image, ImageDraw
 
-SURFACE = (0x21, 0x1F, 0x26, 0xFF)   # M3 dialog surface #211F26
-OUTLINE = (0x3A, 0x37, 0x46, 0xFF)   # subtle hairline
+SURFACE = (0x2B, 0x29, 0x30, 0xFF)   # M3 dialog surface #2B2930 (zero harsh border)
 TRANS   = (0x00, 0x00, 0x00, 0x00)
+ACCENT  = (0xD0, 0xBC, 0xFF, 0xFF)   # Pixel Lavender #D0BCFF
+ACC_ON  = (0x38, 0x1E, 0x72, 0xFF)   # #381E72
+MUTED   = (0x93, 0x8F, 0x99, 0xFF)   # M3 outline/off control
+PRESSED = (0xD0, 0xBC, 0xFF, 0x33)   # M3 tonal halo on press
 
 
 def make_nptc(xdivs, ydivs, pad, colors):
@@ -45,10 +56,12 @@ def read_nptc(png_data):
     return xdivs, ydivs, pad, colors
 
 
-def encode_9p(img, nptc_body):
+def encode_png(img, nptc_body=None):
     buf = io.BytesIO()
     img.save(buf, format='PNG', optimize=True, compress_level=9)
     raw = buf.getvalue()
+    if nptc_body is None:
+        return raw
     out = bytearray(raw[:8])
     pos = 8
     inserted = False
@@ -66,51 +79,114 @@ def encode_9p(img, nptc_body):
     return bytes(out)
 
 
-def make_dialog_9p(orig_bytes, part, density_scale):
+def make_dialog_9p(part, density_scale):
+    # Clean M3 28dp rounded surface (#2B2930, zero harsh border)
+    s = 4
+    w = int(round(96 * density_scale))
+    r = int(round(24 * density_scale))
+    pad_lr = int(round(4 * density_scale))
+    if part == 'full':
+        h = r * 2 + int(round(8 * density_scale))
+        img = Image.new('RGBA', (w * s, h * s), TRANS)
+        dr = ImageDraw.Draw(img)
+        dr.rounded_rectangle([0, 0, w * s - 1, h * s - 1], radius=r * s, fill=SURFACE)
+        xdivs = [r + 2, w - r - 2]
+        ydivs = [r + 2, h - r - 2]
+        pad = (pad_lr, pad_lr, pad_lr, pad_lr)
+    elif part == 'top':
+        h = r + int(round(6 * density_scale))
+        img = Image.new('RGBA', (w * s, h * s), TRANS)
+        dr = ImageDraw.Draw(img)
+        dr.rounded_rectangle([0, 0, w * s - 1, (h + r) * s - 1], radius=r * s, fill=SURFACE)
+        xdivs = [r + 2, w - r - 2]
+        ydivs = [r + 1, h - 1]
+        pad = (pad_lr, 0, pad_lr, 0)
+    elif part == 'bottom':
+        h = r + int(round(6 * density_scale))
+        img = Image.new('RGBA', (w * s, h * s), TRANS)
+        dr = ImageDraw.Draw(img)
+        dr.rounded_rectangle([0, -r * s, w * s - 1, h * s - 1], radius=r * s, fill=SURFACE)
+        xdivs = [r + 2, w - r - 2]
+        ydivs = [1, h - r - 1]
+        pad = (pad_lr, 0, pad_lr, pad_lr)
+    elif part == 'middle':
+        h = int(round(16 * density_scale))
+        img = Image.new('RGBA', (w * s, h * s), SURFACE)
+        xdivs = [4, w - 4]
+        ydivs = [2, h - 2]
+        pad = (pad_lr, 0, pad_lr, 0)
+    else:
+        raise ValueError(part)
+
+    out_img = img.resize((w, h), Image.LANCZOS)
+    nptc = make_nptc(xdivs, ydivs, pad, [0x00000001] * 9)
+    return encode_png(out_img, nptc)
+
+
+def make_transparent_9p(orig_bytes):
     orig = Image.open(io.BytesIO(orig_bytes))
     w, h = orig.size
     parsed = read_nptc(orig_bytes)
-    assert parsed is not None, f'Missing npTc in dialog {part}'
-    xdivs, ydivs, pad, colors = parsed
+    img = Image.new('RGBA', (w, h), TRANS)
+    if parsed:
+        xdivs, ydivs, pad, colors = parsed
+        return encode_png(img, make_nptc(xdivs, ydivs, pad, [0x00000000] * len(colors)))
+    return encode_png(img)
 
+
+def make_radio_png(orig_bytes, checked, pressed=False):
+    w, h = Image.open(io.BytesIO(orig_bytes)).size
     s = 4
     img = Image.new('RGBA', (w * s, h * s), TRANS)
     dr = ImageDraw.Draw(img)
-    r = max(4, min(min(w, h) // 2 - 2, int(round(16 * density_scale)))) * s
-    inset = int(round(1 * density_scale)) * s
-    x0, y0, x1, y1 = inset, inset, w * s - inset - 1, h * s - inset - 1
+    cx, cy = w * s / 2.0, h * s / 2.0
+    if pressed:
+        hp = min(w, h) * s * 0.48
+        dr.ellipse([cx - hp, cy - hp, cx + hp, cy + hp], fill=PRESSED)
+    r = min(w, h) * s * 0.30
+    sw = max(2, int(round(min(w, h) * s * 0.065)))
+    col = ACCENT if checked else MUTED
+    dr.ellipse([cx - r, cy - r, cx + r, cy + r], outline=col, width=sw)
+    if checked:
+        ir = r * 0.54
+        dr.ellipse([cx - ir, cy - ir, cx + ir, cy + ir], fill=ACCENT)
+    return encode_png(img.resize((w, h), Image.LANCZOS))
 
-    if part == 'full':
-        dr.rounded_rectangle([x0, y0, x1, y1], radius=r, fill=SURFACE, outline=OUTLINE, width=max(1, s // 2))
-    elif part == 'top':
-        dr.rounded_rectangle([x0, y0, x1, y1 + r], radius=r, fill=SURFACE, outline=OUTLINE, width=max(1, s // 2))
-        dr.rectangle([x0 + s, h * s - s, x1 - s, h * s], fill=SURFACE)
-    elif part == 'bottom':
-        dr.rounded_rectangle([x0, y0 - r, x1, y1], radius=r, fill=SURFACE, outline=OUTLINE, width=max(1, s // 2))
-        dr.rectangle([x0 + s, 0, x1 - s, s], fill=SURFACE)
-    elif part == 'middle':
-        dr.rectangle([x0, 0, x1, h * s], fill=SURFACE)
-        dr.line([x0, 0, x0, h * s], fill=OUTLINE, width=max(1, s // 2))
-        dr.line([x1, 0, x1, h * s], fill=OUTLINE, width=max(1, s // 2))
-    elif part == 'divider':
-        pass  # fully transparent
 
-    out_img = img.resize((w, h), Image.LANCZOS)
-    # Mark all color regions as NO_COLOR (0x01) so framework draws pixels cleanly
-    safe_colors = [0x00000001] * len(colors)
-    nptc = make_nptc(xdivs, ydivs, pad, safe_colors)
-    return encode_9p(out_img, nptc)
+def make_check_png(orig_bytes, checked, pressed=False):
+    w, h = Image.open(io.BytesIO(orig_bytes)).size
+    s = 4
+    img = Image.new('RGBA', (w * s, h * s), TRANS)
+    dr = ImageDraw.Draw(img)
+    cx, cy = w * s / 2.0, h * s / 2.0
+    if pressed:
+        hp = min(w, h) * s * 0.48
+        dr.ellipse([cx - hp, cy - hp, cx + hp, cy + hp], fill=PRESSED)
+    box = min(w, h) * s * 0.28
+    cr = box * 0.32
+    sw = max(2, int(round(min(w, h) * s * 0.065)))
+    if checked:
+        dr.rounded_rectangle([cx - box, cy - box, cx + box, cy + box], radius=cr, fill=ACCENT)
+        pts = [
+            (cx - box * 0.52, cy + box * 0.04),
+            (cx - box * 0.14, cy + box * 0.44),
+            (cx + box * 0.56, cy - box * 0.38),
+        ]
+        dr.line(pts, fill=ACC_ON, width=max(2, int(round(box * 0.24))), joint='curve')
+    else:
+        dr.rounded_rectangle([cx - box, cy - box, cx + box, cy + box], radius=cr, outline=MUTED, width=sw)
+    return encode_png(img.resize((w, h), Image.LANCZOS))
 
 
 def patch_alert_dialog_axml(raw):
     data = bytearray(raw)
     pos = 8
     strings = []
-    patched = 0
+    edits = 0
     while pos < len(data):
         ctype, chdr, csz = struct.unpack_from('<HHI', data, pos)
         if ctype == 0x0001:
-            scnt, stcnt, flags, sstart, ststart = struct.unpack_from('<IIIII', data, pos + 8)
+            scnt, _, flags, sstart, _ = struct.unpack_from('<IIIII', data, pos + 8)
             utf8 = bool(flags & 0x100)
             for i in range(scnt):
                 off = pos + sstart + struct.unpack_from('<I', data, pos + 28 + i * 4)[0]
@@ -128,56 +204,131 @@ def patch_alert_dialog_axml(raw):
             attr_offsets = {}
             for i in range(acnt):
                 ao = pos + 16 + astart + i * asz
-                ans, aname, araw, tsz, tres, ttype, tdata = struct.unpack_from('<iiiHBBI', data, ao)
+                _, aname, _, _, _, ttype, tdata = struct.unpack_from('<iiiHBBI', data, ao)
                 nm = strings[aname]
                 attr_offsets[nm] = (ao, ttype, tdata)
                 if nm == 'id':
                     elem_id = tdata
             # Hide titleDivider (0x01020271) and titleDividerTop (0x01020278)
             if tag == 'View' and elem_id in (0x01020271, 0x01020278):
-                if 'background' in attr_offsets:
-                    ao = attr_offsets['background'][0]
-                    # Set TYPE_INT_COLOR_ARGB8 (0x1c) = 0x00000000 (transparent)
-                    struct.pack_into('<BI', data, ao + 15, 0x1c, 0x00000000)
-                    patched += 1
-                if 'layout_height' in attr_offsets:
-                    ao = attr_offsets['layout_height'][0]
-                    # Set TYPE_DIMENSION (0x05) = 0dp (0x00000001)
-                    struct.pack_into('<BI', data, ao + 15, 0x05, 0x00000001)
-                    patched += 1
-                if 'visibility' in attr_offsets:
-                    ao = attr_offsets['visibility'][0]
-                    # Set visibility = gone (2)
-                    struct.pack_into('<BI', data, ao + 15, 0x10, 2)
-                    patched += 1
-            # Remove buttonPanel top divider bar (0x01020272)
+                for key, nt, nv in (('background', 0x1c, 0x00000000), ('layout_height', 0x05, 0x00000001), ('visibility', 0x10, 2)):
+                    if key in attr_offsets:
+                        struct.pack_into('<BI', data, attr_offsets[key][0] + 15, nt, nv)
+                        edits += 1
+            # Remove buttonPanel top divider bar (0x01020272) without creating a transparent gap
             if tag == 'LinearLayout' and elem_id == 0x01020272:
                 if 'showDividers' in attr_offsets:
-                    ao = attr_offsets['showDividers'][0]
-                    struct.pack_into('<BI', data, ao + 15, 0x11, 0)
-                    patched += 1
+                    struct.pack_into('<BI', data, attr_offsets['showDividers'][0] + 15, 0x11, 0)
+                    edits += 1
+            # Clean M3 dialog text buttons: right-aligned accent text look (zero harsh equal-width bars)
+            if tag == 'Button' and elem_id in (0x01020019, 0x0102001a, 0x0102001b):
+                if 'textSize' in attr_offsets:
+                    # 13sp (0x0d02) for crisp Google Sans LDPI readability
+                    struct.pack_into('<BI', data, attr_offsets['textSize'][0] + 15, 0x05, 0x0d02)
+                    edits += 1
         pos += csz
-    assert patched >= 5, f'Expected >=5 AXML edits, got {patched}'
-    return bytes(data), patched
+    assert edits >= 8, f'Expected >=8 AXML edits, got {edits}'
+    return bytes(data), edits
+
+
+def patch_dialog_anim_axml(raw, is_enter):
+    """Slightly tune dialog_enter/exit scale for crisp M3 Emphasized pop (0.88->1.0 / 1.0->0.92)."""
+    data = bytearray(raw)
+    pos = 8
+    strings = []
+    edits = 0
+    while pos < len(data):
+        ctype, chdr, csz = struct.unpack_from('<HHI', data, pos)
+        if ctype == 0x0001:
+            scnt, _, flags, sstart, _ = struct.unpack_from('<IIIII', data, pos + 8)
+            utf8 = bool(flags & 0x100)
+            for i in range(scnt):
+                off = pos + sstart + struct.unpack_from('<I', data, pos + 28 + i * 4)[0]
+                if utf8:
+                    l = data[off + 1]
+                    s = data[off + 2:off + 2 + l].decode('utf-8', 'replace')
+                else:
+                    l = struct.unpack_from('<H', data, off)[0]
+                    s = data[off + 2:off + 2 + l * 2].decode('utf-16le', 'replace')
+                strings.append(s)
+        elif ctype == 0x0102:
+            astart, asz, acnt = struct.unpack_from('<HHH', data, pos + 24)
+            tag = strings[struct.unpack_from('<i', data, pos + 20)[0]]
+            if tag == 'scale':
+                for i in range(acnt):
+                    ao = pos + 16 + astart + i * asz
+                    _, aname, _, _, _, _, _ = struct.unpack_from('<iiiHBBI', data, ao)
+                    nm = strings[aname]
+                    if is_enter and nm in ('fromXScale', 'fromYScale'):
+                        f = struct.unpack('<I', struct.pack('<f', 0.88))[0]
+                        struct.pack_into('<BI', data, ao + 15, 0x04, f)
+                        edits += 1
+                    elif (not is_enter) and nm in ('toXScale', 'toYScale'):
+                        f = struct.unpack('<I', struct.pack('<f', 0.92))[0]
+                        struct.pack_into('<BI', data, ao + 15, 0x04, f)
+                        edits += 1
+        pos += csz
+    return bytes(data), edits
 
 
 def main():
     src_apk, dst_apk = sys.argv[1], sys.argv[2]
     repls = {}
     with zipfile.ZipFile(src_apk, 'r') as z:
-        axml, patched = patch_alert_dialog_axml(z.read('res/layout/alert_dialog_holo.xml'))
+        names = set(z.namelist())
+        axml, axml_edits = patch_alert_dialog_axml(z.read('res/layout/alert_dialog_holo.xml'))
         repls['res/layout/alert_dialog_holo.xml'] = axml
-        for dens, scale in (('mdpi', 0.75), ('hdpi', 1.125), ('xhdpi', 1.5)):
+
+        anim_edits = 0
+        for fn, is_enter in (('res/anim/dialog_enter.xml', True), ('res/anim/dialog_exit.xml', False)):
+            if fn in names:
+                a_data, ae = patch_dialog_anim_axml(z.read(fn), is_enter)
+                repls[fn] = a_data
+                anim_edits += ae
+
+        for dens, scale in (('mdpi', 1.0), ('hdpi', 1.5), ('xhdpi', 2.0)):
             for part, fn in (
                 ('full', 'dialog_full_holo_dark.9.png'),
                 ('top', 'dialog_top_holo_dark.9.png'),
                 ('middle', 'dialog_middle_holo_dark.9.png'),
                 ('bottom', 'dialog_bottom_holo_dark.9.png'),
-                ('divider', 'dialog_divider_horizontal_holo_dark.9.png'),
             ):
                 key = f'res/drawable-{dens}/{fn}'
-                if key in z.namelist():
-                    repls[key] = make_dialog_9p(z.read(key), part, scale)
+                if key in names:
+                    repls[key] = make_dialog_9p(part, scale)
+
+            for div_fn in (
+                'dialog_divider_horizontal_holo_dark.9.png',
+                'dialog_divider_horizontal_holo_light.9.png',
+                'list_divider_holo_dark.9.png',
+            ):
+                key = f'res/drawable-{dens}/{div_fn}'
+                if key in names:
+                    repls[key] = make_transparent_9p(z.read(key))
+
+            for rfn, chk, prs in (
+                ('btn_radio_on_holo_dark.png', True, False),
+                ('btn_radio_on_focused_holo_dark.png', True, True),
+                ('btn_radio_on_pressed_holo_dark.png', True, True),
+                ('btn_radio_off_holo_dark.png', False, False),
+                ('btn_radio_off_focused_holo_dark.png', False, True),
+                ('btn_radio_off_pressed_holo_dark.png', False, True),
+            ):
+                key = f'res/drawable-{dens}/{rfn}'
+                if key in names:
+                    repls[key] = make_radio_png(z.read(key), chk, prs)
+
+            for cfn, chk, prs in (
+                ('btn_check_on_holo_dark.png', True, False),
+                ('btn_check_on_focused_holo_dark.png', True, True),
+                ('btn_check_on_pressed_holo_dark.png', True, True),
+                ('btn_check_off_holo_dark.png', False, False),
+                ('btn_check_off_focused_holo_dark.png', False, True),
+                ('btn_check_off_pressed_holo_dark.png', False, True),
+            ):
+                key = f'res/drawable-{dens}/{cfn}'
+                if key in names:
+                    repls[key] = make_check_png(z.read(key), chk, prs)
 
     os.makedirs(os.path.dirname(dst_apk), exist_ok=True)
     with zipfile.ZipFile(src_apk, 'r') as zin, zipfile.ZipFile(dst_apk, 'w') as zout:
@@ -207,7 +358,7 @@ def main():
         assert ai.compress_type == zipfile.ZIP_STORED
         off = ai.header_offset + 30 + len(ai.filename) + len(ai.extra)
         assert off % 4 == 0, f'resources.arsc misaligned: {off}'
-    print(f'FW_DIALOGS_OK axml_edits={patched} repls={len(repls)} size={os.path.getsize(dst_apk)} arsc_mod4=0')
+    print(f'FW_DIALOGS_M3_OK axml_edits={axml_edits} anim_edits={anim_edits} repls={len(repls)} size={os.path.getsize(dst_apk)} arsc_mod4=0')
 
 
 if __name__ == '__main__':

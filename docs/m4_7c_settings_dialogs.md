@@ -46,3 +46,30 @@ Scope covered `TassVESettings`, `TassVEStyle`, `TassVEFiles`, `TassVEMessages`, 
   - `m4_7c_style_top.png`, `m4_7c_style_lavender.png`
   - `m4_7c_style_scrolled_before.png`, `m4_7c_style_scrolled_after.png`, `m4_7c_style_toggled_midscroll.png`
   - `m4_7c_wp_picker.png`, `m4_7c_m3_dialog_reset.png`, `m4_7c_files.png`
+
+## Follow-Up Fixes (Rebuilt System M3 AlertDialog, Pixel Dialog Rows & Live Animation Scales)
+
+1. **System `AlertDialog` Framework Rebuilt to Material 3:**
+   - Upgraded [patch_fw_dialogs.py](../patches/m4_7c/patch_fw_dialogs.py) to rebuild Android's core system `AlertDialog` inside `framework-res.apk` (so every app — ours, stock, and 3rd-party — calling standard `AlertDialog.Builder` gets genuine Pixel M3 dialogs):
+     - `dialog_{full,top,middle,bottom}_holo_dark.9.png` across `mdpi`/`hdpi`/`xhdpi`: `28dp` rounded `#2B2930` surface, zero harsh border, valid `npTc` stretch regions.
+     - `res/layout/alert_dialog_holo.xml`: `titleDivider` (`0x01020271`) and `titleDividerTop` (`0x01020278`) hidden (`0dp`, transparent, `gone`), `buttonPanel` (`0x01020272`) `showDividers=0` (zero divider lines around buttons; `10` AXML edits).
+     - `dialog_divider_horizontal_holo_dark/light.9.png` and `list_divider_holo_dark.9.png`: transparent.
+     - `btn_radio_{on,off}*_holo_dark.png` and `btn_check_{on,off}*_holo_dark.png`: crisp Pixel Lavender (`#D0BCFF`) M3 controls.
+     - `res/anim/dialog_enter.xml` and `dialog_exit.xml`: M3 scale+fade (`0.88->1.0` / `1.0->0.92`, `4` edits).
+     - Output: `FW_DIALOGS_M3_OK axml_edits=10 anim_edits=4 repls=60 size=11061342 arsc_mod4=0`.
+   - Polished [M3SheetHelper.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/M3SheetHelper.java) (`#2B2930` surface, compact row padding, `24px` circular tinted icon badges).
+2. **Multi-Pill Rows Replaced with Pixel Settings Dialog Rows:**
+   - Replaced cramped multi-pill rows in `StyleActivity` (`Icon shape`, `Dock & drawer tint`, `Animation speed`) and `SettingsActivity.renderStyle()` (`Icon shape`, `Lockscreen clock style`) with clean Title + subtitle rows opening the rebuilt system `AlertDialog`.
+   - Updated `Settings` `M3Dialog.java` to delegate directly to the rebuilt system `AlertDialog` with accent flat text action buttons (`TassVESettings.apk` shrank from `55,105 B` to `51,009 B`).
+3. **Live Animation Scale Fix (`0x`, `0.5x`, `1.0x`, `2.0x`):**
+   - Root cause: neither `TassVEStyle` nor `TassVESettings` declared `android.permission.SET_ANIMATION_SCALE`, and `Settings.Global.putFloat(...)` alone does not update `WindowManagerService` in memory on KitKat.
+   - Added `android.permission.SET_ANIMATION_SCALE` to both manifests (verified granted via `dumpsys package`).
+   - Added `applyLiveAnimScale(float)` calling `IWindowManager.setAnimationScales(new float[] { s, s, s })` via `ServiceManager.getService("window")` in both `StyleStore` and `SettingsStore`.
+   - Verified `0.0 / 0.5 / 1.0 / 2.0` live (`settings get global` reports exact `0.0`, `0.5`, `1.0`, `2.0`).
+
+### Follow-Up Verification
+- **Built APKs:** `TassVEStyle.apk` `33,253 B` (`32.5 KB`), `TassVESettings.apk` `51,009 B` (`49.8 KB`), `TassVELauncher.apk` `142,256 B` (`138.9 KB`), `framework-res.apk` `11,061,342 B`.
+- **Cold reboot:** `58.4 s`.
+- **Stability:** `fatal=0`, `anr=0`, `native=0`, `strict=0`, `lmk=0`.
+- **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+- **Proof screenshots:** `m4_7c_fix_style_top.png`, `m4_7c_fix_style_rows.png`, `m4_7c_fix_wp_choose_sheet.png`, `m4_7c_fix_rebuilt_alert_radio.png`, `m4_7c_fix_rebuilt_alert_confirm.png`, `m4_7c_fix_rebuilt_alert_radio_v2.png`.

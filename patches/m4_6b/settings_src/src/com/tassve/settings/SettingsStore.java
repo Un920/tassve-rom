@@ -75,6 +75,7 @@ final class SettingsStore {
     void setAnim(float scale) {
         animScale = scale;
         putStr("tassve_anim_scale", String.valueOf(scale));
+        applyLiveAnimScale(scale);
         try {
             ContentResolver cr = mCtx.getContentResolver();
             Settings.Global.putFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, scale);
@@ -82,6 +83,22 @@ final class SettingsStore {
             Settings.Global.putFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, scale);
         } catch (Throwable ignored) {}
         broadcast();
+    }
+
+    static boolean applyLiveAnimScale(float scale) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
+            if (binder == null) return false;
+            Class<?> stub = Class.forName("android.view.IWindowManager$Stub");
+            Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            if (wm == null) return false;
+            wm.getClass().getMethod("setAnimationScales", float[].class)
+                    .invoke(wm, (Object) new float[] { scale, scale, scale });
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     void resetDefaults() {

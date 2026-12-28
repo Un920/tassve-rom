@@ -59,7 +59,7 @@ final class M3SheetHelper {
         sheet.setOrientation(LinearLayout.VERTICAL);
         sheet.setPadding(10, 8, 10, 14);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF1E1C26);
+        bg.setColor(0xFF2B2930);
         // 28dp rounded top corners (at 120dpi LDPI 28dp = 21px)
         float r = dp(ctx, 28f);
         bg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
@@ -71,9 +71,9 @@ final class M3SheetHelper {
         hd.setColor(0x66B5B0C0);
         hd.setCornerRadius(dp(ctx, 2f));
         handle.setBackground(hd);
-        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(ctx, 36), dp(ctx, 4));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 3));
         hLp.gravity = Gravity.CENTER_HORIZONTAL;
-        hLp.bottomMargin = dp(ctx, 10);
+        hLp.bottomMargin = dp(ctx, 8);
         sheet.addView(handle, hLp);
 
         if (title != null && title.length() > 0) {
@@ -97,16 +97,16 @@ final class M3SheetHelper {
             LinearLayout row = new LinearLayout(ctx);
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(10, 8, 10, 8);
+            row.setPadding(8, 6, 10, 6);
 
             GradientDrawable rowBg = new GradientDrawable();
-            rowBg.setColor(0xFF282532);
-            rowBg.setCornerRadius(dp(ctx, 16f));
+            rowBg.setColor(0xFF36333D);
+            rowBg.setCornerRadius(dp(ctx, 18f));
             row.setBackground(rowBg);
 
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = 5;
+            rLp.bottomMargin = 4;
 
             if (it.glyphRes != null) {
                 int resId = ctx.getResources().getIdentifier(it.glyphRes, "drawable", ctx.getPackageName());
@@ -114,9 +114,14 @@ final class M3SheetHelper {
                     ImageView iv = new ImageView(ctx);
                     iv.setImageResource(resId);
                     iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    iv.setPadding(4, 4, 4, 4);
+                    GradientDrawable ib = new GradientDrawable();
+                    ib.setShape(GradientDrawable.OVAL);
+                    ib.setColor(it.destructive ? 0x33FFB4AB : 0x26D0BCFF);
+                    iv.setBackground(ib);
                     iv.setColorFilter(it.destructive ? 0xFFFFB4AB : theme.accentColor);
-                    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(16, 16);
-                    ivLp.rightMargin = 8;
+                    LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(24, 24);
+                    ivLp.rightMargin = 9;
                     row.addView(iv, ivLp);
                 }
             }

@@ -763,20 +763,28 @@ public final class SettingsActivity extends Activity {
         accCard.addView(hexRow, hrl);
         addCard(accCard);
 
-        // 2. Icons & Launcher
+        // 2. Icons & Launcher (clean Pixel dialog row — no cramped 4-pill row)
         LinearLayout icoCard = makeGroupCard();
-        icoCard.setPadding(10, 9, 10, 9);
-        addSectionLabel(icoCard, "Icon shape");
-        LinearLayout sr = new LinearLayout(this);
-        sr.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] sh = { { "circle", "Circle" }, { "squircle", "Squircle" }, { "rounded_square", "Round" }, { "square", "Square" } };
-        for (int i = 0; i < sh.length; i++) {
-            final String id = sh[i][0];
-            sr.addView(makeChoicePill(sh[i][1], id.equals(mStore.iconShape), new View.OnClickListener() {
-                @Override public void onClick(View v) { mStore.setStr("tassve_icon_shape", id); render(); }
-            }, i < sh.length - 1 ? 3 : 0));
-        }
-        icoCard.addView(sr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22));
+        final String[] shapeIds = { "circle", "squircle", "rounded_square", "square" };
+        final String[] shapeLbls = { "Circle", "Squircle", "Rounded square", "Square" };
+        String curShapeLbl = "Squircle";
+        for (int i = 0; i < shapeIds.length; i++) if (shapeIds[i].equals(mStore.iconShape)) curShapeLbl = shapeLbls[i];
+        final View shapeRow = makeSimpleRow("Icon shape", curShapeLbl, null);
+        shapeRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int sel = 1;
+                for (int i = 0; i < shapeIds.length; i++) if (shapeIds[i].equals(mStore.iconShape)) sel = i;
+                M3Dialog.showSingleChoice(SettingsActivity.this, "Icon shape", shapeLbls, sel, mStore.accent, new M3Dialog.OnIndex() {
+                    @Override public void onSelect(int w) {
+                        mStore.setStr("tassve_icon_shape", shapeIds[w]);
+                        TextView sub = (TextView) shapeRow.getTag();
+                        if (sub != null) sub.setText(shapeLbls[w]);
+                    }
+                });
+            }
+        });
+        icoCard.addView(shapeRow);
+        addDivider(icoCard);
         icoCard.addView(makeToggleRow("Themed icons", "Monochrome glyphs", mStore.themedIcons, new OnToggle() {
             @Override public void onToggle(boolean on, TextView sub, M3Switch sw) { mStore.setInt("tassve_themed_icons", on ? 1 : 0); }
         }));
@@ -790,17 +798,26 @@ public final class SettingsActivity extends Activity {
 
         // 3. Lockscreen clock + tint (Home clock widget removed — independent movable widget)
         LinearLayout lkCard = makeGroupCard();
-        lkCard.setPadding(10, 9, 10, 9);
-        addSectionLabel(lkCard, "Lockscreen clock style");
-        LinearLayout lc = new LinearLayout(this); lc.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] lcs = { { "stacked", "Stacked" }, { "bold", "Bold" }, { "minimal", "Minimal" } };
-        for (int i = 0; i < 3; i++) {
-            final String id = lcs[i][0];
-            lc.addView(makeChoicePill(lcs[i][1], id.equals(mStore.lockClock), new View.OnClickListener() {
-                @Override public void onClick(View v) { mStore.setStr("tassve_lock_clock_style", id); renderKeepScroll(); }
-            }, i < 2 ? 3 : 0));
-        }
-        lkCard.addView(lc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22));
+        final String[] lcIds = { "stacked", "bold", "minimal" };
+        final String[] lcLbls = { "Stacked", "Bold", "Minimal" };
+        String curLcLbl = "Stacked";
+        for (int i = 0; i < lcIds.length; i++) if (lcIds[i].equals(mStore.lockClock)) curLcLbl = lcLbls[i];
+        final View lcRow = makeSimpleRow("Lockscreen clock style", curLcLbl, null);
+        lcRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int sel = 0;
+                for (int i = 0; i < lcIds.length; i++) if (lcIds[i].equals(mStore.lockClock)) sel = i;
+                M3Dialog.showSingleChoice(SettingsActivity.this, "Lockscreen clock style", lcLbls, sel, mStore.accent, new M3Dialog.OnIndex() {
+                    @Override public void onSelect(int w) {
+                        mStore.setStr("tassve_lock_clock_style", lcIds[w]);
+                        TextView sub = (TextView) lcRow.getTag();
+                        if (sub != null) sub.setText(lcLbls[w]);
+                    }
+                });
+            }
+        });
+        lkCard.addView(lcRow);
+        addDivider(lkCard);
         lkCard.addView(makeToggleRow("Lockscreen wallpaper dim", "Current: " + mStore.lockTint + "%", mStore.lockTint > 0, new OnToggle() {
             @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
                 int v = on ? 35 : 0;
@@ -881,9 +898,9 @@ public final class SettingsActivity extends Activity {
     }
 
     private void showAnimDialog(final TextView sub) {
-        final float[] sc = { 0.0f, 0.25f, 0.5f, 1.0f };
-        String[] lb = { "Off (0x)", "Snappy (0.25x)", "Balanced (0.5x)", "Normal (1.0x)" };
-        int sel = 2;
+        final float[] sc = { 0.0f, 0.5f, 1.0f, 2.0f };
+        String[] lb = { "Off (0x)", "Snappy (0.5x)", "Normal (1.0x)", "Slow (2.0x)" };
+        int sel = 1;
         for (int i = 0; i < sc.length; i++) if (Math.abs(mStore.animScale - sc[i]) < 0.05f) sel = i;
         M3Dialog.showSingleChoice(this, "Animation speed", lb, sel, mStore.accent, new M3Dialog.OnIndex() {
             @Override public void onSelect(int w) {
