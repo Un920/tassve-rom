@@ -49,6 +49,11 @@ public final class MiniPixelController {
         if (v != null) v.forceClosed();
     }
 
+    public static boolean isShadeActive() {
+        PixelShadeView v = PixelShadeView.get();
+        return v != null && v.isShadeActive();
+    }
+
     public static void resetCollapsed() {
         forceClosed();
     }

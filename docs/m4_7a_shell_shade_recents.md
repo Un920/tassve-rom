@@ -127,8 +127,29 @@ Resolved all 7 items reported after Fix 1:
   - `m4_7a_fix2_app_to_recents_settled.png` & `m4_7a_fix2_verify_calc_rec.png` (crisp direct `Settings` and `Calculator` previews straight from app)
 - Cold boot: `16.7 s` steady state (`62.3 s` post-dexopt); SystemUI PSS: `15.1–15.8 MB`; crashes: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0`.
 
-## 9. Integrity & Cleanup
+## 9. M4.7A Fix 3 — Fresh Recents Previews & Slow-Drag Shade Stability
+
+Fixed both remaining regressions reported after Fix 2:
+
+1. **Direct app-to-Recents preview stuck/stale (`patch_m4_7a_fix3.py`)**
+   - **Root cause:** `RecentTasksLoader.cancelLoading()` returns early when `mRecentsPanel.isShowing()` is true, leaving `mLoadedTasks` and `mFirstTask` populated with stale cards/thumbnails across repeated Recents opens.
+   - **Fix:** Added `RecentTasksLoader.forceResetForFreshLoad()` (cancels in-flight task/thumbnail loaders, clears `mLoadedTasks` and `mFirstTask`, resets `mFirstScreenful = false` and `mState = CANCELLED`), called it from `Recents.toggleRecents()` in place of `getFirstTask()`, and called it in `RecentsActivity.handleIntent()` while passing `(true, null, false, false)` to `mRecentsPanel.show(...)`.
+   - **Verified live (`..\artifacts\screenshots\`):** `fix3c_rec_clock.png`, `fix3c_rec_settings.png`, `fix3c_rec_messages.png`, `fix3c_rec_calc.png`, and `fix3c_rec_direct_calc.png` (direct `Clock` -> `Calculator` -> Recents switch) all show fresh centered previews for every app.
+
+2. **Slow pull-down shade disappearing / flipping direction (`PixelShadeView.java`, `MiniPixelController.java`, `patch_m4_7a_fix3.py`, `TassveLauncherActivity.java`)**
+   - **Root cause:** When `StatusBarWindowView.onInterceptTouchEvent()` intercepted a slow pull-down, Android dispatched `ACTION_CANCEL` to KitKat's hidden `PanelBar` / `NotificationPanelView`, triggering `PhoneStatusBarView.onAllPanelsCollapsed()` -> `makeExpandedInvisibleSoon()` (50 ms timer) -> `PhoneStatusBar.makeExpandedInvisible()` -> `forceClosed()`, hiding `PixelShadeView` and shrinking the window back to `19px` mid-drag while `mStatusBarView` kept fading out (`exp > 0.01f && getVisibility() == View.VISIBLE` skipped `ensureWindowExpanded()`). Separately, lift micro-jitter and a `dp(14)` Stage 0 threshold could snap short slow pulls back closed.
+   - **Fix:**
+     - Added `PixelShadeView.isShadeActive()` / `MiniPixelController.isShadeActive()` and guarded both `PhoneStatusBar.makeExpandedInvisibleSoon()` and `PhoneStatusBar$22.run()` to return immediately while `PixelShadeView` is active.
+     - Ignored external `forceClosed()` calls while `mDraggingVertical` is true.
+     - Removed the `getVisibility() == View.VISIBLE` gate on `ensureWindowExpanded()` in `applyVisualState(exp)` and ensured `setVisibility(View.VISIBLE)` whenever `exp > 0.005f`.
+     - Switched `finishDrag()` to net displacement (`mLastTouchY - mDragStartY`) with a lowered Stage 0 slow-pull threshold (`cur >= 0.05f || totalDy >= dp(6) || expVel >= 0.6f`), keeping the status bar `VISIBLE` (alpha-only fade), and excluded top status bar drags in `TassveLauncherActivity`.
+   - **Verified live (`..\artifacts\screenshots\`):**
+     - `fix3b_slow_y30.png`, `fix3b_slow_y64.png`, `fix3b_slow_settled.png`: slow `sendevent` drag (`y=5..75`, `-2px` lift wobble to `73`) keeps `mAttrs=fillxfill` continuously, fades/unfolds smoothly, and settles at Stage 1 (`StatusBar` focused).
+     - Short slow pull (`y=5->12->20`), middle-of-home pull (`y=150->250`), hard fling (`fix3c_s1_hf.png`, strictly Stage 1), and second pull (`fix3c_s2_220.png`, full-screen uniform 2×4 grid + 38dp Brightness pill) all verified.
+   - **Health:** SystemUI PSS `16.0 MB` (`16348 KB`); `logcat -d -s AndroidRuntime:E SystemUI:E WindowManager:E` = `0` error lines.
+
+## 10. Integrity & Cleanup
 
 - Emulator stopped cleanly: **`ORPHAN_EMU=NONE`**
-- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, `..\artifacts\work\m4_7a_fix2\`, and `..\artifacts\work\m4_3\` cleaned.
+- Temp work dirs `..\artifacts\work\m4_7a\`, `..\artifacts\work\m4_7a_fix\`, `..\artifacts\work\m4_7a_fix2\`, `..\artifacts\work\m4_7a_fix3\`, and `..\artifacts\work\m4_3\` cleaned.
 - Stock `legacy-sdk` API 19 `system.img` SHA-256: `792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158` (**UNCHANGED**)

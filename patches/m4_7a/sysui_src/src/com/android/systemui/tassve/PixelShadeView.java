@@ -124,6 +124,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private float mDownY = 0f;
     private float mDownX = 0f;
     private float mDragStartY = 0f;
+    private float mLastTouchY = 0f;
     private float mDownExp = 0f;
     private int mGestureStartStage = 0; // 0=closed, 1=Stage1, 2=Stage2
     private VelocityTracker mVelTracker;
@@ -427,6 +428,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             mDownX = ev.getRawX();
             mDownY = ev.getRawY();
             mDragStartY = mDownY;
+            mLastTouchY = mDownY;
             mDownExp = mExpansion;
             mGestureStartStage = (mExpansion >= 1.50f) ? 2 : (mExpansion >= 0.08f ? 1 : 0);
             mDraggingVertical = false;
@@ -447,19 +449,21 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         }
         if (act == MotionEvent.ACTION_MOVE && mTracking) {
             mVelTracker.addMovement(ev);
+            mLastTouchY = ev.getRawY();
             float dx = ev.getRawX() - mDownX;
-            float dy = ev.getRawY() - mDownY;
+            float dy = mLastTouchY - mDownY;
             if (!mDraggingVertical && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
                 boolean canPullDown = (mGestureStartStage == 0) ? (dy > 0f) : (mExpansion < 1.99f && dy > 0f);
-                boolean canPullUp = (mExpansion > 0.01f && dy < 0f
+                boolean canPullUp = (mGestureStartStage > 0 && mExpansion > 0.01f && dy < 0f
                         && (mNotifScroll == null || mNotifScroll.getScrollY() <= 0 || mExpansion >= 1.05f));
                 if (canPullDown || canPullUp) {
                     mDraggingVertical = true;
-                    mDragStartY = ev.getRawY();
+                    mDragStartY = mDownY + (dy > 0f ? mTouchSlop : -mTouchSlop);
                     mDownExp = mExpansion;
                     if (mExpansion <= 0.001f) {
                         openWindowForShade();
                     }
+                    applyDragExpansion(mLastTouchY);
                     return true;
                 }
             }
@@ -475,6 +479,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         return mDraggingVertical;
     }
 
+    private void applyDragExpansion(float rawY) {
+        float dy = rawY - mDragStartY;
+        float stageRange = (mGestureStartStage == 0) ? dp(125) : dp(110);
+        float maxExp = (mGestureStartStage == 0) ? 1.0f : 2.0f;
+        float next = clamp(mDownExp + dy / Math.max(1f, stageRange), 0f, maxExp);
+        applyVisualState(next);
+    }
+
     public boolean onWindowTouch(MotionEvent ev) {
         int act = ev.getActionMasked();
         if (act == MotionEvent.ACTION_DOWN) {
@@ -482,6 +494,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 mDownX = ev.getRawX();
                 mDownY = ev.getRawY();
                 mDragStartY = mDownY;
+                mLastTouchY = mDownY;
                 mDownExp = mExpansion;
                 mGestureStartStage = (mExpansion >= 1.50f) ? 2 : (mExpansion >= 0.08f ? 1 : 0);
                 mDraggingVertical = false;
@@ -494,25 +507,20 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         }
         if (act == MotionEvent.ACTION_MOVE && mTracking) {
             mVelTracker.addMovement(ev);
-            float dyTotal = ev.getRawY() - mDownY;
+            mLastTouchY = ev.getRawY();
+            float dyTotal = mLastTouchY - mDownY;
             if (!mDraggingVertical && Math.abs(dyTotal) > mTouchSlop) {
                 boolean canPullDown = (mGestureStartStage == 0) ? (dyTotal > 0f) : (mExpansion < 1.99f && dyTotal > 0f);
-                boolean canPullUp = (mExpansion > 0.01f && dyTotal < 0f);
+                boolean canPullUp = (mGestureStartStage > 0 && mExpansion > 0.01f && dyTotal < 0f);
                 if (canPullDown || canPullUp) {
                     mDraggingVertical = true;
-                    mDragStartY = ev.getRawY();
+                    mDragStartY = mDownY + (dyTotal > 0f ? mTouchSlop : -mTouchSlop);
                     mDownExp = mExpansion;
                     if (mExpansion <= 0.001f) openWindowForShade();
                 }
             }
             if (mDraggingVertical) {
-                // Smooth relative drag starting at 0 delta on latch (ZERO jump on slow pull!)
-                float dy = ev.getRawY() - mDragStartY;
-                float stageRange = (mGestureStartStage == 0) ? dp(130) : dp(115);
-                // Strictly cap first pull-down from closed to Stage 1 [0.0, 1.0]!
-                float maxExp = (mGestureStartStage == 0) ? 1.0f : 2.0f;
-                float next = clamp(mDownExp + dy / Math.max(1f, stageRange), 0f, maxExp);
-                applyVisualState(next);
+                applyDragExpansion(mLastTouchY);
                 return true;
             }
         }
@@ -527,6 +535,10 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         return mExpansion > 0f;
     }
 
+    public boolean isShadeActive() {
+        return mDraggingVertical || mSpringRunning || mCollapsing || mExpansion > 0.005f;
+    }
+
     private void finishDrag() {
         mDraggingVertical = false;
         mTracking = false;
@@ -537,11 +549,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             recycleVelocity();
         }
         float expVel = vy / Math.max(1f, dp(125));
+        float totalDy = mLastTouchY - mDragStartY;
         float cur = mExpansion;
 
         // First pull from closed ALWAYS stops at Stage 1 (NEVER jumps directly to Stage 2!).
+        // Use net displacement so slow drags with lift micro-jitter never flip to pull-up.
         if (mGestureStartStage == 0) {
-            if (expVel > 1.2f || (cur >= 0.30f && expVel > -1.0f)) {
+            boolean deliberateFlickUp = (expVel < -2.4f && totalDy < dp(18));
+            if (!deliberateFlickUp && (cur >= 0.05f || totalDy >= dp(6) || expVel >= 0.6f)) {
                 animateSpringTo(1.0f, Math.min(2.6f, Math.max(0f, expVel * 0.35f)));
             } else {
                 collapse();
@@ -549,26 +564,49 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             return;
         }
 
-        if (cur < 1.0f) {
-            if (expVel > 1.2f || (cur >= 0.35f && expVel > -1.0f)) {
-                animateSpringTo(1.0f, Math.min(2.4f, expVel * 0.35f));
-            } else {
-                collapse();
-            }
-        } else {
-            if (expVel > 1.1f || (cur >= 1.32f && expVel > -1.0f)) {
+        if (mGestureStartStage == 1) {
+            if (totalDy > dp(18) && expVel > -2.5f) {
                 animateSpringTo(2.0f, Math.min(2.6f, Math.max(0f, expVel * 0.35f)));
-            } else if (expVel < -5.2f) {
+            } else if (expVel > 1.3f) {
+                animateSpringTo(2.0f, Math.min(2.6f, expVel * 0.35f));
+            } else if ((totalDy < -dp(18) && expVel < 1.8f) || expVel < -1.8f) {
                 collapse();
             } else {
-                animateSpringTo(1.0f, expVel * 0.35f);
+                animateSpringTo(1.0f, 0f);
             }
+            return;
+        }
+
+        // Started at Stage 2
+        if (expVel < -5.2f) {
+            collapse();
+        } else if ((totalDy < -dp(18) && expVel < 1.8f) || expVel < -1.4f || cur < 1.65f) {
+            animateSpringTo(1.0f, Math.min(0f, expVel * 0.35f));
+        } else {
+            animateSpringTo(2.0f, Math.max(0f, expVel * 0.30f));
         }
     }
 
     // ------------------------------------------------------------------
     // Programmatic open / expand / collapse
     // ------------------------------------------------------------------
+    private void ensureWindowExpanded() {
+        try {
+            ViewGroup win = mBar.mStatusBarWindow;
+            if (win == null) return;
+            WindowManager.LayoutParams lp = (WindowManager.LayoutParams) win.getLayoutParams();
+            if (lp != null && (lp.height != ViewGroup.LayoutParams.MATCH_PARENT
+                    || (lp.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) != 0)) {
+                lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                lp.flags = (lp.flags & ~WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)
+                        | WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+                WindowManager wm = (WindowManager) mCtx.getSystemService(Context.WINDOW_SERVICE);
+                if (wm != null) wm.updateViewLayout(win, lp);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
     private void openWindowForShade() {
         mCollapsing = false;
         updateHeaderDateAndStatus();
@@ -580,6 +618,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             mBar.makeExpandedVisible();
         } catch (Throwable ignored) {
         }
+        ensureWindowExpanded();
     }
 
     public void expandToStage(int stage) {
@@ -622,9 +661,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         mExitAnim.start();
     }
 
-    /** Called only when external system forces window hidden (no exit anim in flight). */
+    /** Called only when external system forces window hidden (no exit anim or active drag). */
     public void forceClosed() {
-        if (mCollapsing) return;
+        if (mCollapsing || mDraggingVertical) return;
         cancelAnimations();
         applyVisualState(0f);
         setVisibility(View.GONE);
@@ -696,12 +735,17 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 ? Math.max(0f, Math.min(0.06f, exp - 1.0f))
                 : 0f;
 
-        // 0. Fade out underlying status bar cleanly so clock never overlaps shade header!
+        // 0. Fade out underlying status bar alpha smoothly (KEEP VISIBLE so touch/layout never glitches!)
         if (mStatusBarView != null) {
             float sbAlpha = 1f - clamp01(p1 * 2.0f);
             mStatusBarView.setAlpha(sbAlpha);
-            int sbVis = sbAlpha <= 0.02f ? View.INVISIBLE : View.VISIBLE;
-            if (mStatusBarView.getVisibility() != sbVis) mStatusBarView.setVisibility(sbVis);
+            if (mStatusBarView.getVisibility() != View.VISIBLE) {
+                mStatusBarView.setVisibility(View.VISIBLE);
+            }
+        }
+        if (exp > 0.005f) {
+            if (getVisibility() != View.VISIBLE) setVisibility(View.VISIBLE);
+            ensureWindowExpanded();
         }
 
         // 1. Full-screen OLED #000000 scrim fades smoothly in early (NO rolling black curtain!)

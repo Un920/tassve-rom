@@ -457,7 +457,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 mRootDownX = ev.getRawX();
                 mRootDownY = ev.getRawY();
                 mRootShadeTriggered = false;
-            } else if (act == MotionEvent.ACTION_MOVE && !mRootShadeTriggered) {
+            } else if (act == MotionEvent.ACTION_MOVE && !mRootShadeTriggered && mRootDownY > mStatusBarHeight + 2) {
                 float dx = ev.getRawX() - mRootDownX;
                 float dy = ev.getRawY() - mRootDownY;
                 if (dy > mTouchSlop * 2.0f && dy > Math.abs(dx) * 1.4f) {
@@ -469,6 +469,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     expandNotificationShade();
                     return true;
                 }
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                mRootShadeTriggered = false;
             }
         }
         return super.dispatchTouchEvent(ev);
