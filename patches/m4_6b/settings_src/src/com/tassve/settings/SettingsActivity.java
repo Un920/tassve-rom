@@ -2,12 +2,10 @@ package com.tassve.settings;
 
 import android.app.Activity;
 import android.app.ActivityManager;
-import android.app.AlertDialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.pm.ApplicationInfo;
@@ -33,6 +31,7 @@ import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -92,18 +91,22 @@ public final class SettingsActivity extends Activity {
     private final BroadcastReceiver mThemeRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
             mStore.reload(i);
-            render();
+            renderKeepScroll();
         }
     };
+
+    private interface OnToggle {
+        void onToggle(boolean checked, TextView subView, M3Switch sw);
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         mStore = new SettingsStore(this);
-        mBold = Typeface.create("sans-serif", Typeface.BOLD);
+        mBold = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         mNorm = Typeface.create("sans-serif", Typeface.NORMAL);
         buildShell();
-        render();
+        render(false);
     }
 
     @Override
@@ -111,7 +114,7 @@ public final class SettingsActivity extends Activity {
         super.onResume();
         if (!mReg) { registerReceiver(mThemeRx, new IntentFilter(SettingsStore.ACTION_THEME)); mReg = true; }
         mStore.reload(null);
-        render();
+        renderKeepScroll();
     }
 
     @Override
@@ -122,9 +125,26 @@ public final class SettingsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mPage != PAGE_HOME) { mPage = PAGE_HOME; render(); return; }
-        if (mQuery.length() > 0) { mQuery = ""; mSearchInput.setText(""); render(); return; }
+        if (mPage != PAGE_HOME) { navigateTo(PAGE_HOME, false); return; }
+        if (mQuery.length() > 0) { mQuery = ""; mSearchInput.setText(""); renderContent(true); return; }
         super.onBackPressed();
+    }
+
+    private void navigateTo(int page, boolean forward) {
+        mPage = page;
+        render(true);
+        // M3 Shared X-Axis slide + fade transition
+        float startX = forward ? 32f : -32f;
+        mContent.animate().cancel();
+        mContent.setTranslationX(startX);
+        mContent.setAlpha(0f);
+        mContent.animate().translationX(0f).alpha(1f).setDuration(210L)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
+        mHeaderTitle.animate().cancel();
+        mHeaderTitle.setTranslationX(startX * 0.45f);
+        mHeaderTitle.setAlpha(0f);
+        mHeaderTitle.animate().translationX(0f).alpha(1f).setDuration(190L)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
     }
 
     private void buildShell() {
@@ -176,7 +196,7 @@ public final class SettingsActivity extends Activity {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
                 String q = s != null ? s.toString().trim() : "";
-                if (!q.equals(mQuery)) { mQuery = q; renderContent(); }
+                if (!q.equals(mQuery)) { mQuery = q; renderContent(true); }
             }
             @Override public void afterTextChanged(Editable s) {}
         });
@@ -197,7 +217,17 @@ public final class SettingsActivity extends Activity {
         setContentView(mRoot);
     }
 
-    private void render() {
+    private void render() { render(false); }
+
+    private void renderKeepScroll() {
+        final int sy = mScroll.getScrollY();
+        render(false);
+        mScroll.post(new Runnable() {
+            @Override public void run() { mScroll.scrollTo(0, sy); }
+        });
+    }
+
+    private void render(boolean resetScroll) {
         mSearchWrap.setBackground(roundRect(CARD, 15f, OUTLINE, 1));
         mBackBtn.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
         if (mPage == PAGE_HOME) {
@@ -213,7 +243,7 @@ public final class SettingsActivity extends Activity {
             mHeaderTitle.setPadding(6, 0, 0, 0);
             mSearchWrap.setVisibility(View.GONE);
         }
-        renderContent();
+        renderContent(resetScroll);
     }
 
     private String pageTitle(int p) {
@@ -232,7 +262,7 @@ public final class SettingsActivity extends Activity {
         }
     }
 
-    private void renderContent() {
+    private void renderContent(boolean resetScroll) {
         mContent.removeAllViews();
         switch (mPage) {
             case PAGE_HOME: renderHome(); break;
@@ -247,7 +277,7 @@ public final class SettingsActivity extends Activity {
             case PAGE_SYSTEM: renderSystem(); break;
             case PAGE_ABOUT: renderAbout(); break;
         }
-        mScroll.scrollTo(0, 0);
+        if (resetScroll) mScroll.scrollTo(0, 0);
     }
 
     private static final class CatEntry {
@@ -304,8 +334,7 @@ public final class SettingsActivity extends Activity {
                             } catch (Exception ignored) {
                             }
                         }
-                        mPage = e.page;
-                        render();
+                        navigateTo(e.page, true);
                     }
                 }));
                 if (i < match.size() - 1) addDivider(card);
@@ -331,28 +360,31 @@ public final class SettingsActivity extends Activity {
         boolean air = Settings.Global.getInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
 
         LinearLayout card = makeGroupCard();
-        card.addView(makeToggleRow("Wi-Fi", hasWlan ? (wifiOn ? "On" : "Off") : "No wlan0 on emulator", wifiOn, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                if (wm != null) { wm.setWifiEnabled(!wm.isWifiEnabled()); toast("Wi-Fi toggled"); render(); }
+        card.addView(makeToggleRow("Wi-Fi", hasWlan ? (wifiOn ? "On" : "Off") : "No wlan0 on emulator", wifiOn, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                if (wm != null) { wm.setWifiEnabled(on); toast("Wi-Fi " + (on ? "on" : "off")); }
+                sub.setText(hasWlan ? (on ? "On" : "Off") : "No wlan0 on emulator");
             }
         }));
         addDivider(card);
         final ConnectivityManager cm = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
         final boolean dataOn = getMobileDataEnabled(cm);
-        card.addView(makeToggleRow("Mobile data", dataOn ? "Enabled" : "Disabled", dataOn, new View.OnClickListener() {
-            @Override public void onClick(View v) { setMobileDataEnabled(cm, !dataOn); render(); }
+        card.addView(makeToggleRow("Mobile data", dataOn ? "Enabled" : "Disabled", dataOn, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                setMobileDataEnabled(cm, on);
+                sub.setText(on ? "Enabled" : "Disabled");
+            }
         }));
         addDivider(card);
-        card.addView(makeToggleRow("Airplane mode", air ? "On" : "Off", air, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int nv = air ? 0 : 1;
+        card.addView(makeToggleRow("Airplane mode", air ? "On" : "Off", air, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
                 try {
-                    Settings.Global.putInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, nv);
+                    Settings.Global.putInt(getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, on ? 1 : 0);
                     Intent bi = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
-                    bi.putExtra("state", nv == 1);
+                    bi.putExtra("state", on);
                     sendBroadcast(bi);
                 } catch (Throwable ignored) {}
-                render();
+                sub.setText(on ? "On" : "Off");
             }
         }));
         addCard(card);
@@ -373,8 +405,11 @@ public final class SettingsActivity extends Activity {
             return;
         }
         final boolean on = bt.isEnabled();
-        card.addView(makeToggleRow("Bluetooth", on ? "On" : "Off", on, new View.OnClickListener() {
-            @Override public void onClick(View v) { if (on) bt.disable(); else bt.enable(); render(); }
+        card.addView(makeToggleRow("Bluetooth", on ? "On" : "Off", on, new OnToggle() {
+            @Override public void onToggle(boolean checked, TextView sub, M3Switch sw) {
+                if (checked) bt.enable(); else bt.disable();
+                sub.setText(checked ? "On" : "Off");
+            }
         }));
         addCard(card);
 
@@ -419,11 +454,11 @@ public final class SettingsActivity extends Activity {
 
     private void showAppActions(final ApplicationInfo ai, String label) {
         boolean isSys = (ai.flags & ApplicationInfo.FLAG_SYSTEM) != 0;
-        String[] opts = isSys
+        final String[] opts = isSys
                 ? new String[] { "App info", "Force stop (bg)", "Open" }
                 : new String[] { "App info", "Force stop (bg)", "Open", "Uninstall" };
-        new AlertDialog.Builder(this).setTitle(label).setItems(opts, new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface d, int w) {
+        M3Dialog.showActionsSheet(this, label, opts, mStore.accent, new M3Dialog.OnIndex() {
+            @Override public void onSelect(int w) {
                 String ch = opts[w];
                 if ("App info".equals(ch)) {
                     openIntent(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + ai.packageName)));
@@ -438,7 +473,7 @@ public final class SettingsActivity extends Activity {
                     openIntent(new Intent(Intent.ACTION_DELETE, Uri.parse("package:" + ai.packageName)));
                 }
             }
-        }).show();
+        });
     }
 
     private void renderBattery() {
@@ -483,11 +518,10 @@ public final class SettingsActivity extends Activity {
 
         final boolean saver = SettingsStore.getInt(getContentResolver(), "tassve_battery_saver", 0) != 0;
         LinearLayout c = makeGroupCard();
-        c.addView(makeToggleRow("Battery saver", "Reduces animation to 0x", saver, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                mStore.setInt("tassve_battery_saver", saver ? 0 : 1);
-                mStore.setAnim(saver ? 0.5f : 0.0f);
-                render();
+        c.addView(makeToggleRow("Battery saver", "Reduces animation to 0x", saver, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                mStore.setInt("tassve_battery_saver", on ? 1 : 0);
+                mStore.setAnim(on ? 0.0f : 0.5f);
             }
         }));
         addDivider(c);
@@ -639,14 +673,16 @@ public final class SettingsActivity extends Activity {
         final boolean rot = SettingsStore.getInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
 
         LinearLayout opts = makeGroupCard();
-        opts.addView(makeSimpleRow("Screen timeout", (timeout / 1000) + " seconds", new View.OnClickListener() {
-            @Override public void onClick(View v) { showTimeoutDialog(); }
-        }));
+        final View timeoutRow = makeSimpleRow("Screen timeout", (timeout / 1000) + " seconds", null);
+        timeoutRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showTimeoutDialog((TextView) timeoutRow.getTag()); }
+        });
+        opts.addView(timeoutRow);
         addDivider(opts);
-        opts.addView(makeToggleRow("Auto-rotate screen", rot ? "On" : "Locked portrait", rot, new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                try { Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, rot ? 0 : 1); } catch (Throwable ignored) {}
-                render();
+        opts.addView(makeToggleRow("Auto-rotate screen", rot ? "On" : "Locked portrait", rot, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                try { Settings.System.putInt(getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, on ? 1 : 0); } catch (Throwable ignored) {}
+                sub.setText(on ? "On" : "Locked portrait");
             }
         }));
         addDivider(opts);
@@ -654,18 +690,36 @@ public final class SettingsActivity extends Activity {
         addCard(opts);
     }
 
-    private void showTimeoutDialog() {
+    private void showTimeoutDialog(final TextView sub) {
         final int[] ms = { 15000, 30000, 60000, 120000, 300000 };
         String[] lbl = { "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes" };
-        new AlertDialog.Builder(this).setTitle("Sleep timeout").setItems(lbl, new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface d, int w) {
+        int cur = 30000;
+        try { cur = Settings.System.getInt(getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT); } catch (Throwable ignored) {}
+        int sel = 1;
+        for (int i = 0; i < ms.length; i++) if (ms[i] == cur) sel = i;
+        M3Dialog.showSingleChoice(this, "Sleep timeout", lbl, sel, mStore.accent, new M3Dialog.OnIndex() {
+            @Override public void onSelect(int w) {
                 try { Settings.System.putInt(getContentResolver(), Settings.System.SCREEN_OFF_TIMEOUT, ms[w]); } catch (Throwable ignored) {}
-                render();
+                if (sub != null) sub.setText((ms[w] / 1000) + " seconds");
             }
-        }).show();
+        });
     }
 
     private void renderStyle() {
+        // 0. Change wallpaper button at top (launches exported M3 Wallpaper Picker)
+        TextView wpBtn = makeChoicePill("Change wallpaper", true, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                try {
+                    Intent wp = new Intent("com.tassve.launcher.ACTION_WALLPAPER_PICKER");
+                    wp.setClassName("com.tassve.launcher", "com.tassve.launcher.WallpaperPickerActivity");
+                    startActivity(wp);
+                } catch (Throwable e) { openIntent(new Intent(Intent.ACTION_SET_WALLPAPER)); }
+            }
+        }, 0);
+        LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28);
+        wpLp.bottomMargin = 8;
+        mContent.addView(wpBtn, wpLp);
+
         // 1. Accent presets + hex picker
         LinearLayout accCard = makeGroupCard();
         accCard.setPadding(10, 9, 10, 9);
@@ -723,111 +777,120 @@ public final class SettingsActivity extends Activity {
             }, i < sh.length - 1 ? 3 : 0));
         }
         icoCard.addView(sr, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22));
-        icoCard.addView(makeToggleRow("Themed icons", "Monochrome glyphs", mStore.themedIcons, new View.OnClickListener() {
-            @Override public void onClick(View v) { mStore.setInt("tassve_themed_icons", mStore.themedIcons ? 0 : 1); render(); }
+        icoCard.addView(makeToggleRow("Themed icons", "Monochrome glyphs", mStore.themedIcons, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) { mStore.setInt("tassve_themed_icons", on ? 1 : 0); }
         }));
-        icoCard.addView(makeToggleRow("Frosted drawer blur", "Blurred backdrop", mStore.drawerBlur, new View.OnClickListener() {
-            @Override public void onClick(View v) { mStore.setInt("tassve_drawer_blur", mStore.drawerBlur ? 0 : 1); render(); }
+        icoCard.addView(makeToggleRow("Frosted drawer blur", "Blurred backdrop", mStore.drawerBlur, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) { mStore.setInt("tassve_drawer_blur", on ? 1 : 0); }
         }));
-        icoCard.addView(makeToggleRow("Home search bar", "Bottom search pill", mStore.showSearchBar, new View.OnClickListener() {
-            @Override public void onClick(View v) { mStore.setInt("tassve_show_search_bar", mStore.showSearchBar ? 0 : 1); render(); }
+        icoCard.addView(makeToggleRow("Home search bar", "Bottom search pill", mStore.showSearchBar, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) { mStore.setInt("tassve_show_search_bar", on ? 1 : 0); }
         }));
         addCard(icoCard);
 
-        // 3. Home & Lockscreen clock + tint
+        // 3. Lockscreen clock + tint (Home clock widget removed — independent movable widget)
         LinearLayout lkCard = makeGroupCard();
         lkCard.setPadding(10, 9, 10, 9);
-        addSectionLabel(lkCard, "Home clock widget");
-        LinearLayout hc = new LinearLayout(this); hc.setOrientation(LinearLayout.HORIZONTAL);
-        String[][] hcs = { { "stacked", "Stacked" }, { "scalloped_analog", "Analog" }, { "minimal", "Minimal" } };
-        for (int i = 0; i < 3; i++) {
-            final String id = hcs[i][0];
-            hc.addView(makeChoicePill(hcs[i][1], id.equals(mStore.clockWidget), new View.OnClickListener() {
-                @Override public void onClick(View v) { mStore.setStr("tassve_clock_widget_style", id); render(); }
-            }, i < 2 ? 3 : 0));
-        }
-        lkCard.addView(hc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22));
-
-        LinearLayout spacer = new LinearLayout(this); spacer.setPadding(0, 6, 0, 0); lkCard.addView(spacer);
         addSectionLabel(lkCard, "Lockscreen clock style");
         LinearLayout lc = new LinearLayout(this); lc.setOrientation(LinearLayout.HORIZONTAL);
         String[][] lcs = { { "stacked", "Stacked" }, { "bold", "Bold" }, { "minimal", "Minimal" } };
         for (int i = 0; i < 3; i++) {
             final String id = lcs[i][0];
             lc.addView(makeChoicePill(lcs[i][1], id.equals(mStore.lockClock), new View.OnClickListener() {
-                @Override public void onClick(View v) { mStore.setStr("tassve_lock_clock_style", id); render(); }
+                @Override public void onClick(View v) { mStore.setStr("tassve_lock_clock_style", id); renderKeepScroll(); }
             }, i < 2 ? 3 : 0));
         }
         lkCard.addView(lc, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 22));
-        lkCard.addView(makeToggleRow("Lockscreen wallpaper dim", "Current: " + mStore.lockTint + "%", mStore.lockTint > 0, new View.OnClickListener() {
-            @Override public void onClick(View v) { mStore.setInt("tassve_lock_tint", mStore.lockTint > 0 ? 0 : 35); render(); }
+        lkCard.addView(makeToggleRow("Lockscreen wallpaper dim", "Current: " + mStore.lockTint + "%", mStore.lockTint > 0, new OnToggle() {
+            @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                int v = on ? 35 : 0;
+                mStore.setInt("tassve_lock_tint", v);
+                sub.setText("Current: " + v + "%");
+            }
         }));
         addCard(lkCard);
 
         // 4. QS Tile Editor, Status Bar Tuner, Animation speed, Reset
         LinearLayout adv = makeGroupCard();
-        adv.addView(makeSimpleRow("Quick Settings tile order", mStore.qsTiles, new View.OnClickListener() {
-            @Override public void onClick(View v) { showQsEditor(); }
-        }));
+        final View qsRow = makeSimpleRow("Quick Settings tile order", mStore.qsTiles, null);
+        qsRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showQsEditor((TextView) qsRow.getTag()); }
+        });
+        adv.addView(qsRow);
         addDivider(adv);
-        adv.addView(makeSimpleRow("Status bar icon tuner", mStore.sbHide.length() == 0 ? "All shown" : ("Hidden: " + mStore.sbHide), new View.OnClickListener() {
-            @Override public void onClick(View v) { showSbTuner(); }
-        }));
+        final View sbRow = makeSimpleRow("Status bar icon tuner", mStore.sbHide.length() == 0 ? "All shown" : ("Hidden: " + mStore.sbHide), null);
+        sbRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showSbTuner((TextView) sbRow.getTag()); }
+        });
+        adv.addView(sbRow);
         addDivider(adv);
-        adv.addView(makeSimpleRow("Animation speed", mStore.animScale + "x", new View.OnClickListener() {
-            @Override public void onClick(View v) { showAnimDialog(); }
-        }));
+        final View animRow = makeSimpleRow("Animation speed", mStore.animScale + "x", null);
+        animRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAnimDialog((TextView) animRow.getTag()); }
+        });
+        adv.addView(animRow);
         addDivider(adv);
         adv.addView(makeSimpleRow("Reset Mini Pixel defaults", "Restore Lavender theme & toggles", new View.OnClickListener() {
-            @Override public void onClick(View v) { mStore.resetDefaults(); toast("Defaults restored"); render(); }
+            @Override public void onClick(View v) {
+                M3Dialog.showConfirm(SettingsActivity.this, "Reset Mini Pixel defaults?",
+                        "Restore Pixel Lavender accent, icon shape, toggles, and animation speed.",
+                        "Reset", mStore.accent, mStore.accentOn, new M3Dialog.OnConfirm() {
+                            @Override public void onConfirm() {
+                                mStore.resetDefaults();
+                                toast("Defaults restored");
+                                renderKeepScroll();
+                            }
+                        });
+            }
         }));
         addCard(adv);
     }
 
-    private void showQsEditor() {
+    private void showQsEditor(final TextView sub) {
         final String[] tiles = { "wifi", "data", "sound", "rotate", "bt", "airplane", "battery", "settings" };
         final List<String> active = new ArrayList<String>(Arrays.asList(mStore.qsTiles.split(",")));
         final boolean[] checked = new boolean[tiles.length];
         for (int i = 0; i < tiles.length; i++) checked[i] = active.contains(tiles[i]);
-        new AlertDialog.Builder(this).setTitle("Quick Settings tiles")
-                .setMultiChoiceItems(tiles, checked, new DialogInterface.OnMultiChoiceClickListener() {
-                    @Override public void onClick(DialogInterface d, int w, boolean c) { checked[w] = c; }
-                })
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        M3Dialog.showMultiChoice(this, "Quick Settings tiles", tiles, checked, mStore.accent, mStore.accentOn,
+                new M3Dialog.OnMultiSave() {
+                    @Override public void onSave(boolean[] res) {
                         StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < tiles.length; i++) if (checked[i]) { if (sb.length() > 0) sb.append(","); sb.append(tiles[i]); }
-                        mStore.setStr("tassve_qs_tiles", sb.length() == 0 ? "wifi,settings" : sb.toString());
-                        render();
+                        for (int i = 0; i < tiles.length; i++) if (res[i]) { if (sb.length() > 0) sb.append(","); sb.append(tiles[i]); }
+                        String val = sb.length() == 0 ? "wifi,settings" : sb.toString();
+                        mStore.setStr("tassve_qs_tiles", val);
+                        if (sub != null) sub.setText(val);
                     }
-                }).setNegativeButton("Cancel", null).show();
+                });
     }
 
-    private void showSbTuner() {
+    private void showSbTuner(final TextView sub) {
         final String[] icons = { "alarm", "bluetooth", "volume", "wifi", "mobile" };
         final List<String> hidden = new ArrayList<String>(Arrays.asList(mStore.sbHide.split(",")));
         final boolean[] shown = new boolean[icons.length];
         for (int i = 0; i < icons.length; i++) shown[i] = !hidden.contains(icons[i]);
-        new AlertDialog.Builder(this).setTitle("Status bar icons")
-                .setMultiChoiceItems(icons, shown, new DialogInterface.OnMultiChoiceClickListener() {
-                    @Override public void onClick(DialogInterface d, int w, boolean c) { shown[w] = c; }
-                })
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        M3Dialog.showMultiChoice(this, "Status bar icons", icons, shown, mStore.accent, mStore.accentOn,
+                new M3Dialog.OnMultiSave() {
+                    @Override public void onSave(boolean[] res) {
                         StringBuilder sb = new StringBuilder();
-                        for (int i = 0; i < icons.length; i++) if (!shown[i]) { if (sb.length() > 0) sb.append(","); sb.append(icons[i]); }
-                        mStore.setStr("tassve_sb_hide", sb.toString());
-                        render();
+                        for (int i = 0; i < icons.length; i++) if (!res[i]) { if (sb.length() > 0) sb.append(","); sb.append(icons[i]); }
+                        String val = sb.toString();
+                        mStore.setStr("tassve_sb_hide", val);
+                        if (sub != null) sub.setText(val.length() == 0 ? "All shown" : ("Hidden: " + val));
                     }
-                }).setNegativeButton("Cancel", null).show();
+                });
     }
 
-    private void showAnimDialog() {
+    private void showAnimDialog(final TextView sub) {
         final float[] sc = { 0.0f, 0.25f, 0.5f, 1.0f };
         String[] lb = { "Off (0x)", "Snappy (0.25x)", "Balanced (0.5x)", "Normal (1.0x)" };
-        new AlertDialog.Builder(this).setTitle("Animation speed").setItems(lb, new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface d, int w) { mStore.setAnim(sc[w]); render(); }
-        }).show();
+        int sel = 2;
+        for (int i = 0; i < sc.length; i++) if (Math.abs(mStore.animScale - sc[i]) < 0.05f) sel = i;
+        M3Dialog.showSingleChoice(this, "Animation speed", lb, sel, mStore.accent, new M3Dialog.OnIndex() {
+            @Override public void onSelect(int w) {
+                mStore.setAnim(sc[w]);
+                if (sub != null) sub.setText(sc[w] + "x");
+            }
+        });
     }
 
     private void renderSystem() {
@@ -854,7 +917,7 @@ public final class SettingsActivity extends Activity {
         t.setTextColor(mStore.accent);
         hero.addView(t);
         TextView sub = new TextView(this);
-        sub.setText("Android 4.4.4 KitKat · API 19 · M4.6B");
+        sub.setText("Android 4.4.4 KitKat · API 19 · M4.7C");
         sub.setTypeface(mNorm);
         sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
         sub.setTextColor(INK2);
@@ -916,6 +979,7 @@ public final class SettingsActivity extends Activity {
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(10, 8, 10, 8);
         r.setBackground(rowSel());
+        M3Dialog.attachPressScale(r);
         r.setOnClickListener(click);
 
         FrameLayout badge = new FrameLayout(this);
@@ -945,29 +1009,31 @@ public final class SettingsActivity extends Activity {
         return r;
     }
 
-    private View makeToggleRow(String title, String sub, boolean on, View.OnClickListener click) {
+    private View makeToggleRow(String title, String sub, boolean on, final OnToggle onToggle) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
         r.setPadding(10, 7, 10, 7);
-        r.setOnClickListener(click);
+        r.setBackground(rowSel());
+        M3Dialog.attachPressScale(r);
         LinearLayout tc = new LinearLayout(this);
         tc.setOrientation(LinearLayout.VERTICAL);
         TextView t1 = new TextView(this);
         t1.setText(title); t1.setTypeface(mBold); t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.6f); t1.setTextColor(INK);
         tc.addView(t1);
-        TextView t2 = new TextView(this);
+        final TextView t2 = new TextView(this);
         t2.setText(sub); t2.setTypeface(mNorm); t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f); t2.setTextColor(INK2);
         tc.addView(t2);
         r.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView pill = new TextView(this);
-        pill.setText(on ? "ON" : "OFF");
-        pill.setTypeface(mBold);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f);
-        pill.setGravity(Gravity.CENTER);
-        pill.setBackground(roundRect(on ? mStore.accent : PILL, 9f, on ? 0 : OUTLINE, on ? 0 : 1));
-        pill.setTextColor(on ? mStore.accentOn : INK2);
-        r.addView(pill, new LinearLayout.LayoutParams(32, 17));
+        final M3Switch sw = new M3Switch(this, on, mStore.accent, mStore.accentOn);
+        r.addView(sw, new LinearLayout.LayoutParams(38, 22));
+        r.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !sw.isChecked();
+                sw.setChecked(next, true);
+                if (onToggle != null) onToggle.onToggle(next, t2, sw);
+            }
+        });
         return r;
     }
 
@@ -976,7 +1042,8 @@ public final class SettingsActivity extends Activity {
         r.setOrientation(LinearLayout.VERTICAL);
         r.setPadding(11, 8, 11, 8);
         r.setBackground(rowSel());
-        r.setOnClickListener(click);
+        M3Dialog.attachPressScale(r);
+        if (click != null) r.setOnClickListener(click);
         TextView t1 = new TextView(this);
         t1.setText(title); t1.setTypeface(mBold); t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.6f); t1.setTextColor(INK);
         r.addView(t1);
@@ -984,6 +1051,7 @@ public final class SettingsActivity extends Activity {
         t2.setText(sub); t2.setTypeface(mNorm); t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f); t2.setTextColor(INK2);
         t2.setSingleLine(true); t2.setEllipsize(TextUtils.TruncateAt.END);
         r.addView(t2);
+        r.setTag(t2);
         return r;
     }
 
@@ -1012,6 +1080,7 @@ public final class SettingsActivity extends Activity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f); tv.setGravity(Gravity.CENTER); tv.setSingleLine(true);
         tv.setBackground(roundRect(active ? mStore.accent : PILL, 11f, active ? 0 : OUTLINE, active ? 0 : 1));
         tv.setTextColor(active ? mStore.accentOn : INK2);
+        M3Dialog.attachPressScale(tv);
         tv.setOnClickListener(click);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
         lp.rightMargin = rightGap;

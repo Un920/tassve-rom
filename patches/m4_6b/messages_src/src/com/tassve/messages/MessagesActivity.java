@@ -1,12 +1,10 @@
 package com.tassve.messages;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.ContentValues;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.Cursor;
@@ -443,15 +441,12 @@ public final class MessagesActivity extends Activity {
     }
 
     private void showNewChatDialog() {
-        final EditText et = new EditText(this);
-        et.setHint("Phone number or name"); et.setSingleLine(true); et.setTextColor(INK);
-        new AlertDialog.Builder(this).setTitle("Start chat").setView(et)
-                .setPositiveButton("Open", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String n = et.getText().toString().trim();
+        M3Dialog.showInput(this, "Start chat", "Phone number or name", "Open",
+                mAccent, mAccentOn, new M3Dialog.OnText() {
+                    @Override public void onSubmit(String n) {
                         if (n.length() > 0) { mActiveAddr = n; render(); }
                     }
-                }).setNegativeButton("Cancel", null).show();
+                });
     }
 
     private String resolveName(String addr) {

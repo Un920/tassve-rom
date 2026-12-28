@@ -79,10 +79,16 @@ $ErrorActionPreference = $prev
 if ($javacOut.Trim()) { Write-Host $javacOut.Trim() }
 if ($javacRc -ne 0) { throw "javac $App failed ($javacRc)" }
 
-$ClassFiles = Get-ChildItem -Path (Join-Path $BuildDir 'classes') -Recurse -Filter '*.class' | Select-Object -ExpandProperty FullName
+$ClassesDir = Join-Path $BuildDir 'classes'
+$ClassesJar = Join-Path $BuildDir 'classes.jar'
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$jarOut = (& jar cf $ClassesJar -C $ClassesDir . 2>&1 | Out-String)
+$jarRc = $LASTEXITCODE
+$ErrorActionPreference = $prev
+if ($jarRc -ne 0) { throw "jar $App failed ($jarRc): $jarOut" }
 $DexOutDir = Join-Path $BuildDir 'dex'
 $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-$d8Out = (& $D8Bat --min-api 19 --release --lib $AndroidJar --output $DexOutDir @ClassFiles 2>&1 | Out-String)
+$d8Out = (& $D8Bat --min-api 19 --release --lib $AndroidJar --output $DexOutDir $ClassesJar 2>&1 | Out-String)
 $d8Rc = $LASTEXITCODE
 $ErrorActionPreference = $prev
 if ($d8Out.Trim()) { Write-Host $d8Out.Trim() }

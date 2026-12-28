@@ -1,5 +1,7 @@
 package com.tassve.style;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
@@ -7,6 +9,7 @@ import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.View;
+import android.view.animation.DecelerateInterpolator;
 
 /**
  * Compact live Canvas preview card reflecting active Mini Pixel accent color,
@@ -19,15 +22,42 @@ final class StylePreviewView extends View {
     private final Typeface mBold = Typeface.create("sans-serif", Typeface.BOLD);
     private final Typeface mNormal = Typeface.create("sans-serif", Typeface.NORMAL);
     private StyleStore mStore;
+    private int mAnimAccent = 0xFFD0BCFF;
+    private ValueAnimator mAccentAnim;
 
     StylePreviewView(Context context, StyleStore store) {
         super(context);
         mStore = store;
+        if (store != null) mAnimAccent = store.accentColor;
     }
 
     void update(StyleStore store) {
+        int prevAccent = mAnimAccent;
         mStore = store;
-        invalidate();
+        int nextAccent = store.accentColor;
+        if (prevAccent != nextAccent) {
+            if (mAccentAnim != null) mAccentAnim.cancel();
+            mAccentAnim = ValueAnimator.ofObject(new ArgbEvaluator(), prevAccent, nextAccent);
+            mAccentAnim.setDuration(260L);
+            mAccentAnim.setInterpolator(new DecelerateInterpolator(1.6f));
+            mAccentAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    mAnimAccent = (Integer) va.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            mAccentAnim.start();
+        } else {
+            invalidate();
+        }
+    }
+
+    private int mixAccent(int base, float w) {
+        float i = 1f - w;
+        return android.graphics.Color.rgb(
+                Math.round(android.graphics.Color.red(base) * i + android.graphics.Color.red(mAnimAccent) * w),
+                Math.round(android.graphics.Color.green(base) * i + android.graphics.Color.green(mAnimAccent) * w),
+                Math.round(android.graphics.Color.blue(base) * i + android.graphics.Color.blue(mAnimAccent) * w));
     }
 
     @Override
@@ -39,13 +69,13 @@ final class StylePreviewView extends View {
         // Tonal gradient-like rounded card background
         mRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f);
         mPaint.setStyle(Paint.Style.FILL);
-        mPaint.setColor(mStore.tonalMix(StyleStore.SURFACE_CARD, 0.14f));
+        mPaint.setColor(mixAccent(StyleStore.SURFACE_CARD, 0.14f));
         canvas.drawRoundRect(mRect, 12f, 12f, mPaint);
 
         // Subtle outer accent-tinted hairline border
         mPaint.setStyle(Paint.Style.STROKE);
         mPaint.setStrokeWidth(1f);
-        mPaint.setColor(mStore.tonalMix(StyleStore.OUTLINE_DIVIDER, 0.35f));
+        mPaint.setColor(mixAccent(StyleStore.OUTLINE_DIVIDER, 0.35f));
         canvas.drawRoundRect(mRect, 12f, 12f, mPaint);
 
         // Left side: mini clock preview
@@ -88,7 +118,7 @@ final class StylePreviewView extends View {
             mPaint.setStyle(Paint.Style.STROKE);
             mPaint.setStrokeCap(Paint.Cap.ROUND);
             mPaint.setStrokeWidth(Math.max(3.2f, outerR * 0.165f));
-            mPaint.setColor(mStore.accentColor);
+            mPaint.setColor(mAnimAccent);
             canvas.drawLine(leftCx, cy,
                     leftCx + (float) Math.cos(hAng) * outerR * 0.46f,
                     cy + (float) Math.sin(hAng) * outerR * 0.46f, mPaint);
@@ -128,7 +158,7 @@ final class StylePreviewView extends View {
             mPaint.setTextAlign(Paint.Align.CENTER);
             mPaint.setTypeface(mBold);
             mPaint.setTextSize(19f);
-            mPaint.setColor(mStore.accentColor);
+            mPaint.setColor(mAnimAccent);
             canvas.drawText("10", leftCx, h * 0.46f, mPaint);
             mPaint.setColor(StyleStore.INK_PRIMARY);
             canvas.drawText("08", leftCx, h * 0.80f, mPaint);

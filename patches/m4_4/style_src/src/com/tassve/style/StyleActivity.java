@@ -1,10 +1,10 @@
 package com.tassve.style;
 
+import android.animation.ArgbEvaluator;
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Canvas;
@@ -12,12 +12,15 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -26,41 +29,51 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 /**
- * Ultra-lean zero-dependency Mini Pixel "Wallpaper & style" customization hub
- * (com.tassve.style). Writes Settings.System / Settings.Global keys and fires
- * com.tassve.ACTION_THEME_CHANGED so SystemUI, TassVELauncher, and itself
- * update live with zero reboot.
+ * Mini Pixel "Wallpaper & style" hub (com.tassve.style).
+ * Pure zero-dependency API 19 Java: M3 animated switches, live color transitions,
+ * in-place updates (zero scroll reset), zero AlertDialog, M3 Wallpaper Picker handoff.
  */
 public final class StyleActivity extends Activity {
+    private static final String[][] SHAPES = new String[][] {
+            { "circle", "Circle" },
+            { "squircle", "Squircle" },
+            { "rounded_square", "Round" },
+            { "square", "Square" }
+    };
+    private static final int[] TINTS = new int[] { 0, 20, 40, 60 };
+    private static final String[] TINT_LABELS = new String[] { "0%", "20%", "40%", "60%" };
+    private static final float[] ANIMS = new float[] { 0.0f, 0.25f, 0.5f, 1.0f };
+    private static final String[] ANIM_LABELS = new String[] { "Off", "0.25x", "0.5x", "1.0x" };
+
     private StyleStore mStore;
     private Typeface mBold;
     private Typeface mNormal;
 
-    private LinearLayout mRootBg;
-    private TextView mHeaderTitle;
     private StylePreviewView mPreview;
-    private LinearLayout mSwatchRow;
+    private TextView mWallpaperBtn;
+    private SwatchView[] mSwatches;
     private EditText mHexInput;
     private TextView mHexApplyBtn;
 
-    private LinearLayout mShapeRow;
-    private TextView mThemedToggle;
+    private TextView[] mShapePills;
+    private M3Switch mThemedSwitch;
 
-    private LinearLayout mClockRow;
-    private LinearLayout mTintRow;
-    private TextView mBlurToggle;
-    private TextView mSearchToggle;
-    private TextView mWallpaperBtn;
+    private M3Switch mBlurSwitch;
+    private TextView[] mTintPills;
+    private M3Switch mSearchSwitch;
 
-    private LinearLayout mAnimRow;
+    private TextView[] mAnimPills;
     private TextView mResetBtn;
+
+    private int mDisplayAccent;
+    private ValueAnimator mAccentAnim;
 
     private boolean mRegistered = false;
     private final BroadcastReceiver mThemeReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             mStore.reload(intent);
-            refreshUi();
+            refreshUi(true);
         }
     };
 
@@ -68,15 +81,16 @@ public final class StyleActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         mStore = new StyleStore(this);
-        mBold = Typeface.create("sans-serif", Typeface.BOLD);
+        mDisplayAccent = mStore.accentColor;
+        mBold = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         mNormal = Typeface.create("sans-serif", Typeface.NORMAL);
 
-        mRootBg = new LinearLayout(this);
-        mRootBg.setOrientation(LinearLayout.VERTICAL);
-        mRootBg.setBackgroundColor(StyleStore.SURFACE_WINDOW);
-        mRootBg.setFocusable(true);
-        mRootBg.setFocusableInTouchMode(true);
-        mRootBg.requestFocus();
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(StyleStore.SURFACE_WINDOW);
+        root.setFocusable(true);
+        root.setFocusableInTouchMode(true);
+        root.requestFocus();
 
         // Compact flat header bar
         LinearLayout topBar = new LinearLayout(this);
@@ -88,24 +102,22 @@ public final class StyleActivity extends Activity {
         TextView backBtn = new TextView(this);
         backBtn.setText("‹");
         backBtn.setTypeface(mBold);
-        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f);
+        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f);
         backBtn.setTextColor(StyleStore.INK_PRIMARY);
         backBtn.setPadding(2, 0, 10, 1);
+        M3Dialog.attachPressScale(backBtn);
         backBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                finish();
-            }
+            @Override public void onClick(View v) { finish(); }
         });
         topBar.addView(backBtn);
 
-        mHeaderTitle = new TextView(this);
-        mHeaderTitle.setText("Wallpaper & style");
-        mHeaderTitle.setTypeface(mBold);
-        mHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
-        mHeaderTitle.setTextColor(StyleStore.INK_PRIMARY);
-        topBar.addView(mHeaderTitle);
-        mRootBg.addView(topBar, new LinearLayout.LayoutParams(
+        TextView headerTitle = new TextView(this);
+        headerTitle.setText("Wallpaper & style");
+        headerTitle.setTypeface(mBold);
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13.5f);
+        headerTitle.setTextColor(StyleStore.INK_PRIMARY);
+        topBar.addView(headerTitle);
+        root.addView(topBar, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
 
         ScrollView scroll = new ScrollView(this);
@@ -123,15 +135,50 @@ public final class StyleActivity extends Activity {
         prevLp.bottomMargin = 7;
         content.addView(mPreview, prevLp);
 
-        // 2. Accent Color Picker card
+        // 2. Prominent Change Wallpaper button at TOP
+        mWallpaperBtn = new TextView(this);
+        mWallpaperBtn.setText("Change wallpaper");
+        mWallpaperBtn.setTypeface(mBold);
+        mWallpaperBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.6f);
+        mWallpaperBtn.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 28);
+        wpLp.bottomMargin = 7;
+        M3Dialog.attachPressScale(mWallpaperBtn);
+        mWallpaperBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openWallpaperPicker(); }
+        });
+        content.addView(mWallpaperBtn, wpLp);
+
+        // 3. Accent Color Picker card (swatches built ONCE)
         LinearLayout accentCard = makeCard("Accent color");
-        mSwatchRow = new LinearLayout(this);
-        mSwatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        mSwatchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout swatchRow = new LinearLayout(this);
+        swatchRow.setOrientation(LinearLayout.HORIZONTAL);
+        swatchRow.setGravity(Gravity.CENTER_VERTICAL);
+        mSwatches = new SwatchView[StyleStore.PRESETS.length];
+        for (int i = 0; i < StyleStore.PRESETS.length; i++) {
+            final StyleStore.Preset p = StyleStore.PRESETS[i];
+            SwatchView sv = new SwatchView(this, p.primary, p.on);
+            sv.setContentDescription(p.label);
+            M3Dialog.attachPressScale(sv);
+            sv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    mHexInput.clearFocus();
+                    mStore.setAccent(p.primaryHex, p.onHex);
+                    mHexInput.setText(p.primaryHex);
+                    refreshUi(true);
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 26, 1f);
+            lp.leftMargin = 1;
+            lp.rightMargin = 1;
+            swatchRow.addView(sv, lp);
+            mSwatches[i] = sv;
+        }
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 28);
         srLp.bottomMargin = 6;
-        accentCard.addView(mSwatchRow, srLp);
+        accentCard.addView(swatchRow, srLp);
 
         LinearLayout hexRow = new LinearLayout(this);
         hexRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -158,9 +205,9 @@ public final class StyleActivity extends Activity {
         LinearLayout.LayoutParams haLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, 24);
         haLp.leftMargin = 6;
+        M3Dialog.attachPressScale(mHexApplyBtn);
         mHexApplyBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
+            @Override public void onClick(View v) {
                 String parsed = StyleStore.parseUserHex(mHexInput.getText().toString());
                 if (parsed == null) {
                     Toast.makeText(StyleActivity.this, "Enter 6-digit hex (e.g. #8AB4F8)", Toast.LENGTH_SHORT).show();
@@ -168,7 +215,7 @@ public final class StyleActivity extends Activity {
                 }
                 hideKeyboard();
                 mStore.setAccent(parsed, null);
-                refreshUi();
+                refreshUi(true);
                 Toast.makeText(StyleActivity.this, "Applied " + parsed, Toast.LENGTH_SHORT).show();
             }
         });
@@ -176,38 +223,45 @@ public final class StyleActivity extends Activity {
         accentCard.addView(hexRow);
         content.addView(accentCard, cardLp());
 
-        // 3. Icon Style card
+        // 4. Icon Style card
         LinearLayout iconCard = makeCard("Icon style");
-        mShapeRow = new LinearLayout(this);
-        mShapeRow.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout shapeRow = new LinearLayout(this);
+        shapeRow.setOrientation(LinearLayout.HORIZONTAL);
+        mShapePills = new TextView[SHAPES.length];
+        for (int i = 0; i < SHAPES.length; i++) {
+            final String id = SHAPES[i][0];
+            TextView pill = buildPill(SHAPES[i][1], i < SHAPES.length - 1 ? 3 : 0, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    mStore.setIconShape(id);
+                    updateShapePills();
+                    mPreview.update(mStore);
+                }
+            });
+            shapeRow.addView(pill);
+            mShapePills[i] = pill;
+        }
         LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 24);
         shLp.bottomMargin = 6;
-        iconCard.addView(mShapeRow, shLp);
+        iconCard.addView(shapeRow, shLp);
 
-        mThemedToggle = makeToggleRow(iconCard, "Themed monochrome icons", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mStore.setThemedIcons(!mStore.themedIcons);
-                refreshUi();
+        mThemedSwitch = makeToggleRow(iconCard, "Themed monochrome icons", mStore.themedIcons, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !mStore.themedIcons;
+                mStore.setThemedIcons(next);
+                mThemedSwitch.setChecked(next, true);
+                mPreview.update(mStore);
             }
         });
         content.addView(iconCard, cardLp());
 
-        // 4. Home & Drawer card
+        // 5. Home & Drawer card (Home clock widget option REMOVED — clock is now an independent movable widget)
         LinearLayout homeCard = makeCard("Home & drawer");
-        mClockRow = new LinearLayout(this);
-        mClockRow.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24);
-        clLp.bottomMargin = 6;
-        homeCard.addView(mClockRow, clLp);
-
-        mBlurToggle = makeToggleRow(homeCard, "Frosted drawer blur", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mStore.setDrawerBlur(!mStore.drawerBlur);
-                refreshUi();
+        mBlurSwitch = makeToggleRow(homeCard, "Frosted drawer blur", mStore.drawerBlur, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !mStore.drawerBlur;
+                mStore.setDrawerBlur(next);
+                mBlurSwitch.setChecked(next, true);
             }
         });
         TextView tintLbl = new TextView(this);
@@ -215,48 +269,63 @@ public final class StyleActivity extends Activity {
         tintLbl.setTypeface(mNormal);
         tintLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
         tintLbl.setTextColor(StyleStore.INK_SECONDARY);
-        tintLbl.setPadding(2, 2, 0, 2);
+        tintLbl.setPadding(2, 4, 0, 3);
         homeCard.addView(tintLbl);
-        mTintRow = new LinearLayout(this);
-        mTintRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        LinearLayout tintRow = new LinearLayout(this);
+        tintRow.setOrientation(LinearLayout.HORIZONTAL);
+        mTintPills = new TextView[TINTS.length];
+        for (int i = 0; i < TINTS.length; i++) {
+            final int tv = TINTS[i];
+            TextView pill = buildPill(TINT_LABELS[i], i < TINTS.length - 1 ? 4 : 0, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    mStore.setBlurTint(tv);
+                    updateTintPills();
+                }
+            });
+            tintRow.addView(pill);
+            mTintPills[i] = pill;
+        }
         LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 22);
         tLp.bottomMargin = 5;
-        homeCard.addView(mTintRow, tLp);
-        mSearchToggle = makeToggleRow(homeCard, "Home search bar", new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                mStore.setShowSearchBar(!mStore.showSearchBar);
-                refreshUi();
-            }
-        });
+        homeCard.addView(tintRow, tLp);
 
-        mWallpaperBtn = new TextView(this);
-        mWallpaperBtn.setText("Change wallpaper");
-        mWallpaperBtn.setTypeface(mBold);
-        mWallpaperBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
-        mWallpaperBtn.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 24);
-        wpLp.topMargin = 4;
-        mWallpaperBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                openWallpaperPicker();
+        mSearchSwitch = makeToggleRow(homeCard, "Home search bar", mStore.showSearchBar, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !mStore.showSearchBar;
+                mStore.setShowSearchBar(next);
+                mSearchSwitch.setChecked(next, true);
+                mPreview.update(mStore);
             }
         });
-        homeCard.addView(mWallpaperBtn, wpLp);
         content.addView(homeCard, cardLp());
 
-        // 5. Motion & Animation Speed card
+        // 6. Animation speed card
         LinearLayout animCard = makeCard("Animation speed");
-        mAnimRow = new LinearLayout(this);
-        mAnimRow.setOrientation(LinearLayout.HORIZONTAL);
-        animCard.addView(mAnimRow, new LinearLayout.LayoutParams(
+        LinearLayout animRow = new LinearLayout(this);
+        animRow.setOrientation(LinearLayout.HORIZONTAL);
+        mAnimPills = new TextView[ANIMS.length];
+        for (int i = 0; i < ANIMS.length; i++) {
+            final float sc = ANIMS[i];
+            TextView pill = buildPill(ANIM_LABELS[i], i < ANIMS.length - 1 ? 3 : 0, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    boolean ok = mStore.setAnimScale(sc);
+                    updateAnimPills();
+                    if (!ok) {
+                        Toast.makeText(StyleActivity.this,
+                                "Saved pref (Global scale requires priv-app)", Toast.LENGTH_SHORT).show();
+                    }
+                }
+            });
+            animRow.addView(pill);
+            mAnimPills[i] = pill;
+        }
+        animCard.addView(animRow, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 24));
         content.addView(animCard, cardLp());
 
-        // 6. Reset to Mini Pixel Defaults button
+        // 7. Reset button (opens M3 confirmation dialog)
         mResetBtn = new TextView(this);
         mResetBtn.setText("Reset to Mini Pixel defaults");
         mResetBtn.setTypeface(mBold);
@@ -266,20 +335,18 @@ public final class StyleActivity extends Activity {
         LinearLayout.LayoutParams rstLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 28);
         rstLp.topMargin = 2;
+        M3Dialog.attachPressScale(mResetBtn);
         mResetBtn.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                confirmReset();
-            }
+            @Override public void onClick(View v) { confirmReset(); }
         });
         content.addView(mResetBtn, rstLp);
 
         scroll.addView(content);
-        mRootBg.addView(scroll, new LinearLayout.LayoutParams(
+        root.addView(scroll, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        setContentView(mRootBg);
-        refreshUi();
+        setContentView(root);
+        refreshUi(false);
         registerReceiverSafe();
     }
 
@@ -287,16 +354,14 @@ public final class StyleActivity extends Activity {
     protected void onResume() {
         super.onResume();
         mStore.reload(null);
-        refreshUi();
+        refreshUi(false);
     }
 
     @Override
     protected void onDestroy() {
+        if (mAccentAnim != null) mAccentAnim.cancel();
         if (mRegistered) {
-            try {
-                unregisterReceiver(mThemeReceiver);
-            } catch (IllegalArgumentException ignored) {
-            }
+            try { unregisterReceiver(mThemeReceiver); } catch (IllegalArgumentException ignored) {}
             mRegistered = false;
         }
         super.onDestroy();
@@ -315,7 +380,7 @@ public final class StyleActivity extends Activity {
         card.setPadding(8, 6, 8, 7);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(StyleStore.SURFACE_CARD);
-        bg.setCornerRadius(10f);
+        bg.setCornerRadius(12f);
         bg.setStroke(1, StyleStore.OUTLINE_DIVIDER);
         card.setBackground(bg);
 
@@ -336,36 +401,70 @@ public final class StyleActivity extends Activity {
         return lp;
     }
 
-    private TextView makeToggleRow(LinearLayout parent, String label, View.OnClickListener click) {
+    private M3Switch makeToggleRow(LinearLayout parent, String label, boolean initial, View.OnClickListener click) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(2, 2, 0, 2);
+        row.setPadding(2, 3, 0, 3);
+        StateListDrawable sld = new StateListDrawable();
+        GradientDrawable p = new GradientDrawable(); p.setColor(0x22FFFFFF); p.setCornerRadius(8f);
+        GradientDrawable n = new GradientDrawable(); n.setColor(0x00000000); n.setCornerRadius(8f);
+        sld.addState(new int[] { android.R.attr.state_pressed }, p);
+        sld.addState(new int[] {}, n);
+        row.setBackground(sld);
+        M3Dialog.attachPressScale(row);
         row.setOnClickListener(click);
 
         TextView tv = new TextView(this);
         tv.setText(label);
         tv.setTypeface(mNormal);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.9f);
         tv.setTextColor(StyleStore.INK_PRIMARY);
         row.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView pill = new TextView(this);
-        pill.setTypeface(mBold);
-        pill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
-        pill.setGravity(Gravity.CENTER);
-        pill.setPadding(7, 2, 7, 2);
-        row.addView(pill, new LinearLayout.LayoutParams(34, 18));
+        M3Switch sw = new M3Switch(this, initial, mStore.accentColor, mStore.accentOnColor);
+        row.addView(sw, new LinearLayout.LayoutParams(38, 22));
 
         LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 22);
+                LinearLayout.LayoutParams.MATCH_PARENT, 26);
         rLp.topMargin = 1;
         parent.addView(row, rLp);
-        return pill;
+        return sw;
     }
 
-    private void refreshUi() {
+    private TextView buildPill(String text, int rightGap, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+        tv.setGravity(Gravity.CENTER);
+        tv.setSingleLine(true);
+        M3Dialog.attachPressScale(tv);
+        tv.setOnClickListener(click);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
+        lp.rightMargin = rightGap;
+        tv.setLayoutParams(lp);
+        return tv;
+    }
+
+    private void refreshUi(boolean animate) {
         mPreview.update(mStore);
+
+        if (animate && mDisplayAccent != mStore.accentColor) {
+            if (mAccentAnim != null) mAccentAnim.cancel();
+            mAccentAnim = ValueAnimator.ofObject(new ArgbEvaluator(), mDisplayAccent, mStore.accentColor);
+            mAccentAnim.setDuration(260L);
+            mAccentAnim.setInterpolator(new DecelerateInterpolator(1.6f));
+            mAccentAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    mDisplayAccent = (Integer) va.getAnimatedValue();
+                    applyAccentColors();
+                }
+            });
+            mAccentAnim.start();
+        } else {
+            mDisplayAccent = mStore.accentColor;
+            applyAccentColors();
+        }
 
         // Hex input styling
         GradientDrawable hexBg = new GradientDrawable();
@@ -378,137 +477,73 @@ public final class StyleActivity extends Activity {
             mHexInput.setText(mStore.accentHex);
         }
 
+        // Update swatches in place
+        for (int i = 0; i < StyleStore.PRESETS.length; i++) {
+            boolean active = StyleStore.PRESETS[i].primaryHex.equalsIgnoreCase(mStore.accentHex);
+            mSwatches[i].setActive(active, animate);
+        }
+
+        mThemedSwitch.setChecked(mStore.themedIcons, animate);
+        mBlurSwitch.setChecked(mStore.drawerBlur, animate);
+        mSearchSwitch.setChecked(mStore.showSearchBar, animate);
+        updateShapePills();
+        updateTintPills();
+        updateAnimPills();
+    }
+
+    private void applyAccentColors() {
         GradientDrawable applyBg = new GradientDrawable();
-        applyBg.setColor(mStore.accentColor);
+        applyBg.setColor(mDisplayAccent);
         applyBg.setCornerRadius(12f);
         mHexApplyBtn.setBackground(applyBg);
         mHexApplyBtn.setTextColor(mStore.accentOnColor);
 
-        // Swatches
-        mSwatchRow.removeAllViews();
-        for (int i = 0; i < StyleStore.PRESETS.length; i++) {
-            final StyleStore.Preset p = StyleStore.PRESETS[i];
-            boolean active = p.primaryHex.equalsIgnoreCase(mStore.accentHex);
-            SwatchView sv = new SwatchView(this, p.primary, p.on, active);
-            sv.setContentDescription(p.label);
-            sv.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    mHexInput.clearFocus();
-                    mStore.setAccent(p.primaryHex, p.onHex);
-                    mHexInput.setText(p.primaryHex);
-                    refreshUi();
-                }
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 26, 1f);
-            lp.leftMargin = 1;
-            lp.rightMargin = 1;
-            mSwatchRow.addView(sv, lp);
-        }
-
-        // Icon shape pills
-        mShapeRow.removeAllViews();
-        String[][] shapes = new String[][] {
-                { "circle", "Circle" },
-                { "squircle", "Squircle" },
-                { "rounded_square", "Round" },
-                { "square", "Square" }
-        };
-        for (int i = 0; i < shapes.length; i++) {
-            final String id = shapes[i][0];
-            String lbl = shapes[i][1];
-            mShapeRow.addView(makeChoicePill(lbl, id.equals(mStore.iconShape), new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    mStore.setIconShape(id);
-                    refreshUi();
-                }
-            }, i < shapes.length - 1 ? 3 : 0));
-        }
-
-        styleTogglePill(mThemedToggle, mStore.themedIcons);
-
-        // Clock style pills
-        mClockRow.removeAllViews();
-        String[][] clocks = new String[][] {
-                { "stacked", "Stacked" },
-                { "scalloped_analog", "Analog" },
-                { "minimal", "Minimal" }
-        };
-        for (int i = 0; i < clocks.length; i++) {
-            final String id = clocks[i][0];
-            String lbl = clocks[i][1];
-            mClockRow.addView(makeChoicePill(lbl, id.equals(mStore.clockWidgetStyle), new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    mStore.setClockStyle(id);
-                    refreshUi();
-                }
-            }, i < clocks.length - 1 ? 4 : 0));
-        }
-
-        styleTogglePill(mBlurToggle, mStore.drawerBlur);
-        mTintRow.removeAllViews();
-        int[] tints = new int[] { 0, 20, 40, 60 };
-        String[] tintLabels = new String[] { "0%", "20%", "40%", "60%" };
-        for (int i = 0; i < tints.length; i++) {
-            final int tv = tints[i];
-            mTintRow.addView(makeChoicePill(tintLabels[i], mStore.blurTint == tv, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    mStore.setBlurTint(tv);
-                    refreshUi();
-                }
-            }, i < tints.length - 1 ? 4 : 0));
-        }
-        styleTogglePill(mSearchToggle, mStore.showSearchBar);
-
         GradientDrawable wpBg = new GradientDrawable();
-        wpBg.setColor(mStore.tonalMix(StyleStore.SURFACE_PILL, 0.22f));
-        wpBg.setCornerRadius(12f);
-        wpBg.setStroke(1, mStore.tonalMix(StyleStore.OUTLINE_DIVIDER, 0.45f));
+        wpBg.setColor(mixColor(StyleStore.SURFACE_PILL, mDisplayAccent, 0.24f));
+        wpBg.setCornerRadius(14f);
+        wpBg.setStroke(1, mixColor(StyleStore.OUTLINE_DIVIDER, mDisplayAccent, 0.45f));
         mWallpaperBtn.setBackground(wpBg);
         mWallpaperBtn.setTextColor(StyleStore.INK_PRIMARY);
-
-        // Animation speed pills
-        mAnimRow.removeAllViews();
-        float[] vals = new float[] { 0.0f, 0.25f, 0.5f, 1.0f };
-        String[] labels = new String[] { "Off", "0.25x", "0.5x", "1.0x" };
-        for (int i = 0; i < vals.length; i++) {
-            final float sc = vals[i];
-            boolean sel = Math.abs(mStore.animScale - sc) < 0.05f;
-            mAnimRow.addView(makeChoicePill(labels[i], sel, new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    boolean ok = mStore.setAnimScale(sc);
-                    refreshUi();
-                    if (!ok) {
-                        Toast.makeText(StyleActivity.this,
-                                "Saved pref (Global scale requires priv-app)", Toast.LENGTH_SHORT).show();
-                    }
-                }
-            }, i < vals.length - 1 ? 3 : 0));
-        }
 
         GradientDrawable rstBg = new GradientDrawable();
         rstBg.setColor(StyleStore.SURFACE_CARD);
         rstBg.setCornerRadius(14f);
         rstBg.setStroke(1, StyleStore.OUTLINE_DIVIDER);
         mResetBtn.setBackground(rstBg);
-        mResetBtn.setTextColor(mStore.accentColor);
+        mResetBtn.setTextColor(mDisplayAccent);
+
+        mThemedSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
+        mBlurSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
+        mSearchSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
+        updateShapePills();
+        updateTintPills();
+        updateAnimPills();
     }
 
-    private TextView makeChoicePill(String text, boolean active, View.OnClickListener click, int rightGap) {
-        TextView tv = new TextView(this);
-        tv.setText(text);
+    private void updateShapePills() {
+        for (int i = 0; i < SHAPES.length; i++) {
+            stylePill(mShapePills[i], SHAPES[i][0].equals(mStore.iconShape));
+        }
+    }
+
+    private void updateTintPills() {
+        for (int i = 0; i < TINTS.length; i++) {
+            stylePill(mTintPills[i], mStore.blurTint == TINTS[i]);
+        }
+    }
+
+    private void updateAnimPills() {
+        for (int i = 0; i < ANIMS.length; i++) {
+            stylePill(mAnimPills[i], Math.abs(mStore.animScale - ANIMS[i]) < 0.05f);
+        }
+    }
+
+    private void stylePill(TextView tv, boolean active) {
         tv.setTypeface(active ? mBold : mNormal);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
-        tv.setGravity(Gravity.CENTER);
-        tv.setSingleLine(true);
         GradientDrawable bg = new GradientDrawable();
         bg.setCornerRadius(12f);
         if (active) {
-            bg.setColor(mStore.accentColor);
+            bg.setColor(mDisplayAccent);
             tv.setTextColor(mStore.accentOnColor);
         } else {
             bg.setColor(StyleStore.SURFACE_PILL);
@@ -516,27 +551,6 @@ public final class StyleActivity extends Activity {
             tv.setTextColor(StyleStore.INK_SECONDARY);
         }
         tv.setBackground(bg);
-        tv.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f);
-        lp.rightMargin = rightGap;
-        tv.setLayoutParams(lp);
-        return tv;
-    }
-
-    private void styleTogglePill(TextView pill, boolean on) {
-        GradientDrawable bg = new GradientDrawable();
-        bg.setCornerRadius(9f);
-        if (on) {
-            bg.setColor(mStore.accentColor);
-            pill.setText("ON");
-            pill.setTextColor(mStore.accentOnColor);
-        } else {
-            bg.setColor(StyleStore.SURFACE_PILL);
-            bg.setStroke(1, StyleStore.OUTLINE_DIVIDER);
-            pill.setText("OFF");
-            pill.setTextColor(StyleStore.INK_SECONDARY);
-        }
-        pill.setBackground(bg);
     }
 
     private void openWallpaperPicker() {
@@ -556,13 +570,19 @@ public final class StyleActivity extends Activity {
     }
 
     private void confirmReset() {
-        mHexInput.clearFocus();
-        boolean ok = mStore.resetDefaults();
-        mHexInput.setText(StyleStore.DEFAULT_ACCENT);
-        refreshUi();
-        Toast.makeText(this,
-                ok ? "Reset to Mini Pixel defaults" : "Reset defaults (anim pref only)",
-                Toast.LENGTH_SHORT).show();
+        M3Dialog.showConfirm(this, "Reset style defaults?",
+                "Restore Pixel Lavender accent, icon shape, blur, and animation speed.",
+                "Reset", mStore.accentColor, mStore.accentOnColor, new M3Dialog.OnConfirm() {
+                    @Override public void onConfirm() {
+                        mHexInput.clearFocus();
+                        boolean ok = mStore.resetDefaults();
+                        mHexInput.setText(StyleStore.DEFAULT_ACCENT);
+                        refreshUi(true);
+                        Toast.makeText(StyleActivity.this,
+                                ok ? "Reset to Mini Pixel defaults" : "Reset defaults (anim pref only)",
+                                Toast.LENGTH_SHORT).show();
+                    }
+                });
     }
 
     private void hideKeyboard() {
@@ -571,21 +591,51 @@ public final class StyleActivity extends Activity {
             if (imm != null && mHexInput != null) {
                 imm.hideSoftInputFromWindow(mHexInput.getWindowToken(), 0);
             }
-        } catch (Throwable ignored) {
-        }
+        } catch (Throwable ignored) {}
+    }
+
+    private static int mixColor(int a, int b, float w) {
+        float i = 1f - w;
+        return Color.rgb(
+                Math.round(Color.red(a) * i + Color.red(b) * w),
+                Math.round(Color.green(a) * i + Color.green(b) * w),
+                Math.round(Color.blue(a) * i + Color.blue(b) * w));
     }
 
     private static final class SwatchView extends View {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int mColor;
         private final int mOnColor;
-        private final boolean mActive;
+        private float mSel; // 0..1
+        private boolean mActive;
+        private ValueAnimator mAnim;
 
-        SwatchView(Context context, int color, int onColor, boolean active) {
+        SwatchView(Context context, int color, int onColor) {
             super(context);
             mColor = color;
             mOnColor = onColor;
+        }
+
+        void setActive(boolean active, boolean animate) {
+            if (mActive == active && !animate) return;
             mActive = active;
+            float target = active ? 1f : 0f;
+            if (mAnim != null) mAnim.cancel();
+            if (!animate || getWidth() == 0) {
+                mSel = target;
+                invalidate();
+                return;
+            }
+            mAnim = ValueAnimator.ofFloat(mSel, target);
+            mAnim.setDuration(200L);
+            mAnim.setInterpolator(new DecelerateInterpolator(1.7f));
+            mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    mSel = (Float) va.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            mAnim.start();
         }
 
         @Override
@@ -593,23 +643,25 @@ public final class StyleActivity extends Activity {
             float cx = getWidth() / 2f;
             float cy = getHeight() / 2f;
             float r = Math.min(cx, cy) - 2.5f;
-            if (mActive) {
+            if (mSel > 0.02f) {
                 mPaint.setStyle(Paint.Style.STROKE);
                 mPaint.setStrokeWidth(1.6f);
-                mPaint.setColor(0xFFF4EFF4);
-                canvas.drawCircle(cx, cy, r + 1.2f, mPaint);
+                mPaint.setColor((Math.round(255f * mSel) << 24) | 0x00F4EFF4);
+                canvas.drawCircle(cx, cy, r + 1.2f * mSel, mPaint);
             }
             mPaint.setStyle(Paint.Style.FILL);
             mPaint.setColor(mColor);
-            canvas.drawCircle(cx, cy, mActive ? r - 1.2f : r, mPaint);
-            if (mActive) {
+            canvas.drawCircle(cx, cy, r - 1.2f * mSel, mPaint);
+            if (mSel > 0.25f) {
+                float gt = Math.min(1f, (mSel - 0.25f) / 0.75f);
                 mPaint.setStyle(Paint.Style.STROKE);
                 mPaint.setStrokeWidth(1.7f);
                 mPaint.setStrokeCap(Paint.Cap.ROUND);
                 mPaint.setStrokeJoin(Paint.Join.ROUND);
-                mPaint.setColor(mOnColor);
-                canvas.drawLine(cx - 3.6f, cy + 0.1f, cx - 1.0f, cy + 2.8f, mPaint);
-                canvas.drawLine(cx - 1.0f, cy + 2.8f, cx + 4.0f, cy - 2.5f, mPaint);
+                mPaint.setColor((Math.round(255f * gt) << 24) | (mOnColor & 0x00FFFFFF));
+                float s = 0.6f + 0.4f * gt;
+                canvas.drawLine(cx - 3.6f * s, cy + 0.1f * s, cx - 1.0f * s, cy + 2.8f * s, mPaint);
+                canvas.drawLine(cx - 1.0f * s, cy + 2.8f * s, cx + 4.0f * s, cy - 2.5f * s, mPaint);
             }
         }
     }

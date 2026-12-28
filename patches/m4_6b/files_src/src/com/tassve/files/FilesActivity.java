@@ -1,10 +1,8 @@
 package com.tassve.files;
 
 import android.app.Activity;
-import android.app.AlertDialog;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.database.Cursor;
@@ -659,23 +657,21 @@ public final class FilesActivity extends Activity {
     }
 
     private void showItemMenu(final File f) {
-        String[] opts = f.isDirectory()
+        final String[] opts = f.isDirectory()
                 ? new String[] { "Open", "Copy", "Move", "Rename", "Details", "Delete" }
                 : new String[] { "Open", "Share", "Copy", "Move", "Rename", "Details", "Delete" };
-        new AlertDialog.Builder(this)
-                .setTitle(f.getName())
-                .setItems(opts, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) {
-                        String choice = opts[which];
-                        if ("Open".equals(choice)) onOpenItem(f);
-                        else if ("Share".equals(choice)) shareFile(f);
-                        else if ("Copy".equals(choice)) { mClipFile = f; mClipMove = false; toast("Copied — pick folder & Paste"); render(); }
-                        else if ("Move".equals(choice)) { mClipFile = f; mClipMove = true; toast("Ready to move — pick folder & Paste"); render(); }
-                        else if ("Rename".equals(choice)) showRenameDialog(f);
-                        else if ("Details".equals(choice)) showDetails(f);
-                        else if ("Delete".equals(choice)) confirmDelete(f);
-                    }
-                }).show();
+        M3Dialog.showActions(this, f.getName(), opts, new M3Dialog.OnIndex() {
+            @Override public void onSelect(int which) {
+                String choice = opts[which];
+                if ("Open".equals(choice)) onOpenItem(f);
+                else if ("Share".equals(choice)) shareFile(f);
+                else if ("Copy".equals(choice)) { mClipFile = f; mClipMove = false; toast("Copied — pick folder & Paste"); render(); }
+                else if ("Move".equals(choice)) { mClipFile = f; mClipMove = true; toast("Ready to move — pick folder & Paste"); render(); }
+                else if ("Rename".equals(choice)) showRenameDialog(f);
+                else if ("Details".equals(choice)) showDetails(f);
+                else if ("Delete".equals(choice)) confirmDelete(f);
+            }
+        });
     }
 
     private void shareFile(File f) {
@@ -690,60 +686,39 @@ public final class FilesActivity extends Activity {
     }
 
     private void showNewFolderDialog() {
-        final EditText et = new EditText(this);
-        et.setHint("Folder name");
-        et.setSingleLine(true);
-        et.setTextColor(M3.INK);
-        new AlertDialog.Builder(this)
-                .setTitle("New folder")
-                .setView(et)
-                .setPositiveButton("Create", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String n = et.getText().toString().trim();
+        M3Dialog.showInput(this, "New folder", null, "Folder name", "Create",
+                mTheme.accent, mTheme.accentOn, new M3Dialog.OnText() {
+                    @Override public void onSubmit(String n) {
                         if (n.length() == 0) return;
                         File nf = new File(mCurDir, n);
                         toast(nf.mkdirs() ? "Folder created" : "Could not create");
                         render();
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                });
     }
 
     private void showRenameDialog(final File f) {
-        final EditText et = new EditText(this);
-        et.setText(f.getName());
-        et.setSingleLine(true);
-        et.setTextColor(M3.INK);
-        new AlertDialog.Builder(this)
-                .setTitle("Rename")
-                .setView(et)
-                .setPositiveButton("Save", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        String n = et.getText().toString().trim();
+        M3Dialog.showInput(this, "Rename", f.getName(), "New name", "Save",
+                mTheme.accent, mTheme.accentOn, new M3Dialog.OnText() {
+                    @Override public void onSubmit(String n) {
                         if (n.length() == 0) return;
                         File nf = new File(f.getParentFile(), n);
                         toast(f.renameTo(nf) ? "Renamed" : "Rename failed");
                         render();
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                });
     }
 
     private void confirmDelete(final File f) {
-        new AlertDialog.Builder(this)
-                .setTitle("Delete?")
-                .setMessage("Delete \"" + f.getName() + "\" permanently?")
-                .setPositiveButton("Delete", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
+        M3Dialog.showConfirm(this, "Delete?",
+                "Delete \"" + f.getName() + "\" permanently?", "Delete",
+                0xFFFFB4AB, 0xFF5F1412, new M3Dialog.OnConfirm() {
+                    @Override public void onConfirm() {
                         boolean ok = deleteRec(f);
                         toast(ok ? "Deleted" : "Delete failed");
                         render();
                     }
-                })
-                .setNegativeButton("Cancel", null)
-                .show();
+                });
     }
 
     private void showDetails(File f) {
@@ -753,11 +728,7 @@ public final class FilesActivity extends Activity {
                 + "\nSize: " + (f.isDirectory() ? "Folder" : formatSize(f.length()))
                 + "\nPerms: " + perm
                 + "\nModified: " + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(new Date(f.lastModified()));
-        new AlertDialog.Builder(this)
-                .setTitle(f.getName())
-                .setMessage(msg)
-                .setPositiveButton("OK", null)
-                .show();
+        M3Dialog.showMessage(this, f.getName(), msg, mTheme.accent, mTheme.accentOn);
     }
 
     private void doPaste() {
