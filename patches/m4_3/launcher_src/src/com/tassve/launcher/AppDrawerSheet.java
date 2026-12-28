@@ -106,12 +106,20 @@ final class AppDrawerSheet extends LinearLayout {
     private final Runnable mItemLongPressRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!mItemPointerDown || mPendingItem == null || mPendingAnchor == null || mDraggingOut) return;
+            if (!mOpen || mSwipingClose || getTranslationY() > 4f
+                    || !mItemPointerDown || mPendingItem == null || mPendingAnchor == null || mDraggingOut) {
+                return;
+            }
             if (android.os.SystemClock.uptimeMillis() - mItemDownTimeMs < mLongPressMs - 20) return;
             mItemLongPressed = true;
             showAnchorPopupFor(mPendingItem, mPendingAnchor);
         }
     };
+
+    private void cancelPendingItemLongPress() {
+        mItemPointerDown = false;
+        mHandler.removeCallbacks(mItemLongPressRunnable);
+    }
 
     AppDrawerSheet(Context context, IconPackManager icons, WallpaperBlurHelper blur,
                    LayoutStore store, ThemeManager theme, Callbacks callbacks) {
@@ -261,10 +269,12 @@ final class AppDrawerSheet extends LinearLayout {
             float dy = ev.getRawY() - mDownY;
             if (!mItemLongPressed && dy > mTouchSlop * 1.4f && (isGridAtTop() || ev.getY() < mStatusBarPad + 48)) {
                 mSwipingClose = true;
+                cancelPendingItemLongPress();
+                dismissActivePopup();
                 return true;
             }
         } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
-            mHandler.removeCallbacks(mItemLongPressRunnable);
+            cancelPendingItemLongPress();
         }
         return super.onInterceptTouchEvent(ev);
     }
@@ -281,6 +291,8 @@ final class AppDrawerSheet extends LinearLayout {
                 float dy = ev.getRawY() - mDownY;
                 if (dy > 0) {
                     mSwipingClose = true;
+                    cancelPendingItemLongPress();
+                    dismissActivePopup();
                     setTranslationY(dy);
                     float h = Math.max(240f, getHeight());
                     float frac = Math.max(0f, 1f - (dy / h));
@@ -388,6 +400,9 @@ final class AppDrawerSheet extends LinearLayout {
     void close() {
         if (!mOpen) return;
         mOpen = false;
+        mSwipingClose = false;
+        mItemLongPressed = false;
+        cancelPendingItemLongPress();
         dismissActivePopup();
         hideKeyboard();
         mSearchBox.setText("");

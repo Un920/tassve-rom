@@ -252,6 +252,26 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 if (active) updateDockHoverPreview(rawX, rawY, -1);
                 else clearDockHoverPreview();
             }
+
+            @Override
+            public void onExternalDragGhost(boolean active, AppItem item, float rawX, float rawY) {
+                if (!active || item == null) {
+                    if (mDragGhost != null) mDragGhost.setVisibility(View.GONE);
+                    return;
+                }
+                if (mDragGhost != null && mRoot != null) {
+                    if (mDragGhost.getVisibility() != View.VISIBLE) {
+                        mDragGhost.setImageBitmap(mIcons.getIcon(item, mTheme));
+                        mDragGhost.setVisibility(View.VISIBLE);
+                        mDragGhost.bringToFront();
+                    }
+                    int[] rootLoc = new int[2];
+                    mRoot.getLocationOnScreen(rootLoc);
+                    float half = (IconPackManager.ICON_PX + 8) / 2f;
+                    mDragGhost.setX(rawX - rootLoc[0] - half);
+                    mDragGhost.setY(rawY - rootLoc[1] - half);
+                }
+            }
         });
         mHomeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -901,22 +921,54 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     }
 
     private void renderDock() {
-        mDockCapsule.removeAllViews();
         int count = mStore.dock.size();
         int dockInnerW = Math.max(180, (mDockCapsule.getWidth() > 0 ? mDockCapsule.getWidth() : 220) - 12);
         int slotW = count <= 0 ? 40 : Math.min(42, Math.max(34, (dockInnerW - Math.max(0, count - 1) * 4) / count));
+
+        // Reuse existing ImageViews by componentKey to eliminate add/remove flicker
+        java.util.HashMap<String, ImageView> existing = new java.util.HashMap<String, ImageView>();
+        for (int i = 0; i < mDockCapsule.getChildCount(); i++) {
+            View c = mDockCapsule.getChildAt(i);
+            Object tag = c.getTag();
+            if (tag instanceof String && c instanceof ImageView) {
+                existing.put((String) tag, (ImageView) c);
+            }
+        }
+
+        // Remove views no longer in the dock (let LayoutTransition animate them out smoothly)
+        java.util.HashSet<String> keepKeys = new java.util.HashSet<String>();
+        for (AppItem it : mStore.dock) keepKeys.add(it.componentKey());
+        for (int i = mDockCapsule.getChildCount() - 1; i >= 0; i--) {
+            View c = mDockCapsule.getChildAt(i);
+            Object tag = c.getTag();
+            if (!(tag instanceof String) || !keepKeys.contains(tag)) {
+                mDockCapsule.removeViewAt(i);
+            }
+        }
+
         for (int i = 0; i < count; i++) {
             final int dockIdx = i;
             final AppItem item = mStore.dock.get(i);
-            final ImageView iv = new ImageView(this);
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            final String key = item.componentKey();
+            ImageView iv = existing.get(key);
+            boolean isNew = (iv == null);
+            if (isNew) {
+                iv = new ImageView(this);
+                iv.setTag(key);
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setPadding(2, 1, 2, 1);
+            }
+            final ImageView ivRef = iv;
             iv.setImageBitmap(mIcons.getIcon(item, mTheme));
-            iv.setPadding(2, 1, 2, 1);
+            iv.setTranslationX(0f);
+            iv.setAlpha(1f);
+            iv.setScaleX(1f);
+            iv.setScaleY(1f);
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
                     if (mDockSwiped || mDockDragging) { mDockSwiped = false; return; }
-                    launchApp(item, iv, 0, 0, iv.getWidth(), iv.getHeight());
+                    launchApp(item, ivRef, 0, 0, ivRef.getWidth(), ivRef.getHeight());
                 }
             });
             iv.setOnTouchListener(new View.OnTouchListener() {
@@ -997,13 +1049,20 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                     return false;
                 }
             });
+
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(slotW, IconPackManager.ICON_PX + 2);
             if (i < count - 1) lp.rightMargin = 4;
-            iv.setScaleX(0.82f);
-            iv.setScaleY(0.82f);
-            iv.animate().scaleX(1f).scaleY(1f).setDuration(200L)
-                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
-            mDockCapsule.addView(iv, lp);
+            if (isNew) {
+                mDockCapsule.addView(iv, Math.min(i, mDockCapsule.getChildCount()), lp);
+            } else {
+                int curIdx = mDockCapsule.indexOfChild(iv);
+                if (curIdx != i) {
+                    mDockCapsule.removeViewAt(curIdx);
+                    mDockCapsule.addView(iv, Math.min(i, mDockCapsule.getChildCount()), lp);
+                } else {
+                    iv.setLayoutParams(lp);
+                }
+            }
         }
         mDockCapsule.invalidate();
     }

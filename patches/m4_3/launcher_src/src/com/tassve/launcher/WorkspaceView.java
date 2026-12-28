@@ -46,6 +46,7 @@ final class WorkspaceView extends View {
         void onWidgetTap(WidgetItem widget);
         boolean onTryDropToDock(int pageIdx, AppItem item, float rawX, float rawY);
         void onDragOverlayChanged(boolean active, float rawX, float rawY);
+        void onExternalDragGhost(boolean active, AppItem item, float rawX, float rawY);
     }
 
     private final LayoutStore mStore;
@@ -455,6 +456,11 @@ final class WorkspaceView extends View {
         mDragX = x;
         mDragY = y;
         mOverRemoveZone = y < 26f;
+        if (mCallbacks != null) {
+            int[] loc = new int[2];
+            getLocationOnScreen(loc);
+            mCallbacks.onExternalDragGhost(true, item, loc[0] + x, loc[1] + y);
+        }
         invalidate();
     }
 
@@ -804,13 +810,7 @@ final class WorkspaceView extends View {
             }
 
             if (mDragItem != null) {
-                Bitmap bmp = mIcons.getIcon(mDragItem, mTheme);
-                if (bmp != null) {
-                    float sz = IconPackManager.ICON_PX + 6f;
-                    mDstRect.set(scrollX + mDragX - sz / 2f, mDragY - sz / 2f,
-                            scrollX + mDragX + sz / 2f, mDragY + sz / 2f);
-                    canvas.drawBitmap(bmp, mSrcRect, mDstRect, mGhostPaint);
-                }
+                // Rendered via root overlay mDragGhost so it always hovers OVER the dock!
             } else if (mDragWidget != null) {
                 float ww = mDragWidget.spanX * cellWidth() * 0.6f;
                 float hh = mDragWidget.spanY * cellHeight() * 0.6f;
@@ -870,6 +870,7 @@ final class WorkspaceView extends View {
                     if (mCallbacks != null && mDragItem != null) {
                         int[] loc = new int[2];
                         getLocationOnScreen(loc);
+                        mCallbacks.onExternalDragGhost(true, mDragItem, loc[0] + x, loc[1] + y);
                         mCallbacks.onDragOverlayChanged(y > getHeight() - 4f, loc[0] + x, loc[1] + y);
                     }
                     invalidate();
@@ -922,7 +923,10 @@ final class WorkspaceView extends View {
                     if (mCallbacks != null) mCallbacks.onLayoutModified();
                     invalidate();
                 } else if (mDraggingIcon) {
-                    if (mCallbacks != null) mCallbacks.onDragOverlayChanged(false, 0f, 0f);
+                    if (mCallbacks != null) {
+                        mCallbacks.onExternalDragGhost(false, null, 0f, 0f);
+                        mCallbacks.onDragOverlayChanged(false, 0f, 0f);
+                    }
                     finishDrag(x, y);
                 } else if (mDraggingHorizontal) {
                     mVelocity.computeCurrentVelocity(1000);
@@ -961,7 +965,10 @@ final class WorkspaceView extends View {
                     mResizeEdge = RESIZE_NONE;
                     invalidate();
                 } else if (mDraggingIcon) {
-                    if (mCallbacks != null) mCallbacks.onDragOverlayChanged(false, 0f, 0f);
+                    if (mCallbacks != null) {
+                        mCallbacks.onExternalDragGhost(false, null, 0f, 0f);
+                        mCallbacks.onDragOverlayChanged(false, 0f, 0f);
+                    }
                     mDraggingIcon = false;
                     mDragItem = null;
                     mDragWidget = null;
