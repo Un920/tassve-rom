@@ -15,6 +15,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
@@ -28,6 +29,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -56,6 +58,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     private WallpaperBlurHelper mBlur;
     private LayoutStore mStore;
 
+    private FrameLayout mRoot;
     private LinearLayout mHomeLayer;
     private LinearLayout mSearchPill;
     private TextView mSearchLabel;
@@ -64,6 +67,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     private LinearLayout mDockCapsule;
     private AppDrawerSheet mDrawer;
     private PageManagerOverlay mPageManager;
+
+    private String mLastLaunchedPkg;
+    private Bitmap mLastLaunchedIcon;
+    private boolean mReturnAnimPending = false;
+    private long mLastLaunchTimeMs = 0L;
 
     private int mStatusBarHeight = 19;
     private float mDockDownY;
@@ -114,6 +122,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mStore.load(installed);
 
         FrameLayout root = new FrameLayout(this);
+        mRoot = root;
         root.setClipChildren(false);
         root.setClipToPadding(false);
 
@@ -426,6 +435,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     protected void onResume() {
         super.onResume();
         if (mWorkspace != null) mWorkspace.invalidate();
+        if (mReturnAnimPending && (System.currentTimeMillis() - mLastLaunchTimeMs > 180L)) {
+            playReturnToHomeTransition();
+        } else {
+            resetHomeLayerTransform();
+        }
     }
 
     @Override
@@ -435,6 +449,66 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         if (mPageManager.isOpen()) mPageManager.close();
         mWorkspace.clearWidgetSelection();
         mWorkspace.smoothScrollToPage(mStore.mainPage);
+        if (mReturnAnimPending) {
+            playReturnToHomeTransition();
+        }
+    }
+
+    private void resetHomeLayerTransform() {
+        if (mHomeLayer != null) {
+            mHomeLayer.animate().cancel();
+            mHomeLayer.setScaleX(1f);
+            mHomeLayer.setScaleY(1f);
+            mHomeLayer.setAlpha(1f);
+        }
+    }
+
+    private Rect findHomeIconRectInRoot(String pkg) {
+        if (pkg == null || mRoot == null) return null;
+        int[] rootLoc = new int[2];
+        mRoot.getLocationOnScreen(rootLoc);
+
+        // 1. Check current Home Workspace page
+        if (mWorkspace != null) {
+            Rect local = mWorkspace.findIconLocalRect(pkg);
+            if (local != null) {
+                int[] wsLoc = new int[2];
+                mWorkspace.getLocationOnScreen(wsLoc);
+                local.offset(wsLoc[0] - rootLoc[0], wsLoc[1] - rootLoc[1]);
+                return local;
+            }
+        }
+        // 2. Check Dock capsule
+        if (mDockCapsule != null && mStore != null) {
+            for (int i = 0; i < mStore.dock.size() && i < mDockCapsule.getChildCount(); i++) {
+                if (pkg.equals(mStore.dock.get(i).packageName)) {
+                    View child = mDockCapsule.getChildAt(i);
+                    int[] cLoc = new int[2];
+                    child.getLocationOnScreen(cLoc);
+                    return new Rect(
+                            cLoc[0] - rootLoc[0],
+                            cLoc[1] - rootLoc[1],
+                            cLoc[0] - rootLoc[0] + child.getWidth(),
+                            cLoc[1] - rootLoc[1] + child.getHeight());
+                }
+            }
+        }
+        return null;
+    }
+
+    private void playReturnToHomeTransition() {
+        mReturnAnimPending = false;
+        final String pkg = mLastLaunchedPkg;
+        final Bitmap icon = mLastLaunchedIcon;
+        final Rect target = findHomeIconRectInRoot(pkg);
+        AppReturnMorphOverlay.play(mRoot, mHomeLayer, icon, target, new Runnable() {
+            @Override
+            public void run() {
+                if (target != null && mWorkspace != null) {
+                    mWorkspace.invalidate();
+                }
+            }
+        });
     }
 
     @Override
@@ -535,6 +609,22 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         intent.setComponent(new ComponentName(item.packageName, item.className));
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED);
         try {
+            mLastLaunchedPkg = item.packageName;
+            mLastLaunchedIcon = mIcons != null ? mIcons.getIcon(item, mTheme) : null;
+            mLastLaunchTimeMs = System.currentTimeMillis();
+            mReturnAnimPending = true;
+
+            if (mHomeLayer != null) {
+                mHomeLayer.animate().cancel();
+                mHomeLayer.animate()
+                        .scaleX(0.94f)
+                        .scaleY(0.94f)
+                        .alpha(0.72f)
+                        .setDuration(240)
+                        .setInterpolator(new DecelerateInterpolator(2.2f))
+                        .start();
+            }
+
             if (anchor != null && startW > 0 && startH > 0) {
                 ActivityOptions opts = ActivityOptions.makeScaleUpAnimation(
                         anchor, startX, startY, startW, startH);
@@ -543,6 +633,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 startActivity(intent);
             }
         } catch (Exception e) {
+            mReturnAnimPending = false;
+            resetHomeLayerTransform();
             Toast.makeText(this, "Cannot open " + item.label, Toast.LENGTH_SHORT).show();
         }
     }

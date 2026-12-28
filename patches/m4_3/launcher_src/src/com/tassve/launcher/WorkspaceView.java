@@ -681,6 +681,26 @@ final class WorkspaceView extends View {
         return super.onTouchEvent(ev);
     }
 
+    /**
+     * Returns the visible screen-local bounds of an app icon on the current Home page,
+     * or null if the app is not placed on the current page.
+     */
+    Rect findIconLocalRect(String packageName) {
+        if (packageName == null || mCurrentPage < 0 || mCurrentPage >= mStore.pages.size()) return null;
+        for (AppItem it : mStore.pages.get(mCurrentPage)) {
+            if (packageName.equals(it.packageName)) {
+                RectF r = iconRectForSlot(mCurrentPage, it.slot);
+                int offX = mCurrentPage * getWidth();
+                return new Rect(
+                        Math.round(r.left - offX),
+                        Math.round(r.top),
+                        Math.round(r.right - offX),
+                        Math.round(r.bottom));
+            }
+        }
+        return null;
+    }
+
     private void recycleVelocity() {
         if (mVelocity != null) {
             mVelocity.recycle();

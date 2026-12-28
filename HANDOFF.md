@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, and **M4.6B** are **COMPLETE** (**Milestone 4 COMPLETE**, see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_6a_pixel_shell_overhaul.md](docs/m4_6a_pixel_shell_overhaul.md), and [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)). Replay includes `.\patches\m4_6a\apply_m4_6a.ps1` + `.\patches\m4_6b\apply_m4_6b.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, and **M4.7A** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md), and [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md)). Replay includes `.\patches\m4_6a\apply_m4_6a.ps1` + `.\patches\m4_6b\apply_m4_6b.ps1` + `.\patches\m4_7a\build_m4_7a.ps1` + `.\patches\m4_7a\apply_m4_7a.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-Final hands-on review & **Milestone 5** — Real GT-S5570I Hardware Port / CM11 packaging (plus optional dedicated Material 3 Music player pass).
+**M4.7B** — Launcher polish, then M4.7C–D (Settings / Apps polish) and **Milestone 5** Real GT-S5570I Hardware Port / CM11 packaging.
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.

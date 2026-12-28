@@ -8,7 +8,9 @@
 - **Milestone 4.4 (Pixel "Wallpaper & Style" Hub, Mini Pixel Settings, Dialer/Contacts & Flat Dark LatinIME Skin): COMPLETE** (see [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)).
 - **Milestone 4.5 (Essential Stock System Apps Overhaul & GitHub Benchmark Suite): COMPLETE** (see [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md) and [docs/benchmarks.md](docs/benchmarks.md)).
 - **Milestone 4.6A (Authentic Pixel System Chrome, Motion, Lockscreen, Recents, Keyboard & Launcher Overhaul): COMPLETE** (see [docs/m4_6a_pixel_shell_overhaul.md](docs/m4_6a_pixel_shell_overhaul.md)).
-- **Milestone 4.6B (App Cleanup & Material 3 Pixel Rebuilds: Settings, Files, Clock, Calculator, Phone, Contacts, Messages): COMPLETE** (see [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)). **Milestone 4 COMPLETE — ready for final hands-on review & Milestone 5.**
+- **Milestone 4.6B (App Cleanup & Material 3 Pixel Rebuilds: Settings, Files, Clock, Calculator, Phone, Contacts, Messages): COMPLETE** (see [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)).
+- **Milestone 4.7A (Google Sans Flex Font, 100% Transparent Pixel Status Bar, Rebuilt OLED Shade, M3 Dialogs, Recents & Motion): COMPLETE** (see [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md)).
+- **Next:** M4.7B–D polish passes, then Milestone 5 (real GT-S5570I hardware / CM11 packaging).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
 
@@ -33,3 +35,4 @@ See the headline table in [README.md](README.md) and full detail in [docs/m3_5_b
 - [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)
 - [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md), [docs/benchmarks.md](docs/benchmarks.md)
 - [docs/m4_6a_pixel_shell_overhaul.md](docs/m4_6a_pixel_shell_overhaul.md), [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)
+- [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md)
