@@ -90,22 +90,23 @@ final class WallpaperBlurHelper {
             int[] tmp = new int[BLUR_W * BLUR_H];
             small.getPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);
 
-            // Strong 4-pass separable box blur (smooth creamy frosted glass!)
-            for (int pass = 0; pass < 4; pass++) {
+            // Strong 5-pass separable box blur (smooth creamy frosted glass!)
+            for (int pass = 0; pass < 5; pass++) {
                 blurHorizontal(px, tmp, BLUR_W, BLUR_H, 4);
                 blurVertical(tmp, px, BLUR_W, BLUR_H, 4);
             }
 
-            // Lighter translucent dark frosted tint (~56% tint) so wallpaper unmistakably shines through (#23)
+            // Lighter translucent dark frosted tint (~38% tint) at full alpha so blurred
+            // wallpaper is unmistakably visible with zero unblurred home icons bleeding through.
             final int tr = 0x16, tg = 0x14, tb = 0x1D;
-            final int tintA = 0x8E;
+            final int tintA = 0x62;
             final int invA = 255 - tintA;
             for (int i = 0; i < px.length; i++) {
                 int p = px[i];
                 int r = (((p >> 16) & 0xFF) * invA + tr * tintA) / 255;
                 int g = (((p >> 8) & 0xFF) * invA + tg * tintA) / 255;
                 int b = ((p & 0xFF) * invA + tb * tintA) / 255;
-                px[i] = 0xD8000000 | (r << 16) | (g << 8) | b;
+                px[i] = 0xFF000000 | (r << 16) | (g << 8) | b;
             }
 
             small.setPixels(px, 0, BLUR_W, 0, 0, BLUR_W, BLUR_H);

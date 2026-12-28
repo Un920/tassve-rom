@@ -2,14 +2,13 @@ package com.tassve.launcher;
 
 import android.app.Activity;
 import android.app.ActivityOptions;
-import android.app.AlertDialog;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.ComponentName;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -66,6 +65,14 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     private LinearLayout mDockCapsule;
     private AppDrawerSheet mDrawer;
     private PageManagerOverlay mPageManager;
+    private WallpaperPickerOverlay mWallpaperPicker;
+    private ImageView mDragGhost;
+    private TextView mRemovePill;
+    private int mDockDragFromIdx = -1;
+    private boolean mDockDragging = false;
+    private float mDockDownX;
+    private final android.os.Handler mDockHandler = new android.os.Handler();
+    private Runnable mDockLongPressRunnable;
 
     private String mLastLaunchedPkg;
     private Bitmap mLastLaunchedIcon;
@@ -227,6 +234,20 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 } catch (Exception ignored) {
                 }
             }
+
+            @Override
+            public boolean onTryDropToDock(int pageIdx, AppItem item, float rawX, float rawY) {
+                int slot = dockSlotAtScreen(rawX, rawY);
+                if (slot < 0) return false;
+                mStore.dropPageItemToDock(pageIdx, item, slot);
+                renderDock();
+                mWorkspace.invalidate();
+                return true;
+            }
+
+            @Override
+            public void onDragOverlayChanged(boolean active, float rawX, float rawY) {
+            }
         });
         mHomeLayer.addView(mWorkspace, new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -339,6 +360,50 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             public void onDismissRequested() {
                 mDrawer.close();
             }
+
+            @Override
+            public void onDrawerProgress(float openFraction) {
+                if (mHomeLayer != null) {
+                    float a = 1f - openFraction;
+                    mHomeLayer.setAlpha(a < 0f ? 0f : (a > 1f ? 1f : a));
+                    float sc = 1f - 0.04f * openFraction;
+                    mHomeLayer.setScaleX(sc);
+                    mHomeLayer.setScaleY(sc);
+                }
+            }
+
+            @Override
+            public void onStartDragOut(AppItem item, float rawX, float rawY) {
+                showDragGhost(item, rawX, rawY, false);
+            }
+
+            @Override
+            public void onDragOutMove(float rawX, float rawY) {
+                moveDragGhost(rawX, rawY, false);
+            }
+
+            @Override
+            public void onDragOutDrop(AppItem item, float rawX, float rawY) {
+                hideDragGhost();
+                int dockSlot = dockSlotAtScreen(rawX, rawY);
+                if (dockSlot >= 0) {
+                    mStore.dropDrawerItemToDock(item, dockSlot);
+                    renderDock();
+                    Toast.makeText(TassveLauncherActivity.this,
+                            "Added " + item.label + " to dock", Toast.LENGTH_SHORT).show();
+                } else {
+                    int[] cr = mWorkspace.cellAtScreen(rawX, rawY);
+                    int page = mStore.dropDrawerItemToPage(item, mWorkspace.getCurrentPage(), cr[0], cr[1]);
+                    mWorkspace.smoothScrollToPage(page);
+                    mWorkspace.invalidate();
+                    mPageIndicator.setState(page, mStore.pages.size(), mTheme.accentColor);
+                }
+            }
+
+            @Override
+            public FrameLayout getOverlayRoot() {
+                return mRoot;
+            }
         });
         mDrawer.setStatusBarPadding(mStatusBarHeight);
         mDrawer.setApps(installed);
@@ -356,14 +421,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             @Override
             public void onPickWallpaperStyle() {
                 mPageManager.close();
-                try {
-                    Intent i = new Intent();
-                    i.setComponent(new ComponentName("com.tassve.style", "com.tassve.style.StyleActivity"));
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    startActivity(i);
-                } catch (Exception e) {
-                    showWallpaperPicker();
-                }
+                showWallpaperPicker();
             }
 
             @Override
@@ -384,18 +442,68 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         root.addView(mPageManager, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // 4. Built-in M3 Wallpaper Picker overlay (#18)
+        mWallpaperPicker = new WallpaperPickerOverlay(this, mTheme, new WallpaperPickerOverlay.Callbacks() {
+            @Override
+            public void onApplyBundled(String drawableName) {
+                if (mBlur.applyBundledWallpaper(drawableName)) {
+                    SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
+                    prefs.edit()
+                            .putString(BootWallpaperReceiver.KEY_WP_NAME, drawableName)
+                            .putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false)
+                            .putBoolean("default_wp_seeded", true)
+                            .apply();
+                    mDrawer.refreshBlur();
+                    Toast.makeText(TassveLauncherActivity.this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
+                }
+            }
+
+            @Override
+            public void onChooseFromFiles() {
+                launchTassveFilesPicker();
+            }
+
+            @Override
+            public void onDismiss() {
+            }
+        });
+        root.addView(mWallpaperPicker, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        // 5. Floating drag ghost + remove pill for unlocked dock & drawer drag-out
+        mRemovePill = new TextView(this);
+        mRemovePill.setText("×  Remove");
+        mRemovePill.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        mRemovePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+        mRemovePill.setGravity(Gravity.CENTER);
+        mRemovePill.setVisibility(View.GONE);
+        FrameLayout.LayoutParams rpLp = new FrameLayout.LayoutParams(98, 24);
+        rpLp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
+        rpLp.topMargin = mStatusBarHeight + 6;
+        root.addView(mRemovePill, rpLp);
+
+        mDragGhost = new ImageView(this);
+        mDragGhost.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        mDragGhost.setVisibility(View.GONE);
+        mDragGhost.setAlpha(0.92f);
+        root.addView(mDragGhost, new FrameLayout.LayoutParams(IconPackManager.ICON_PX + 8, IconPackManager.ICON_PX + 8));
+
         setContentView(root);
         applyThemeAll();
         registerReceivers();
 
-        // Warm up cached pre-blurred wallpaper once
+        // Warm up cached pre-blurred wallpaper & enforce default Material You dark wallpaper once
         root.post(new Runnable() {
             @Override
             public void run() {
-                android.content.SharedPreferences prefs = getSharedPreferences("tassve_launcher_prefs", MODE_PRIVATE);
+                SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
                 if (!prefs.getBoolean("default_wp_seeded", false)) {
-                    if (mBlur.applyBundledWallpaper("wp_pixel_lavender")) {
-                        prefs.edit().putBoolean("default_wp_seeded", true).apply();
+                    if (mBlur.applyBundledWallpaper(BootWallpaperReceiver.DEFAULT_WP)) {
+                        prefs.edit()
+                                .putString(BootWallpaperReceiver.KEY_WP_NAME, BootWallpaperReceiver.DEFAULT_WP)
+                                .putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false)
+                                .putBoolean("default_wp_seeded", true)
+                                .apply();
                     }
                 }
                 mBlur.getBlurredWallpaper();
@@ -558,7 +666,8 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
 
     @Override
     public void onBackPressed() {
-        if (mPageManager.isOpen()) mPageManager.close();
+        if (mWallpaperPicker != null && mWallpaperPicker.isOpen()) mWallpaperPicker.close();
+        else if (mPageManager.isOpen()) mPageManager.close();
         else if (mDrawer.isOpen()) mDrawer.close();
         else mWorkspace.clearWidgetSelection();
     }
@@ -594,6 +703,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mPageIndicator.setState(mWorkspace.getCurrentPage(), mStore.pages.size(), mTheme.accentColor);
         mDrawer.applyTheme(mTheme);
         mPageManager.applyTheme(mTheme);
+        if (mWallpaperPicker != null) mWallpaperPicker.applyTheme(mTheme);
     }
 
     private void reloadAppsAndViews() {
@@ -605,9 +715,54 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         mPageIndicator.setState(mWorkspace.getCurrentPage(), mStore.pages.size(), mTheme.accentColor);
     }
 
+    private int dockSlotAtScreen(float rawX, float rawY) {
+        if (mDockCapsule == null) return -1;
+        int[] loc = new int[2];
+        mDockCapsule.getLocationOnScreen(loc);
+        if (rawY < loc[1] - 12 || rawY > loc[1] + mDockCapsule.getHeight() + 14) return -1;
+        if (rawX < loc[0] - 8 || rawX > loc[0] + mDockCapsule.getWidth() + 8) return -1;
+        float rel = (rawX - loc[0]) / Math.max(1f, mDockCapsule.getWidth());
+        int slot = (int) (rel * LayoutStore.DOCK_SLOTS);
+        if (slot < 0) slot = 0;
+        if (slot >= LayoutStore.DOCK_SLOTS) slot = LayoutStore.DOCK_SLOTS - 1;
+        return slot;
+    }
+
+    private void showDragGhost(AppItem item, float rawX, float rawY, boolean showRemove) {
+        if (mDragGhost == null || mRoot == null) return;
+        mDragGhost.setImageBitmap(mIcons.getIcon(item, mTheme));
+        mDragGhost.setVisibility(View.VISIBLE);
+        if (mRemovePill != null) mRemovePill.setVisibility(showRemove ? View.VISIBLE : View.GONE);
+        moveDragGhost(rawX, rawY, showRemove);
+    }
+
+    private void moveDragGhost(float rawX, float rawY, boolean showRemove) {
+        if (mDragGhost == null || mRoot == null) return;
+        int[] rootLoc = new int[2];
+        mRoot.getLocationOnScreen(rootLoc);
+        float half = (IconPackManager.ICON_PX + 8) / 2f;
+        mDragGhost.setX(rawX - rootLoc[0] - half);
+        mDragGhost.setY(rawY - rootLoc[1] - half);
+        if (showRemove && mRemovePill != null) {
+            boolean over = (rawY - rootLoc[1]) < (mStatusBarHeight + 34);
+            GradientDrawable rp = new GradientDrawable();
+            rp.setColor(over ? 0xE6B3261E : 0xEE1D1B24);
+            rp.setCornerRadius(12f);
+            mRemovePill.setBackground(rp);
+            mRemovePill.setTextColor(over ? 0xFFFFFFFF : mTheme.accentColor);
+        }
+    }
+
+    private void hideDragGhost() {
+        if (mDragGhost != null) mDragGhost.setVisibility(View.GONE);
+        if (mRemovePill != null) mRemovePill.setVisibility(View.GONE);
+    }
+
     private void renderDock() {
         mDockCapsule.removeAllViews();
-        for (int i = 0; i < mStore.dock.size(); i++) {
+        int count = mStore.dock.size();
+        for (int i = 0; i < count; i++) {
+            final int dockIdx = i;
             final AppItem item = mStore.dock.get(i);
             final ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -616,7 +771,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             iv.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    if (mDockSwiped) { mDockSwiped = false; return; }
+                    if (mDockSwiped || mDockDragging) { mDockSwiped = false; return; }
                     launchApp(item, iv, 0, 0, iv.getWidth(), iv.getHeight());
                 }
             });
@@ -625,16 +780,70 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 public boolean onTouch(View v, MotionEvent ev) {
                     int action = ev.getActionMasked();
                     if (action == MotionEvent.ACTION_DOWN) {
+                        mDockDownX = ev.getRawX();
                         mDockDownY = ev.getRawY();
                         mDockSwiped = false;
+                        mDockDragging = false;
+                        mDockDragFromIdx = dockIdx;
+                        final float startX = ev.getRawX();
+                        final float startY = ev.getRawY();
+                        if (mDockLongPressRunnable != null) mDockHandler.removeCallbacks(mDockLongPressRunnable);
+                        mDockLongPressRunnable = new Runnable() {
+                            @Override
+                            public void run() {
+                                if (!mDockSwiped && mDockDragFromIdx == dockIdx) {
+                                    mDockDragging = true;
+                                    v.setAlpha(0.35f);
+                                    if (v.getParent() != null) v.getParent().requestDisallowInterceptTouchEvent(true);
+                                    showDragGhost(item, startX, startY, true);
+                                }
+                            }
+                        };
+                        mDockHandler.postDelayed(mDockLongPressRunnable, ViewConfiguration.getLongPressTimeout());
                     } else if (action == MotionEvent.ACTION_MOVE) {
-                        if (!mDockSwiped && mDockDownY - ev.getRawY() > mTouchSlop * 1.1f) {
+                        if (mDockDragging) {
+                            moveDragGhost(ev.getRawX(), ev.getRawY(), true);
+                            return true;
+                        }
+                        float dx = ev.getRawX() - mDockDownX;
+                        float dy = mDockDownY - ev.getRawY();
+                        if (Math.abs(dx) > mTouchSlop) {
+                            if (mDockLongPressRunnable != null) mDockHandler.removeCallbacks(mDockLongPressRunnable);
+                        }
+                        if (!mDockSwiped && dy > mTouchSlop * 1.4f && dy > Math.abs(dx) * 1.3f) {
+                            if (mDockLongPressRunnable != null) mDockHandler.removeCallbacks(mDockLongPressRunnable);
                             mDockSwiped = true;
                             v.setPressed(false);
                             mDrawer.open(false);
                             return true;
                         }
                     } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+                        if (mDockLongPressRunnable != null) mDockHandler.removeCallbacks(mDockLongPressRunnable);
+                        if (mDockDragging) {
+                            mDockDragging = false;
+                            v.setAlpha(1f);
+                            hideDragGhost();
+                            int[] rootLoc = new int[2];
+                            mRoot.getLocationOnScreen(rootLoc);
+                            float rawX = ev.getRawX();
+                            float rawY = ev.getRawY();
+                            if ((rawY - rootLoc[1]) < (mStatusBarHeight + 34)) {
+                                mStore.removeFromDock(mDockDragFromIdx);
+                            } else {
+                                int targetSlot = dockSlotAtScreen(rawX, rawY);
+                                if (targetSlot >= 0) {
+                                    int clamped = Math.min(targetSlot, Math.max(0, mStore.dock.size() - 1));
+                                    mStore.reorderDock(mDockDragFromIdx, clamped);
+                                } else if (mWorkspace.isScreenPointInside(rawX, rawY)) {
+                                    int[] cr = mWorkspace.cellAtScreen(rawX, rawY);
+                                    mStore.moveDockItemToPage(mDockDragFromIdx, mWorkspace.getCurrentPage(), cr[0], cr[1]);
+                                    mWorkspace.invalidate();
+                                }
+                            }
+                            mDockDragFromIdx = -1;
+                            renderDock();
+                            return true;
+                        }
                         if (mDockSwiped) {
                             v.setPressed(false);
                             mDockSwiped = false;
@@ -645,6 +854,11 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 }
             });
             mDockCapsule.addView(iv, new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f));
+        }
+        // Keep unlocked empty drop slots visible visually balanced
+        for (int i = count; i < LayoutStore.DOCK_SLOTS; i++) {
+            View spacer = new View(this);
+            mDockCapsule.addView(spacer, new LinearLayout.LayoutParams(0, IconPackManager.ICON_PX + 2, 1f));
         }
     }
 
@@ -685,12 +899,6 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
     }
 
     private void showWidgetsPicker() {
-        final CharSequence[] labels = {
-                "Stacked Pixel Clock (4×2)",
-                "Scalloped Analog Clock (2×2)",
-                "At a Glance (4×1)",
-                "Battery & RAM Pill (4×1)"
-        };
         final String[] types = {
                 WidgetItem.TYPE_STACKED_CLOCK,
                 WidgetItem.TYPE_SCALLOPED_CLOCK,
@@ -699,51 +907,66 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         };
         final int[] sx = {4, 2, 4, 4};
         final int[] sy = {2, 2, 1, 1};
-        new AlertDialog.Builder(this)
-                .setTitle("Add Widget")
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        int page = mStore.addWidget(mWorkspace.getCurrentPage(), types[which], sx[which], sy[which]);
-                        mPageManager.close();
-                        mWorkspace.smoothScrollToPage(page);
-                        mWorkspace.invalidate();
-                        mPageIndicator.setState(page, mStore.pages.size(), mTheme.accentColor);
-                        Toast.makeText(TassveLauncherActivity.this,
-                                "Added " + WidgetItem.labelFor(types[which]), Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
+        M3SheetHelper.Item[] items = {
+                new M3SheetHelper.Item("Stacked Pixel Clock", "4×2 · Two-tone digital", false, "ic_mono_clock"),
+                new M3SheetHelper.Item("Scalloped Analog Clock", "2×2 · Rounded 12-lobe cloud", false, "ic_mono_clock"),
+                new M3SheetHelper.Item("At a Glance", "4×1 · Date & battery status", false, "ic_mono_calendar"),
+                new M3SheetHelper.Item("Battery & RAM Pill", "4×1 · Live system metrics", false, "ic_mono_settings")
+        };
+        M3SheetHelper.showBottomSheet(mRoot, "Add widget", items, mTheme, new M3SheetHelper.OnItemSelected() {
+            @Override
+            public void onSelect(int which) {
+                int page = mStore.addWidget(mWorkspace.getCurrentPage(), types[which], sx[which], sy[which]);
+                mPageManager.close();
+                mWorkspace.smoothScrollToPage(page);
+                mWorkspace.invalidate();
+                mPageIndicator.setState(page, mStore.pages.size(), mTheme.accentColor);
+                Toast.makeText(TassveLauncherActivity.this,
+                        "Added " + WidgetItem.labelFor(types[which]), Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void showHomeSettingsDialog() {
-        final List<String> opts = new ArrayList<String>();
-        opts.add("Drawer sort: " + ("az".equals(mStore.sortMode) ? "A–Z" : "Custom"));
-        opts.add("Hidden apps (" + mStore.hiddenApps.size() + ")");
-        opts.add("Wallpaper picker");
-        opts.add("System Settings");
-        new AlertDialog.Builder(this)
-                .setTitle("Home Settings")
-                .setItems(opts.toArray(new CharSequence[0]), new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which == 0) {
-                            mStore.sortMode = "az".equals(mStore.sortMode) ? "custom" : "az";
-                            mStore.save();
-                            mDrawer.refreshFilter();
-                            Toast.makeText(TassveLauncherActivity.this,
-                                    "Drawer sort: " + mStore.sortMode, Toast.LENGTH_SHORT).show();
-                        } else if (which == 1) {
-                            showHiddenAppsDialog();
-                        } else if (which == 2) {
-                            showWallpaperPicker();
-                        } else {
-                            mPageManager.close();
-                            startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                        }
+        M3SheetHelper.Item[] items = {
+                new M3SheetHelper.Item("Drawer sort",
+                        "Current: " + ("az".equals(mStore.sortMode) ? "A–Z" : "Custom"), false, "ic_mono_files"),
+                new M3SheetHelper.Item("Hidden apps",
+                        mStore.hiddenApps.size() + " hidden", false, "ic_mono_gallery"),
+                new M3SheetHelper.Item("Wallpapers", "Built-in & TassVE Files", false, "ic_mono_style"),
+                new M3SheetHelper.Item("Wallpaper & style", "Colors, shapes & themed icons", false, "ic_mono_style"),
+                new M3SheetHelper.Item("System Settings", "Open device settings", false, "ic_mono_settings")
+        };
+        M3SheetHelper.showBottomSheet(mRoot, "Home settings", items, mTheme, new M3SheetHelper.OnItemSelected() {
+            @Override
+            public void onSelect(int which) {
+                if (which == 0) {
+                    mStore.sortMode = "az".equals(mStore.sortMode) ? "custom" : "az";
+                    mStore.save();
+                    mDrawer.refreshFilter();
+                    Toast.makeText(TassveLauncherActivity.this,
+                            "Drawer sort: " + mStore.sortMode, Toast.LENGTH_SHORT).show();
+                } else if (which == 1) {
+                    showHiddenAppsDialog();
+                } else if (which == 2) {
+                    mPageManager.close();
+                    showWallpaperPicker();
+                } else if (which == 3) {
+                    mPageManager.close();
+                    try {
+                        Intent i = new Intent();
+                        i.setComponent(new ComponentName("com.tassve.style", "com.tassve.style.StyleActivity"));
+                        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        startActivity(i);
+                    } catch (Exception e) {
+                        showWallpaperPicker();
                     }
-                })
-                .show();
+                } else {
+                    mPageManager.close();
+                    startActivity(new Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                }
+            }
+        });
     }
 
     private void showHiddenAppsDialog() {
@@ -752,40 +975,41 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             return;
         }
         final String[] pkgs = mStore.hiddenApps.toArray(new String[0]);
-        new AlertDialog.Builder(this)
-                .setTitle("Tap to restore")
-                .setItems(pkgs, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        mStore.hiddenApps.remove(pkgs[which]);
-                        mStore.save();
-                        mDrawer.refreshFilter();
-                        Toast.makeText(TassveLauncherActivity.this, "Restored " + pkgs[which], Toast.LENGTH_SHORT).show();
-                    }
-                })
-                .show();
+        M3SheetHelper.Item[] items = new M3SheetHelper.Item[pkgs.length];
+        for (int i = 0; i < pkgs.length; i++) {
+            items[i] = new M3SheetHelper.Item(pkgs[i], "Tap to restore", false, null);
+        }
+        M3SheetHelper.showBottomSheet(mRoot, "Hidden apps", items, mTheme, new M3SheetHelper.OnItemSelected() {
+            @Override
+            public void onSelect(int which) {
+                mStore.hiddenApps.remove(pkgs[which]);
+                mStore.save();
+                mDrawer.refreshFilter();
+                Toast.makeText(TassveLauncherActivity.this, "Restored " + pkgs[which], Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void showWallpaperPicker() {
-        final CharSequence[] labels = {"Pixel Lavender (Default)", "Pixel Blue", "Midnight Slate", "Pick from Gallery..."};
-        final String[] drawables = {"wp_pixel_lavender", "wp_pixel_blue", "wp_midnight_slate"};
-        new AlertDialog.Builder(this)
-                .setTitle("Wallpaper")
-                .setItems(labels, new DialogInterface.OnClickListener() {
-                    @Override
-                    public void onClick(DialogInterface dialog, int which) {
-                        if (which < drawables.length) {
-                            if (mBlur.applyBundledWallpaper(drawables[which])) {
-                                mDrawer.refreshBlur();
-                                Toast.makeText(TassveLauncherActivity.this, "Wallpaper updated", Toast.LENGTH_SHORT).show();
-                            }
-                        } else {
-                            Intent pick = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
-                            try { startActivityForResult(pick, REQ_PICK_GALLERY); } catch (Exception ignored) {}
-                        }
-                    }
-                })
-                .show();
+        SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
+        String active = prefs.getString(BootWallpaperReceiver.KEY_WP_NAME, BootWallpaperReceiver.DEFAULT_WP);
+        mWallpaperPicker.open(active);
+    }
+
+    private void launchTassveFilesPicker() {
+        try {
+            Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
+            pick.setType("image/*");
+            pick.setComponent(new ComponentName("com.tassve.files", "com.tassve.files.FilesActivity"));
+            startActivityForResult(pick, REQ_PICK_GALLERY);
+        } catch (Exception e) {
+            try {
+                Intent fallback = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+                startActivityForResult(fallback, REQ_PICK_GALLERY);
+            } catch (Exception ignored) {
+                Toast.makeText(this, "TassVE Files not available", Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     @Override
@@ -801,8 +1025,12 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 if (bmp != null) {
                     WallpaperManager.getInstance(this).setBitmap(bmp);
                     bmp.recycle();
+                    getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE)
+                            .edit().putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, true).apply();
                     mBlur.invalidate();
                     mDrawer.refreshBlur();
+                    if (mWallpaperPicker != null && mWallpaperPicker.isOpen()) mWallpaperPicker.close();
+                    Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
                 }
             } catch (Exception ignored) {
             } finally {

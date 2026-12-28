@@ -1,0 +1,47 @@
+# Milestone 4.7B — Pixel Icons, Scalloped Clock, Unlocked Dock, Frosted Drawer & M3 Wallpaper Picker
+
+Executed on 2026-12-28 strictly against `tassve_kk_mod`. Baselines (`tassve_ics_base`, `tassve_kk_base`), stock `..\artifacts\legacy-sdk\system-images\android-19\default\armeabi-v7a\system.img`, `..\backups\`, and the host Android SDK were untouched.
+
+Scope covered exclusively **Issues #4, #5, #6, #7, #8, #9, #17, #18**, and `TassVELauncher`'s **#30** dialogs (pure zero-dependency API 19 Java).
+
+## Changes
+
+1. **#4 Authentic Pixel / Lawnicons App Icons:**
+   - Added [gen_m4_7b_assets.py](../patches/m4_7b/gen_m4_7b_assets.py), rasterizing real `LawnchairLauncher/lawnicons` SVGs (`phone`, `messaging`, `contacts`, `gallery`, `calendar`, `browser`, `email`, `clock`, `files`, `music`, `style`) plus Google Material Design 24px vector paths (`camera`, `calculator`, `settings`, `recorder`, `downloads`) via `resvg-py`.
+   - Generates crisp full-color Google/Pixel badges and true transparent monochrome alpha masks for themed icons (zero solid blobs).
+2. **#5 Persistent Default Material You Dark Wallpaper:**
+   - Added [BootWallpaperReceiver.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/BootWallpaperReceiver.java) (`RECEIVE_BOOT_COMPLETED`) and tracked `active_wallpaper_name` / `custom_wallpaper_set` in `tassve_launcher_prefs`.
+   - `apply_m4_7b.ps1` resets launcher prefs on deploy so `wp_pixel_lavender` seeds persistently across cold reboots unless the user explicitly applies a custom file.
+3. **#6 Scalloped Analog Clock 1:1 Match:**
+   - Added shared [ScallopedClockRenderer.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/ScallopedClockRenderer.java) used by both `WorkspaceView` and `PixelWidgetHost`.
+   - Soft 12-lobe rounded cloud silhouette (`sqrt(0.5 + 0.5*cos(12*theta))`, 144 samples — never spiky), thick rounded pill hour/minute hands, circular orbiting seconds dot, and compact date (`"Mon 28"`) tucked cleanly inside the face.
+4. **#7 Unlocked Bottom Dock:**
+   - Unlocked the 4-slot dock in `TassveLauncherActivity.java`, `WorkspaceView.java`, and `LayoutStore.java` (reorder within dock, drag out to workspace, drop workspace/drawer items into dock, drag to top `× Remove`).
+   - Fixed the destructive `LayoutStore.load()` reseed condition (`|| dock.size() < DOCK_SLOTS || pages.get(0).size() < 6`) so user dock/page edits persist permanently in `layout.json`.
+5. **#8 Real Frosted App Drawer Blur:**
+   - Synchronized `mHomeLayer` alpha (`1 -> 0`) and subtle scale (`1.0 -> 0.96`) via `AppDrawerSheet.Callbacks.onDrawerProgress()` so zero unblurred home icons bleed through.
+   - Upgraded `WallpaperBlurHelper.java` to a 5-pass separable box blur with lighter dark tint (~38%, `0x62`) at full opaque alpha (`0xFF`) inside the rounded drawer sheet clip path.
+6. **#9 Drag-Out App Drawer + Pixel Anchor Popup:**
+   - Replaced the drawer long-press modal with a Pixel-style floating rounded pill popup anchored directly next to the icon (`App info`, `Hide`, and `Uninstall` for user apps).
+   - Dragging past touch slop while long-pressed dismisses the popup, closes the drawer smoothly, and drags the app ghost straight onto the Home screen or dock.
+7. **#17 & #30 Zero `AlertDialog` in Launcher:**
+   - Removed every `AlertDialog.Builder` call and import from `TassVELauncher`.
+   - Added [M3SheetHelper.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/M3SheetHelper.java) providing genuine Material 3 `28dp` rounded bottom sheets (zero Holo divider bars) for Widgets, Home settings, and Hidden apps, plus floating rounded anchor popups.
+8. **#18 Built-In Wallpapers & M3 Wallpaper Picker:**
+   - Bundled 5 sleek `240x320` Material You dark abstract wallpapers (`wp_pixel_lavender`, `wp_pixel_blue`, `wp_midnight_slate`, `wp_aurora_mint`, `wp_obsidian_rose`, ~2 KB each).
+   - Added [WallpaperPickerOverlay.java](../patches/m4_3/launcher_src/src/com/tassve/launcher/WallpaperPickerOverlay.java) with live portrait preview card, thumbnail strip, dynamic-accent `Apply` pill, and `Choose from files` wired directly to `com.tassve.files.FilesActivity`.
+
+## Verification & Metrics
+
+- **Built APK:** `134,064 B` (`130.9 KB`, `-15.9 KB` vs prior `149,940 B`, well under `250 KB` budget), SHA-256 `06325D1FE11902A740C8B6F26C5F058A920AE56F1E90F401968A53B7A356714E`.
+- **Cold reboot:** `61.6 s` (`sys.boot_completed=1`).
+- **TassVELauncher PSS:** `9,579 KB` (~`9.4 MB`).
+- **Stability:** `fatal=0`, `anr=0`, `native=0`, `strict=0`, `lmk=0`.
+- **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+- **Backups & Rollback:** Pre-M4.7B backup (19 launcher source files + guest `TassVELauncher.apk` + SHA-256 manifest) in `..\artifacts\backups_m4_7b\`; rollback via [rollback_m4_7b.ps1](../patches/m4_7b/rollback_m4_7b.ps1).
+- **Live proof screenshots** (`..\artifacts\screenshots\`):
+  - `m4_7b_home.png`, `m4_7b_home_color_icons.png`
+  - `m4_7b_drawer_blur.png`, `m4_7b_drawer_popup.png`
+  - `m4_7b_overview.png`, `m4_7b_home_settings_sheet.png`, `m4_7b_widgets_sheet.png`
+  - `m4_7b_scalloped_clock.png`, `m4_7b_wallpaper_picker.png`, `m4_7b_dock_edited.png`
+  - `TassVEFiles` handoff confirmed via `dumpsys activity activities` (`com.tassve.files/.FilesActivity`).

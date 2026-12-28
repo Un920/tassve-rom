@@ -287,71 +287,27 @@ final class PixelWidgetHost extends LinearLayout {
         private final Path mPath = new Path();
         private final Paint mFillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mStrokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mHourPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mMinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mPinPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final Paint mTickPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
-        private int mHour = 10;
-        private int mMinute = 10;
-        private int mLastW = -1;
-        private int mLastH = -1;
+        private int mFaceColor = 0xE6282334;
+        private int mAccentColor = 0xFFD0BCFF;
+        private int mInkColor = 0xFFF4EFF4;
 
         ScallopedClockView(Context context) {
             super(context);
             mFillPaint.setStyle(Paint.Style.FILL);
-            mFillPaint.setColor(0xE01D1B24);
-
             mStrokePaint.setStyle(Paint.Style.STROKE);
-            mStrokePaint.setStrokeWidth(1.2f);
-            mStrokePaint.setColor(ThemeManager.OUTLINE_GLASS);
-
-            mHourPaint.setStyle(Paint.Style.STROKE);
-            mHourPaint.setStrokeCap(Paint.Cap.ROUND);
-            mHourPaint.setStrokeWidth(4.5f);
-
-            mMinPaint.setStyle(Paint.Style.STROKE);
-            mMinPaint.setStrokeCap(Paint.Cap.ROUND);
-            mMinPaint.setStrokeWidth(3.2f);
-
-            mPinPaint.setStyle(Paint.Style.FILL);
-
-            mTickPaint.setStyle(Paint.Style.FILL);
-            mTickPaint.setColor(0x66F4EFF4);
         }
 
         void setColors(int surface, int accent, int ink) {
-            mFillPaint.setColor((surface & 0x00FFFFFF) | 0xE6000000);
-            mHourPaint.setColor(ink);
-            mMinPaint.setColor(accent);
-            mPinPaint.setColor(accent);
+            mFaceColor = (surface & 0x00FFFFFF) | 0xE6000000;
+            mAccentColor = accent;
+            mInkColor = ink;
             invalidate();
         }
 
         void setTime(int hour, int minute) {
-            mHour = hour;
-            mMinute = minute;
             invalidate();
-        }
-
-        private void rebuildPath(int w, int h) {
-            mPath.reset();
-            float cx = w / 2f;
-            float cy = h / 2f;
-            float baseR = Math.min(w, h) * 0.43f;
-            float amp = Math.min(w, h) * 0.045f;
-            int samples = 96;
-            for (int i = 0; i <= samples; i++) {
-                double theta = (2.0 * Math.PI * i) / samples;
-                double r = baseR + amp * Math.cos(12.0 * theta);
-                float x = cx + (float) (r * Math.cos(theta));
-                float y = cy + (float) (r * Math.sin(theta));
-                if (i == 0) mPath.moveTo(x, y);
-                else mPath.lineTo(x, y);
-            }
-            mPath.close();
-            mLastW = w;
-            mLastH = h;
         }
 
         @Override
@@ -359,37 +315,11 @@ final class PixelWidgetHost extends LinearLayout {
             int w = getWidth();
             int h = getHeight();
             if (w <= 0 || h <= 0) return;
-            if (w != mLastW || h != mLastH) rebuildPath(w, h);
-
             float cx = w / 2f;
             float cy = h / 2f;
-            float dialR = Math.min(w, h) * 0.36f;
-
-            canvas.drawPath(mPath, mFillPaint);
-            canvas.drawPath(mPath, mStrokePaint);
-
-            // 4 subtle cardinal dot ticks
-            for (int i = 0; i < 4; i++) {
-                double ang = Math.toRadians(i * 90 - 90);
-                float tx = cx + (float) Math.cos(ang) * dialR * 0.88f;
-                float ty = cy + (float) Math.sin(ang) * dialR * 0.88f;
-                canvas.drawCircle(tx, ty, 1.3f, mTickPaint);
-            }
-
-            // Hour hand
-            double hAng = Math.toRadians(((mHour % 12) + mMinute / 60.0) * 30.0 - 90.0);
-            float hx = cx + (float) Math.cos(hAng) * (dialR * 0.56f);
-            float hy = cy + (float) Math.sin(hAng) * (dialR * 0.56f);
-            canvas.drawLine(cx, cy, hx, hy, mHourPaint);
-
-            // Minute hand
-            double mAng = Math.toRadians(mMinute * 6.0 - 90.0);
-            float mx = cx + (float) Math.cos(mAng) * (dialR * 0.82f);
-            float my = cy + (float) Math.sin(mAng) * (dialR * 0.82f);
-            canvas.drawLine(cx, cy, mx, my, mMinPaint);
-
-            // Center pin
-            canvas.drawCircle(cx, cy, 3.0f, mPinPaint);
+            float outerR = Math.min(w, h) * 0.46f;
+            ScallopedClockRenderer.draw(canvas, mPath, mFillPaint, mStrokePaint, mTextPaint,
+                    cx, cy, outerR, mFaceColor, mAccentColor, mInkColor, Calendar.getInstance());
         }
     }
 }

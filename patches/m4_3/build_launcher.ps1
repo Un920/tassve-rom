@@ -53,6 +53,12 @@ if (Test-Path $M46bPy) {
     & python $M46bPy $GenResDir launcher
     if ($LASTEXITCODE -ne 0) { throw "gen_m4_6b_assets.py launcher failed" }
 }
+# Overlay M4.7B authentic Lawnicons/Pixel icons & 5 Material You dark wallpapers
+$M47bPy = Join-Path (Split-Path -Parent $ScriptDir) 'm4_7b\gen_m4_7b_assets.py'
+if (Test-Path $M47bPy) {
+    & python $M47bPy $GenResDir
+    if ($LASTEXITCODE -ne 0) { throw "gen_m4_7b_assets.py failed" }
+}
 
 # Stage combined res dir inside build work folder (keeps git clean of PNGs)
 Copy-Item -Path (Join-Path $SrcDir 'res\*') -Destination (Join-Path $BuildDir 'res') -Recurse -Force

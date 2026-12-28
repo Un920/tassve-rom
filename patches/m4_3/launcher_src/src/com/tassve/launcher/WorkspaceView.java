@@ -44,6 +44,8 @@ final class WorkspaceView extends View {
         void onScrollProgress(float pageOffset, int pageCount);
         void onLayoutModified();
         void onWidgetTap(WidgetItem widget);
+        boolean onTryDropToDock(int pageIdx, AppItem item, float rawX, float rawY);
+        void onDragOverlayChanged(boolean active, float rawX, float rawY);
     }
 
     private final LayoutStore mStore;
@@ -338,6 +340,11 @@ final class WorkspaceView extends View {
                 page.remove(mDragItem);
                 mStore.save();
                 if (mCallbacks != null) mCallbacks.onLayoutModified();
+            } else if (y > getHeight() - 4f && mCallbacks != null) {
+                // Dragged down into the unlocked dock region!
+                int[] loc = new int[2];
+                getLocationOnScreen(loc);
+                mCallbacks.onTryDropToDock(mDragFromPage, mDragItem, loc[0] + x, loc[1] + y);
             } else {
                 int[] cr = cellAt(x, y);
                 int targetSlot = cr[1] * LayoutStore.COLS + cr[0];
@@ -439,37 +446,10 @@ final class WorkspaceView extends View {
         } else if (WidgetItem.TYPE_SCALLOPED_CLOCK.equals(wt.type)) {
             float cx = r.centerX();
             float cy = r.centerY();
-            float baseR = Math.min(r.width(), r.height()) * 0.40f;
-            float amp = baseR * 0.11f;
-            mScallopPath.reset();
-            for (int i = 0; i <= 72; i++) {
-                double th = 2.0 * Math.PI * i / 72.0;
-                double rad = baseR + amp * Math.cos(12.0 * th);
-                float px = cx + (float) (rad * Math.cos(th));
-                float py = cy + (float) (rad * Math.sin(th));
-                if (i == 0) mScallopPath.moveTo(px, py);
-                else mScallopPath.lineTo(px, py);
-            }
-            mScallopPath.close();
-            mPillPaint.setColor(mTheme.accentTonalSurface(0xE61D1B24, 0.22f));
-            canvas.drawPath(mScallopPath, mPillPaint);
-            mStrokePaint.setColor(0x55FFFFFF);
-            mStrokePaint.setStrokeWidth(1.2f);
-            canvas.drawPath(mScallopPath, mStrokePaint);
-
-            double hAng = Math.toRadians(((cal.get(Calendar.HOUR) % 12) + cal.get(Calendar.MINUTE) / 60.0) * 30.0 - 90.0);
-            mStrokePaint.setColor(ThemeManager.INK_PRIMARY);
-            mStrokePaint.setStrokeWidth(4.0f);
-            mStrokePaint.setStrokeCap(Paint.Cap.ROUND);
-            canvas.drawLine(cx, cy, cx + (float) Math.cos(hAng) * baseR * 0.50f, cy + (float) Math.sin(hAng) * baseR * 0.50f, mStrokePaint);
-
-            double mAng = Math.toRadians(cal.get(Calendar.MINUTE) * 6.0 - 90.0);
-            mStrokePaint.setColor(mTheme.accentColor);
-            mStrokePaint.setStrokeWidth(2.8f);
-            canvas.drawLine(cx, cy, cx + (float) Math.cos(mAng) * baseR * 0.76f, cy + (float) Math.sin(mAng) * baseR * 0.76f, mStrokePaint);
-
-            mPillPaint.setColor(mTheme.accentColor);
-            canvas.drawCircle(cx, cy, 3f, mPillPaint);
+            float outerR = Math.min(r.width(), r.height()) * 0.45f;
+            int face = mTheme.accentTonalSurface(0xE8242030, 0.24f);
+            ScallopedClockRenderer.draw(canvas, mScallopPath, mPillPaint, mStrokePaint,
+                    mTextPaint, cx, cy, outerR, face, mTheme.accentColor, ThemeManager.INK_PRIMARY, cal);
         } else if (WidgetItem.TYPE_AT_A_GLANCE.equals(wt.type)) {
             mTextPaint.setTextAlign(Paint.Align.LEFT);
             mTextPaint.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
@@ -708,6 +688,20 @@ final class WorkspaceView extends View {
             }
         }
         return null;
+    }
+
+    /** Converts screen coordinates into a workspace cell (col, row). */
+    int[] cellAtScreen(float rawX, float rawY) {
+        int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        return cellAt(rawX - loc[0], rawY - loc[1]);
+    }
+
+    boolean isScreenPointInside(float rawX, float rawY) {
+        int[] loc = new int[2];
+        getLocationOnScreen(loc);
+        return rawY >= loc[1] && rawY <= loc[1] + getHeight()
+                && rawX >= loc[0] && rawX <= loc[0] + getWidth();
     }
 
     private void recycleVelocity() {

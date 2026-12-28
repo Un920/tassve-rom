@@ -96,12 +96,12 @@ final class LayoutStore {
             if (pages.isEmpty()) addPage();
             while (widgets.size() < pages.size()) widgets.add(new ArrayList<WidgetItem>());
             if (mainPage < 0 || mainPage >= pages.size()) mainPage = 0;
-            // Reseed if dock/page0 dropped replaced legacy packages (e.g. M4.6B upgrade)
+            // Only reseed if this is a genuinely pre-widgets layout (never wipe user dock/page edits!)
             boolean anyWidget = false;
             for (List<WidgetItem> wl : widgets) {
                 if (!wl.isEmpty()) { anyWidget = true; break; }
             }
-            if ((!anyWidget && !mFileContainsWidgetsKey()) || dock.size() < DOCK_SLOTS || pages.get(0).size() < 6) {
+            if (!anyWidget && !mFileContainsWidgetsKey()) {
                 seedDefault(installed, byPkg);
                 save();
             }
@@ -471,5 +471,113 @@ final class LayoutStore {
             }
         }
         return -1;
+    }
+
+    /** Reorder an item within the 4-slot dock. */
+    void reorderDock(int fromIdx, int toIdx) {
+        if (fromIdx < 0 || fromIdx >= dock.size() || toIdx < 0 || toIdx >= dock.size() || fromIdx == toIdx) {
+            return;
+        }
+        AppItem moved = dock.remove(fromIdx);
+        dock.add(toIdx, moved);
+        for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
+        save();
+    }
+
+    /** Remove an item from the dock (leaving remaining items compacted & persistent). */
+    void removeFromDock(int dockIdx) {
+        if (dockIdx < 0 || dockIdx >= dock.size()) return;
+        dock.remove(dockIdx);
+        for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
+        save();
+    }
+
+    /** Drop a page icon onto a dock slot (inserting if free, or swapping with existing dock icon). */
+    void dropPageItemToDock(int pageIdx, AppItem pageItem, int targetDockIdx) {
+        if (pageIdx < 0 || pageIdx >= pages.size() || pageItem == null) return;
+        List<AppItem> page = pages.get(pageIdx);
+        int origSlot = pageItem.slot;
+        if (targetDockIdx < 0) targetDockIdx = dock.size();
+        if (targetDockIdx >= DOCK_SLOTS) targetDockIdx = DOCK_SLOTS - 1;
+
+        if (dock.size() < DOCK_SLOTS && targetDockIdx >= dock.size()) {
+            page.remove(pageItem);
+            dock.add(pageItem.copyWithSlot(dock.size()));
+        } else if (targetDockIdx < dock.size()) {
+            AppItem displaced = dock.get(targetDockIdx);
+            dock.set(targetDockIdx, pageItem.copyWithSlot(targetDockIdx));
+            int idx = page.indexOf(pageItem);
+            if (idx >= 0) {
+                page.set(idx, displaced.copyWithSlot(origSlot));
+            }
+        } else {
+            return;
+        }
+        for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
+        save();
+    }
+
+    /** Drag a dock icon out onto a workspace page slot (swaps if occupied by icon, moves if free). */
+    boolean moveDockItemToPage(int dockIdx, int pageIdx, int col, int row) {
+        if (dockIdx < 0 || dockIdx >= dock.size() || pageIdx < 0 || pageIdx >= pages.size()) return false;
+        if (col < 0 || col >= COLS || row < 0 || row >= ROWS) return false;
+        AppItem dockItem = dock.get(dockIdx);
+        int targetSlot = row * COLS + col;
+        List<AppItem> page = pages.get(pageIdx);
+
+        // Reject drop directly onto a widget
+        if (pageIdx < widgets.size()) {
+            for (WidgetItem w : widgets.get(pageIdx)) {
+                if (w.occupies(col, row)) return false;
+            }
+        }
+
+        // Swap if another app icon occupies the target cell
+        for (int i = 0; i < page.size(); i++) {
+            AppItem occ = page.get(i);
+            if (occ.slot == targetSlot) {
+                page.set(i, dockItem.copyWithSlot(targetSlot));
+                dock.set(dockIdx, occ.copyWithSlot(dockIdx));
+                save();
+                return true;
+            }
+        }
+
+        // Free cell: move out of dock onto page
+        dock.remove(dockIdx);
+        for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
+        page.add(dockItem.copyWithSlot(targetSlot));
+        save();
+        return true;
+    }
+
+    /** Drop an app from the drawer directly onto a dock slot (replaces or inserts). */
+    void dropDrawerItemToDock(AppItem item, int targetDockIdx) {
+        if (item == null) return;
+        for (AppItem d : dock) {
+            if (d.packageName.equals(item.packageName) && d.className.equals(item.className)) {
+                return;
+            }
+        }
+        if (dock.size() < DOCK_SLOTS) {
+            int pos = Math.max(0, Math.min(dock.size(), targetDockIdx));
+            dock.add(pos, item.copyWithSlot(pos));
+        } else {
+            int pos = Math.max(0, Math.min(DOCK_SLOTS - 1, targetDockIdx));
+            dock.set(pos, item.copyWithSlot(pos));
+        }
+        for (int i = 0; i < dock.size(); i++) dock.get(i).slot = i;
+        save();
+    }
+
+    /** Drop an app from the drawer directly onto a workspace cell (or nearest free slot). */
+    int dropDrawerItemToPage(AppItem item, int pageIdx, int col, int row) {
+        if (pageIdx < 0 || pageIdx >= pages.size()) pageIdx = 0;
+        if (isCellFree(pageIdx, col, row, null, null)) {
+            pages.get(pageIdx).add(item.copyWithSlot(row * COLS + col));
+            save();
+            return pageIdx;
+        }
+        return addItemToPage(item, pageIdx, MAX_SLOTS);
     }
 }
