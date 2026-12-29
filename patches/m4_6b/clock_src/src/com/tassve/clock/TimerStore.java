@@ -7,6 +7,10 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.RemoteViews;
 
 import java.util.Locale;
 
@@ -74,6 +78,7 @@ final class TimerStore {
         saveRaw(ctx, true, true, false, durationMs, durationMs, endWall, label == null ? "Timer" : label);
         scheduleExpiry(ctx, endWall);
         showOngoingNotification(ctx);
+        TimerTickService.ensureRunning(ctx);
         notifyChanged(ctx);
     }
 
@@ -83,6 +88,7 @@ final class TimerStore {
         long rem = Math.max(1000L, s.endWallMs - System.currentTimeMillis());
         saveRaw(ctx, true, false, false, s.totalMs, rem, 0L, s.label);
         cancelExpiry(ctx);
+        TimerTickService.stop(ctx);
         showOngoingNotification(ctx);
         notifyChanged(ctx);
     }
@@ -95,6 +101,7 @@ final class TimerStore {
         saveRaw(ctx, true, true, false, Math.max(s.totalMs, rem), rem, endWall, s.label);
         scheduleExpiry(ctx, endWall);
         showOngoingNotification(ctx);
+        TimerTickService.ensureRunning(ctx);
         notifyChanged(ctx);
     }
 
@@ -108,6 +115,7 @@ final class TimerStore {
             cancelNotif(ctx);
             scheduleExpiry(ctx, endWall);
             showOngoingNotification(ctx);
+            TimerTickService.ensureRunning(ctx);
             ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
         } else if (s.running) {
             long endWall = Math.max(System.currentTimeMillis(), s.endWallMs) + 60000L;
@@ -115,6 +123,7 @@ final class TimerStore {
             saveRaw(ctx, true, true, false, total, endWall - System.currentTimeMillis(), endWall, s.label);
             scheduleExpiry(ctx, endWall);
             showOngoingNotification(ctx);
+            TimerTickService.ensureRunning(ctx);
         } else {
             long rem = s.remainMs + 60000L;
             long total = Math.max(s.totalMs + 60000L, rem);
@@ -129,6 +138,7 @@ final class TimerStore {
         if (!s.active) return;
         AlarmKlaxon.stop();
         cancelExpiry(ctx);
+        TimerTickService.stop(ctx);
         cancelNotif(ctx);
         saveRaw(ctx, true, false, false, s.totalMs, s.totalMs, 0L, s.label);
         ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
@@ -138,6 +148,7 @@ final class TimerStore {
     static void clear(Context ctx) {
         AlarmKlaxon.stop();
         cancelExpiry(ctx);
+        TimerTickService.stop(ctx);
         cancelNotif(ctx);
         saveRaw(ctx, false, false, false, 0L, 0L, 0L, "Timer");
         ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
@@ -145,6 +156,7 @@ final class TimerStore {
     }
 
     static void markExpired(Context ctx) {
+        TimerTickService.stop(ctx);
         State s = load(ctx);
         long endWall = s.endWallMs > 0L ? s.endWallMs : System.currentTimeMillis();
         saveRaw(ctx, true, false, true, s.totalMs > 0L ? s.totalMs : 60000L, 0L, endWall, s.label);
@@ -155,14 +167,23 @@ final class TimerStore {
         State s = load(ctx);
         if (s.active && s.running && !s.expired) {
             scheduleExpiry(ctx, s.endWallMs);
+            TimerTickService.ensureRunning(ctx);
         }
+    }
+
+    static int loadAccent(Context ctx) {
+        try {
+            String a = Settings.System.getString(ctx.getContentResolver(), "tassve_accent_color");
+            if (a != null && a.trim().length() > 0) return Color.parseColor(a.trim());
+        } catch (Throwable ignored) {}
+        return 0xFFD0BCFF;
     }
 
     static void showOngoingNotification(Context ctx) {
         State s = load(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        if (!s.active || s.expired) { return; }
+        if (!s.active || s.expired) return;
 
         Intent open = new Intent(ctx, ClockActivity.class);
         open.setAction("android.intent.action.SHOW_TIMERS");
@@ -173,22 +194,31 @@ final class TimerStore {
         PendingIntent plusPi = broadcastPi(ctx, ACTION_TIMER_PLUS_ONE, NOTIF_ID + 2);
         PendingIntent stopPi = broadcastPi(ctx, ACTION_TIMER_STOP, NOTIF_ID + 3);
 
-        Notification.Builder b = new Notification.Builder(ctx)
+        RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.notif_timer);
+        rv.setTextViewText(R.id.tassve_notif_timer_label, s.running ? "Timer" : "Timer paused");
+        rv.setTextColor(R.id.tassve_notif_timer_label, 0xFFB5B0C0);
+        rv.setTextViewText(R.id.tassve_notif_timer_time, formatDuration(Math.max(0L, s.currentDeltaMs())));
+        rv.setTextColor(R.id.tassve_notif_timer_time, s.running ? 0xFFF4EFF4 : 0xFFB5B0C0);
+        rv.setViewVisibility(R.id.tassve_notif_btn_toggle, View.VISIBLE);
+        rv.setTextViewText(R.id.tassve_notif_btn_toggle, s.running ? "Pause" : "Resume");
+        rv.setTextColor(R.id.tassve_notif_btn_plus, loadAccent(ctx));
+        rv.setOnClickPendingIntent(R.id.tassve_notif_btn_toggle, togglePi);
+        rv.setOnClickPendingIntent(R.id.tassve_notif_btn_plus, plusPi);
+        rv.setOnClickPendingIntent(R.id.tassve_notif_btn_stop, stopPi);
+
+        Notification n = new Notification.Builder(ctx)
                 .setSmallIcon(R.drawable.stat_notify_timer)
                 .setContentTitle(s.running ? "Timer" : "Timer paused")
                 .setContentText(formatDuration(Math.max(0L, s.currentDeltaMs())))
                 .setOngoing(s.running)
+                .setOnlyAlertOnce(true)
                 .setPriority(Notification.PRIORITY_LOW)
                 .setContentIntent(openPi)
-                .addAction(s.running ? R.drawable.ic_pause : R.drawable.ic_play,
-                        s.running ? "Pause" : "Resume", togglePi)
-                .addAction(R.drawable.ic_notif_plus, "+1:00", plusPi)
-                .addAction(R.drawable.ic_notif_stop, "Delete", stopPi);
-
-        if (s.running && s.endWallMs > System.currentTimeMillis()) {
-            b.setWhen(s.endWallMs).setShowWhen(true).setUsesChronometer(false);
-        }
-        nm.notify(NOTIF_ID, b.build());
+                .setShowWhen(false)
+                .build();
+        n.contentView = rv;
+        n.bigContentView = rv;
+        nm.notify(NOTIF_ID, n);
     }
 
     static void cancelNotif(Context ctx) {

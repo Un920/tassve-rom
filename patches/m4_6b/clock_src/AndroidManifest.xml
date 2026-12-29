@@ -83,5 +83,7 @@
                 <action android:name="android.intent.action.TIMEZONE_CHANGED" />
             </intent-filter>
         </receiver>
+
+        <service android:name=".TimerTickService" android:exported="false" />
     </application>
 </manifest>

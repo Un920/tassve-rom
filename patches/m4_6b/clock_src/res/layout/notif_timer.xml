@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/tassve_notif_timer_root"
+    android:orientation="vertical"
+    android:layout_width="fill_parent"
+    android:layout_height="wrap_content"
+    android:paddingLeft="10px"
+    android:paddingRight="10px"
+    android:paddingTop="8px"
+    android:paddingBottom="8px">
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:layout_width="fill_parent"
+        android:layout_height="wrap_content">
+
+        <ImageView
+            android:id="@+id/tassve_notif_timer_icon"
+            android:layout_width="24px"
+            android:layout_height="24px"
+            android:padding="5px"
+            android:background="@drawable/notif_badge_bg"
+            android:src="@drawable/stat_notify_timer"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/tassve_notif_timer_label"
+            android:layout_width="0px"
+            android:layout_weight="1"
+            android:layout_height="wrap_content"
+            android:layout_marginLeft="8px"
+            android:text="Timer"
+            android:textColor="#FFB5B0C0"
+            android:textSize="10.5px"
+            android:singleLine="true"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif" />
+
+        <TextView
+            android:id="@+id/tassve_notif_timer_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="00:00"
+            android:textColor="#FFF4EFF4"
+            android:textSize="16px"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="fill_parent"
+        android:layout_height="23px"
+        android:layout_marginTop="7px">
+
+        <TextView
+            android:id="@+id/tassve_notif_btn_toggle"
+            android:layout_width="0px"
+            android:layout_weight="1"
+            android:layout_height="fill_parent"
+            android:layout_marginRight="5px"
+            android:gravity="center"
+            android:background="@drawable/notif_pill_bg"
+            android:text="Pause"
+            android:textColor="#FFF4EFF4"
+            android:textSize="9.5px"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif" />
+
+        <TextView
+            android:id="@+id/tassve_notif_btn_plus"
+            android:layout_width="0px"
+            android:layout_weight="1"
+            android:layout_height="fill_parent"
+            android:layout_marginRight="5px"
+            android:gravity="center"
+            android:background="@drawable/notif_pill_bg"
+            android:text="+1:00"
+            android:textColor="#FFD0BCFF"
+            android:textSize="9.5px"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif" />
+
+        <TextView
+            android:id="@+id/tassve_notif_btn_stop"
+            android:layout_width="0px"
+            android:layout_weight="1"
+            android:layout_height="fill_parent"
+            android:gravity="center"
+            android:background="@drawable/notif_pill_bg"
+            android:text="Stop"
+            android:textColor="#FFF28B82"
+            android:textSize="9.5px"
+            android:textStyle="bold"
+            android:singleLine="true"
+            android:includeFontPadding="false"
+            android:fontFamily="sans-serif" />
+    </LinearLayout>
+</LinearLayout>

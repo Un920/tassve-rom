@@ -12,12 +12,10 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -64,12 +62,13 @@ public final class TimerAlertActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        AlarmWakeLock.acquireScreen(this);
+        super.onCreate(savedInstanceState);
 
         AlarmKlaxon.start(this);
 
@@ -80,7 +79,7 @@ public final class TimerAlertActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(WINDOW);
-        root.setPadding(16, 30, 16, 20);
+        root.setPadding(16, 24, 16, 20);
 
         FrameLayout badgeWrap = new FrameLayout(this);
         mHalo = new View(this);
@@ -93,7 +92,7 @@ public final class TimerAlertActivity extends Activity {
         ic.setColorFilter(CORAL, PorterDuff.Mode.SRC_IN);
         core.addView(ic, new FrameLayout.LayoutParams(24, 24, Gravity.CENTER));
         badgeWrap.addView(core, new FrameLayout.LayoutParams(44, 44, Gravity.CENTER));
-        root.addView(badgeWrap, new LinearLayout.LayoutParams(68, 68));
+        root.addView(badgeWrap, new LinearLayout.LayoutParams(78, 78));
 
         TextView title = new TextView(this);
         title.setText("Timer finished");
@@ -117,10 +116,10 @@ public final class TimerAlertActivity extends Activity {
 
         root.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
-        TextView plusBtn = makePill("+1:00", 13f, bold, PILL, PILL_PRS, INK, 20f);
-        attachPressScale(plusBtn);
+        M3PillView plusBtn = new M3PillView(this, "+1:00", 13f, bold, INK, PILL, PILL_PRS, 20f);
         plusBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                AlarmWakeLock.release();
                 TimerStore.plusOneMinute(TimerAlertActivity.this);
                 finish();
             }
@@ -130,10 +129,10 @@ public final class TimerAlertActivity extends Activity {
         plp.bottomMargin = 10;
         root.addView(plusBtn, plp);
 
-        TextView stopBtn = makePill("Stop", 13.5f, bold, STOP_RED, STOP_RED_PRS, 0xFFFFFFFF, 22f);
-        attachPressScale(stopBtn);
+        M3PillView stopBtn = new M3PillView(this, "Stop", 13.5f, bold, 0xFFFFFFFF, STOP_RED, STOP_RED_PRS, 22f);
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
+                AlarmWakeLock.release();
                 TimerStore.clear(TimerAlertActivity.this);
                 finish();
             }
@@ -143,6 +142,13 @@ public final class TimerAlertActivity extends Activity {
 
         setContentView(root);
         startPulse();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        AlarmWakeLock.acquireScreen(this);
+        AlarmKlaxon.start(this);
     }
 
     @Override
@@ -168,6 +174,7 @@ public final class TimerAlertActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (mPulse != null) { mPulse.cancel(); mPulse = null; }
+        AlarmWakeLock.release();
         super.onDestroy();
     }
 
@@ -186,35 +193,6 @@ public final class TimerAlertActivity extends Activity {
         mPulse.setRepeatMode(ValueAnimator.REVERSE);
         mPulse.setInterpolator(new DecelerateInterpolator(1.4f));
         mPulse.start();
-    }
-
-    private void attachPressScale(final View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View view, MotionEvent ev) {
-                int act = ev.getActionMasked();
-                if (act == MotionEvent.ACTION_DOWN) view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60L).start();
-                else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL)
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start();
-                return false;
-            }
-        });
-    }
-
-    private TextView makePill(String txt, float px, Typeface tf, int n, int p, int ink, float r) {
-        TextView tv = new TextView(this);
-        tv.setText(txt);
-        tv.setTypeface(tf);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
-        tv.setTextColor(ink);
-        tv.setGravity(Gravity.CENTER);
-        tv.setIncludeFontPadding(false);
-        StateListDrawable s = new StateListDrawable();
-        GradientDrawable gp = new GradientDrawable(); gp.setColor(p); gp.setCornerRadius(r);
-        GradientDrawable gn = new GradientDrawable(); gn.setColor(n); gn.setCornerRadius(r);
-        s.addState(new int[] { android.R.attr.state_pressed }, gp);
-        s.addState(new int[] {}, gn);
-        tv.setBackground(s);
-        return tv;
     }
 
     private static GradientDrawable oval(int col) {

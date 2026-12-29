@@ -14,14 +14,12 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -74,12 +72,13 @@ public final class AlarmAlertActivity extends Activity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        super.onCreate(savedInstanceState);
         Window w = getWindow();
         w.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
                 | WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD
                 | WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
                 | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        AlarmWakeLock.acquireScreen(this);
+        super.onCreate(savedInstanceState);
 
         readIntent(getIntent());
         loadAccent();
@@ -92,9 +91,9 @@ public final class AlarmAlertActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(WINDOW);
-        root.setPadding(16, 22, 16, 18);
+        root.setPadding(16, 16, 16, 18);
 
-        // Pulsing Pixel alarm halo + icon
+        // Pulsing Pixel alarm halo + icon (78px wrap accommodates 62 * 1.24 = 76.9px pulse)
         FrameLayout badgeWrap = new FrameLayout(this);
         mHalo = new View(this);
         mHalo.setBackground(oval(mix(WINDOW, mAccent, 0.25f)));
@@ -106,7 +105,7 @@ public final class AlarmAlertActivity extends Activity {
         ic.setColorFilter(mAccent, PorterDuff.Mode.SRC_IN);
         core.addView(ic, new FrameLayout.LayoutParams(24, 24, Gravity.CENTER));
         badgeWrap.addView(core, new FrameLayout.LayoutParams(44, 44, Gravity.CENTER));
-        root.addView(badgeWrap, new LinearLayout.LayoutParams(68, 68));
+        root.addView(badgeWrap, new LinearLayout.LayoutParams(78, 78));
 
         // Big bold digital clock
         mClockView = new TextView(this);
@@ -141,9 +140,8 @@ public final class AlarmAlertActivity extends Activity {
 
         root.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
-        // Pixel M3 Expressive stacked wide pill buttons: Snooze (+10m) & Stop
-        TextView snoozeBtn = makePill("Snooze  \u00b7  10m", 12f, bold, PILL, PILL_PRS, INK, 19f);
-        attachPressScale(snoozeBtn);
+        // Pixel M3 Expressive stacked wide pill buttons: Snooze (+10m) & Stop (pure-Canvas pills)
+        M3PillView snoozeBtn = new M3PillView(this, "Snooze  \u00b7  10m", 12f, bold, INK, PILL, PILL_PRS, 19f);
         snoozeBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doSnooze(); }
         });
@@ -152,8 +150,7 @@ public final class AlarmAlertActivity extends Activity {
         slp.bottomMargin = 8;
         root.addView(snoozeBtn, slp);
 
-        TextView stopBtn = makePill("Stop", 13f, bold, STOP_RED, STOP_RED_PRS, 0xFFFFFFFF, 20f);
-        attachPressScale(stopBtn);
+        M3PillView stopBtn = new M3PillView(this, "Stop", 13f, bold, 0xFFFFFFFF, STOP_RED, STOP_RED_PRS, 20f);
         stopBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { doStop(); }
         });
@@ -168,6 +165,7 @@ public final class AlarmAlertActivity extends Activity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        AlarmWakeLock.acquireScreen(this);
         setIntent(intent);
         readIntent(intent);
         AlarmKlaxon.start(this);
@@ -197,6 +195,7 @@ public final class AlarmAlertActivity extends Activity {
     @Override
     protected void onDestroy() {
         if (mPulse != null) { mPulse.cancel(); mPulse = null; }
+        AlarmWakeLock.release();
         super.onDestroy();
     }
 
@@ -214,6 +213,7 @@ public final class AlarmAlertActivity extends Activity {
 
     private void doSnooze() {
         AlarmKlaxon.stop();
+        AlarmWakeLock.release();
         cancelNotif();
         AlarmReceiver.scheduleSnooze(this, mAlarmId, mLabel);
         finish();
@@ -221,6 +221,7 @@ public final class AlarmAlertActivity extends Activity {
 
     private void doStop() {
         AlarmKlaxon.stop();
+        AlarmWakeLock.release();
         cancelNotif();
         finish();
     }
@@ -259,35 +260,6 @@ public final class AlarmAlertActivity extends Activity {
             String o = Settings.System.getString(cr, "tassve_accent_on_color");
             if (o != null && o.length() > 0) mAccentOn = Color.parseColor(o.trim());
         } catch (Throwable ignored) {}
-    }
-
-    private void attachPressScale(final View v) {
-        v.setOnTouchListener(new View.OnTouchListener() {
-            @Override public boolean onTouch(View view, MotionEvent ev) {
-                int act = ev.getActionMasked();
-                if (act == MotionEvent.ACTION_DOWN) view.animate().scaleX(0.95f).scaleY(0.95f).setDuration(60L).start();
-                else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL)
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(120L).start();
-                return false;
-            }
-        });
-    }
-
-    private TextView makePill(String txt, float px, Typeface tf, int n, int p, int ink, float r) {
-        TextView tv = new TextView(this);
-        tv.setText(txt);
-        tv.setTypeface(tf);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
-        tv.setTextColor(ink);
-        tv.setGravity(Gravity.CENTER);
-        tv.setIncludeFontPadding(false);
-        StateListDrawable s = new StateListDrawable();
-        GradientDrawable gp = new GradientDrawable(); gp.setColor(p); gp.setCornerRadius(r);
-        GradientDrawable gn = new GradientDrawable(); gn.setColor(n); gn.setCornerRadius(r);
-        s.addState(new int[] { android.R.attr.state_pressed }, gp);
-        s.addState(new int[] {}, gn);
-        tv.setBackground(s);
-        return tv;
     }
 
     private static GradientDrawable oval(int col) {
