@@ -408,8 +408,28 @@ def patch_smali():
     if call not in t:
         assert marker in t, "BaseStatusBar.inflateViews setBigContentView marker not found"
         t = t.replace(marker, marker + "\n\n" + call, 1)
+    # 6b. Disable KitKat's applyLegacyRowBackground() so custom RemoteViews keep mp_notif_card_sel (18dp rounded, 10dp inset).
+    legacy_m = re.search(r'\.method protected applyLegacyRowBackground\(Landroid/service/notification/StatusBarNotification;Landroid/view/View;\)V.*?\.end method', t, flags=re.S)
+    if legacy_m:
+        t = t[:legacy_m.start()] + """.method protected applyLegacyRowBackground(Landroid/service/notification/StatusBarNotification;Landroid/view/View;)V
+    .registers 3
+    .param p1, "sbn"    # Landroid/service/notification/StatusBarNotification;
+    .param p2, "content"    # Landroid/view/View;
+
+    return-void
+.end method""" + t[legacy_m.end():]
+    # 6c. Re-apply M3 notification styling after RemoteViews.reapply() on every live update/tick.
+    upd_marker = "    :cond_28\n    invoke-virtual {p2}, Landroid/service/notification/StatusBarNotification;->getNotification()Landroid/app/Notification;"
+    upd_call = (
+        "    :cond_28\n"
+        "    iget-object v4, p1, Lcom/android/systemui/statusbar/NotificationData$Entry;->row:Lcom/android/systemui/statusbar/ExpandableNotificationRow;\n\n"
+        "    invoke-static {v4}, Lcom/android/systemui/tassve/MiniPixelController;->styleNotificationRow(Landroid/view/View;)V\n\n"
+        "    invoke-virtual {p2}, Landroid/service/notification/StatusBarNotification;->getNotification()Landroid/app/Notification;"
+    )
+    if "updateNotificationViews" in t and "styleNotificationRow(Landroid/view/View;)V" not in t.split(".method private updateNotificationViews", 1)[1][:3000]:
+        t = t.replace(upd_marker, upd_call, 1)
     write(p, t)
-    print("BaseStatusBar.inflateViews -> styleNotificationRow(row v21) OK")
+    print("BaseStatusBar.inflateViews/applyLegacyRowBackground/updateNotificationViews OK")
 
     # 7. RecentsPanelView.smali:
     #    a) Replace setImageDrawable with BitmapShader rounded full-bleed drawable!

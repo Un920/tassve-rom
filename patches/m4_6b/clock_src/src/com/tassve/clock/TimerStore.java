@@ -179,6 +179,14 @@ final class TimerStore {
         return 0xFFD0BCFF;
     }
 
+    static int loadAccentOn(Context ctx) {
+        try {
+            String a = Settings.System.getString(ctx.getContentResolver(), "tassve_accent_on_color");
+            if (a != null && a.trim().length() > 0) return Color.parseColor(a.trim());
+        } catch (Throwable ignored) {}
+        return 0xFF381E72;
+    }
+
     static void showOngoingNotification(Context ctx) {
         State s = load(ctx);
         NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -194,14 +202,27 @@ final class TimerStore {
         PendingIntent plusPi = broadcastPi(ctx, ACTION_TIMER_PLUS_ONE, NOTIF_ID + 2);
         PendingIntent stopPi = broadcastPi(ctx, ACTION_TIMER_STOP, NOTIF_ID + 3);
 
+        int accent = loadAccent(ctx);
+        int accentOn = loadAccentOn(ctx);
+
         RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.notif_timer);
         rv.setTextViewText(R.id.tassve_notif_timer_label, s.running ? "Timer" : "Timer paused");
         rv.setTextColor(R.id.tassve_notif_timer_label, 0xFFB5B0C0);
         rv.setTextViewText(R.id.tassve_notif_timer_time, formatDuration(Math.max(0L, s.currentDeltaMs())));
         rv.setTextColor(R.id.tassve_notif_timer_time, s.running ? 0xFFF4EFF4 : 0xFFB5B0C0);
+
+        // Primary action: Pause/Resume in active accent with dark on-accent text.
         rv.setViewVisibility(R.id.tassve_notif_btn_toggle, View.VISIBLE);
-        rv.setTextViewText(R.id.tassve_notif_btn_toggle, s.running ? "Pause" : "Resume");
-        rv.setTextColor(R.id.tassve_notif_btn_plus, loadAccent(ctx));
+        rv.setInt(R.id.tassve_notif_btn_toggle_bg, "setColorFilter", accent);
+        rv.setTextViewText(R.id.tassve_notif_btn_toggle_txt, s.running ? "Pause" : "Resume");
+        rv.setTextColor(R.id.tassve_notif_btn_toggle_txt, accentOn);
+
+        // Secondary actions: matching tonal #2B2933 pills with uniform crisp light text.
+        rv.setInt(R.id.tassve_notif_btn_plus_bg, "setColorFilter", 0xFF2B2933);
+        rv.setTextColor(R.id.tassve_notif_btn_plus_txt, 0xFFF4EFF4);
+        rv.setInt(R.id.tassve_notif_btn_stop_bg, "setColorFilter", 0xFF2B2933);
+        rv.setTextColor(R.id.tassve_notif_btn_stop_txt, 0xFFF4EFF4);
+
         rv.setOnClickPendingIntent(R.id.tassve_notif_btn_toggle, togglePi);
         rv.setOnClickPendingIntent(R.id.tassve_notif_btn_plus, plusPi);
         rv.setOnClickPendingIntent(R.id.tassve_notif_btn_stop, stopPi);

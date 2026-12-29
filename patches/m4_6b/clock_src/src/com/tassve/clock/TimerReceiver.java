@@ -67,7 +67,10 @@ public final class TimerReceiver extends BroadcastReceiver {
             rv.setTextViewText(R.id.tassve_notif_timer_time, "00:00");
             rv.setTextColor(R.id.tassve_notif_timer_time, CORAL);
             rv.setViewVisibility(R.id.tassve_notif_btn_toggle, View.GONE);
-            rv.setTextColor(R.id.tassve_notif_btn_plus, TimerStore.loadAccent(context));
+            rv.setInt(R.id.tassve_notif_btn_plus_bg, "setColorFilter", 0xFF2B2933);
+            rv.setTextColor(R.id.tassve_notif_btn_plus_txt, 0xFFF4EFF4);
+            rv.setInt(R.id.tassve_notif_btn_stop_bg, "setColorFilter", 0xFFEA4335);
+            rv.setTextColor(R.id.tassve_notif_btn_stop_txt, 0xFFFFFFFF);
             rv.setOnClickPendingIntent(R.id.tassve_notif_btn_plus, plusPi);
             rv.setOnClickPendingIntent(R.id.tassve_notif_btn_stop, stopPi);
 

@@ -118,16 +118,13 @@ public final class ClockActivity extends Activity {
     private TextView mDateView;
     private TextView mNextAlarmChip;
 
-    // Timer — Presets grid + Active ring card + Scroll-wheel picker overlay
-    private LinearLayout mTimerPresetsView;
+    // Timer — 3-wheel picker (landing) + Active ring card
+    private LinearLayout mTimerPickerView;
     private LinearLayout mTimerActiveView;
-    private FrameLayout mTimerKeypadSheet;
-    private final List<M3PillView> mPresetCards = new ArrayList<M3PillView>();
     private M3WheelPicker mWheelH;
     private M3WheelPicker mWheelM;
     private M3WheelPicker mWheelS;
-    private M3PillView mTimerKeypadStart;
-    private M3PillView mTimerKeypadCancel;
+    private M3PillView mTimerStartBtn;
     private RingView mTimerRing;
     private TextView mTimerDigits;
     private TextView mTimerTotalSub;
@@ -135,7 +132,6 @@ public final class ClockActivity extends Activity {
     private ImageView mTimerDeleteBtn;
     private ImageView mTimerResetBtn;
     private M3PillView mTimerMainBtn;
-    private boolean mKeypadOpen = false;
 
     // Stopwatch — Authentic Google Clock 8.1+ (NO filling ring, stacked labeled buttons, block lap cards)
     private TextView mSwMainDigits;
@@ -223,7 +219,7 @@ public final class ClockActivity extends Activity {
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         }
 
-        // Bottom-right rounded-square M3 Expressive FAB (+ alarm on Alarm tab, + custom timer on Timer tab)
+        // Bottom-right rounded-square M3 Expressive FAB (+ alarm on Alarm tab)
         mAddFab = new ImageView(this);
         mAddFab.setImageResource(R.drawable.ic_add);
         mAddFab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
@@ -232,18 +228,11 @@ public final class ClockActivity extends Activity {
         mAddFab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (mTab == TAB_ALARM) showAlarmDialog(null);
-                else if (mTab == TAB_TIMER) setKeypadOpen(true, true);
             }
         });
         FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(38, 38, Gravity.BOTTOM | Gravity.RIGHT);
         fabLp.setMargins(0, 0, 12, 10);
         body.addView(mAddFab, fabLp);
-
-        // Custom timer keypad overlay sheet
-        mTimerKeypadSheet = buildTimerKeypadOverlay();
-        mTimerKeypadSheet.setVisibility(View.GONE);
-        body.addView(mTimerKeypadSheet, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -268,7 +257,6 @@ public final class ClockActivity extends Activity {
             attachPressScale(tab, 0.91f);
             tab.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    if (mKeypadOpen) setKeypadOpen(false, false);
                     selectTab(idx, true);
                 }
             });
@@ -319,7 +307,6 @@ public final class ClockActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mKeypadOpen) { setKeypadOpen(false, true); return; }
         super.onBackPressed();
     }
 
@@ -678,62 +665,83 @@ public final class ClockActivity extends Activity {
         return page;
     }
 
-    // ─── TIMER TAB (Quick Presets + Active Card + Custom Keypad Overlay) ──────
+    // ─── TIMER TAB (3-Wheel Selector ONLY + Active Ring Card) ─────────────────
     private View buildTimerPage() {
         FrameLayout wrap = new FrameLayout(this);
 
-        // 1) Quick Timers Preset Grid (clean Pixel Timer landing — NOT a naked numberpad!)
-        mTimerPresetsView = new LinearLayout(this);
-        mTimerPresetsView.setOrientation(LinearLayout.VERTICAL);
-        mTimerPresetsView.setBackgroundColor(WINDOW);
-        mTimerPresetsView.setPadding(10, 4, 10, 52);
+        // 1) 3-wheel duration selector (HOURS / MIN / SEC — no quick presets!)
+        mTimerPickerView = new LinearLayout(this);
+        mTimerPickerView.setOrientation(LinearLayout.VERTICAL);
+        mTimerPickerView.setGravity(Gravity.CENTER_HORIZONTAL);
+        mTimerPickerView.setBackgroundColor(WINDOW);
+        mTimerPickerView.setPadding(12, 6, 12, 10);
 
-        TextView sub = new TextView(this);
-        sub.setText("Quick timers");
-        sub.setTypeface(mNorm);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
-        sub.setTextColor(INK2);
-        sub.setPadding(2, 0, 0, 8);
-        mTimerPresetsView.addView(sub);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(roundRect(CARD, 18f, OUTLINE, 1));
+        card.setPadding(8, 10, 8, 10);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cardLp.topMargin = 8;
 
-        String[] pLabels = { "1m", "5m", "10m", "15m", "30m", "1h" };
-        long[] pMs = { 60000L, 300000L, 600000L, 900000L, 1800000L, 3600000L };
-        for (int r = 0; r < 2; r++) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, 58);
-            rlp.bottomMargin = 8;
-            for (int c = 0; c < 3; c++) {
-                int idx = r * 3 + c;
-                final long durMs = pMs[idx];
-                M3PillView card = makeM3Pill(pLabels[idx], 18f, CARD, mix(CARD, mAccent, 0.22f), INK, 16f);
-                card.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                        TimerStore.start(ClockActivity.this, durMs, "Timer");
-                        refreshTimerUi();
-                        syncTickers();
-                    }
-                });
-                LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
-                if (c < 2) cl.rightMargin = 7;
-                row.addView(card, cl);
-                mPresetCards.add(card);
-            }
-            mTimerPresetsView.addView(row, rlp);
+        // Dedicated HOURS / MIN / SEC header row so labels never overlap scrolled digits.
+        LinearLayout labelsRow = new LinearLayout(this);
+        labelsRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] units = { "HOURS", "MIN", "SEC" };
+        for (int i = 0; i < 3; i++) {
+            TextView u = new TextView(this);
+            u.setText(units[i]);
+            u.setTypeface(mBold);
+            u.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+            u.setTextColor(INK2);
+            u.setGravity(Gravity.CENTER);
+            labelsRow.addView(u, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (i < 2) labelsRow.addView(new View(this), new LinearLayout.LayoutParams(10, 1));
         }
+        card.addView(labelsRow);
 
-        TextView hint = new TextView(this);
-        hint.setText("Tap a preset or + for custom time");
-        hint.setTypeface(mNorm);
-        hint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
-        hint.setTextColor(HINT);
-        hint.setGravity(Gravity.CENTER);
-        hint.setPadding(0, 6, 0, 0);
-        mTimerPresetsView.addView(hint);
+        LinearLayout wheelsRow = new LinearLayout(this);
+        wheelsRow.setOrientation(LinearLayout.HORIZONTAL);
+        wheelsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams wrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 114);
+        wrLp.topMargin = 4;
 
-        wrap.addView(mTimerPresetsView, new FrameLayout.LayoutParams(
+        M3WheelPicker.OnValueChange onChange = new M3WheelPicker.OnValueChange() {
+            @Override public void onChange(int value) { updateWheelStartState(); }
+        };
+        mWheelH = new M3WheelPicker(this, 23, "", 0);
+        mWheelM = new M3WheelPicker(this, 59, "", 5);
+        mWheelS = new M3WheelPicker(this, 59, "", 0);
+        mWheelH.setListener(onChange);
+        mWheelM.setListener(onChange);
+        mWheelS.setListener(onChange);
+
+        wheelsRow.addView(mWheelH, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        wheelsRow.addView(makeColon(), new LinearLayout.LayoutParams(10, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wheelsRow.addView(mWheelM, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        wheelsRow.addView(makeColon(), new LinearLayout.LayoutParams(10, ViewGroup.LayoutParams.WRAP_CONTENT));
+        wheelsRow.addView(mWheelS, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        card.addView(wheelsRow, wrLp);
+        mTimerPickerView.addView(card, cardLp);
+
+        mTimerPickerView.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+
+        mTimerStartBtn = makeM3Pill("Start", 13f, mAccent, mix(mAccent, 0xFFFFFFFF, 0.20f), mAccentOn, 19f);
+        mTimerStartBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                long ms = selectedWheelMs();
+                if (ms <= 0L) return;
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                TimerStore.start(ClockActivity.this, ms, "Timer");
+                refreshTimerUi();
+                syncTickers();
+            }
+        });
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(160, 38);
+        stLp.bottomMargin = 6;
+        mTimerPickerView.addView(mTimerStartBtn, stLp);
+
+        wrap.addView(mTimerPickerView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 2) Active / Paused / Expired Timer Ring Card
@@ -843,105 +851,9 @@ public final class ClockActivity extends Activity {
         wrap.addView(mTimerActiveView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
+        updateWheelStartState();
         refreshTimerUi();
         return wrap;
-    }
-
-    private FrameLayout buildTimerKeypadOverlay() {
-        FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(WINDOW);
-        overlay.setClickable(true);
-
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER_HORIZONTAL);
-        box.setBackgroundColor(WINDOW);
-        box.setPadding(12, 4, 12, 8);
-
-        TextView head = new TextView(this);
-        head.setText("Custom duration");
-        head.setTypeface(mNorm);
-        head.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
-        head.setTextColor(INK2);
-        head.setGravity(Gravity.CENTER);
-        box.addView(head, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(roundRect(CARD, 18f, OUTLINE, 1));
-        card.setPadding(8, 8, 8, 8);
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.topMargin = 6;
-
-        // Dedicated HOURS / MIN / SEC header row so labels never overlap scrolled digits.
-        LinearLayout labelsRow = new LinearLayout(this);
-        labelsRow.setOrientation(LinearLayout.HORIZONTAL);
-        String[] units = { "HOURS", "MIN", "SEC" };
-        for (int i = 0; i < 3; i++) {
-            TextView u = new TextView(this);
-            u.setText(units[i]);
-            u.setTypeface(mBold);
-            u.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
-            u.setTextColor(INK2);
-            u.setGravity(Gravity.CENTER);
-            labelsRow.addView(u, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (i < 2) labelsRow.addView(new View(this), new LinearLayout.LayoutParams(10, 1));
-        }
-        card.addView(labelsRow);
-
-        LinearLayout wheelsRow = new LinearLayout(this);
-        wheelsRow.setOrientation(LinearLayout.HORIZONTAL);
-        wheelsRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams wrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 104);
-        wrLp.topMargin = 2;
-
-        M3WheelPicker.OnValueChange onChange = new M3WheelPicker.OnValueChange() {
-            @Override public void onChange(int value) { updateWheelStartState(); }
-        };
-        mWheelH = new M3WheelPicker(this, 23, "", 0);
-        mWheelM = new M3WheelPicker(this, 59, "", 5);
-        mWheelS = new M3WheelPicker(this, 59, "", 0);
-        mWheelH.setListener(onChange);
-        mWheelM.setListener(onChange);
-        mWheelS.setListener(onChange);
-
-        wheelsRow.addView(mWheelH, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        wheelsRow.addView(makeColon(), new LinearLayout.LayoutParams(10, ViewGroup.LayoutParams.WRAP_CONTENT));
-        wheelsRow.addView(mWheelM, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        wheelsRow.addView(makeColon(), new LinearLayout.LayoutParams(10, ViewGroup.LayoutParams.WRAP_CONTENT));
-        wheelsRow.addView(mWheelS, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
-        card.addView(wheelsRow, wrLp);
-        box.addView(card, cardLp);
-
-        box.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
-
-        LinearLayout bot = new LinearLayout(this);
-        bot.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34);
-        mTimerKeypadCancel = makeM3Pill("Cancel", 11.5f, PILL, PILL_PRS, INK, 17f);
-        mTimerKeypadCancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setKeypadOpen(false, true); }
-        });
-        bot.addView(mTimerKeypadCancel, new LinearLayout.LayoutParams(0, 34, 1f));
-        bot.addView(new View(this), new LinearLayout.LayoutParams(8, 1));
-        mTimerKeypadStart = makeM3Pill("Start", 12f, mAccent, mix(mAccent, 0xFFFFFFFF, 0.20f), mAccentOn, 17f);
-        mTimerKeypadStart.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                long ms = selectedWheelMs();
-                if (ms <= 0L) return;
-                setKeypadOpen(false, false);
-                TimerStore.start(ClockActivity.this, ms, "Timer");
-                refreshTimerUi();
-                syncTickers();
-            }
-        });
-        bot.addView(mTimerKeypadStart, new LinearLayout.LayoutParams(0, 34, 1.3f));
-        box.addView(bot, bl);
-
-        overlay.addView(box, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        updateWheelStartState();
-        return overlay;
     }
 
     private TextView makeColon() {
@@ -961,44 +873,17 @@ public final class ClockActivity extends Activity {
     }
 
     private void updateWheelStartState() {
-        if (mTimerKeypadStart == null) return;
+        if (mTimerStartBtn == null) return;
         boolean has = selectedWheelMs() > 0L;
-        mTimerKeypadStart.setEnabledUi(has);
-        mTimerKeypadStart.setStyle(has ? mAccent : PILL,
+        mTimerStartBtn.setEnabledUi(has);
+        mTimerStartBtn.setStyle(has ? mAccent : PILL,
                 has ? mix(mAccent, 0xFFFFFFFF, 0.20f) : PILL_PRS,
-                has ? mAccentOn : HINT, 17f);
-    }
-
-    private void setKeypadOpen(boolean open, boolean animate) {
-        mKeypadOpen = open;
-        if (open) updateWheelStartState();
-        long dur = animate ? animMs(190L) : 0L;
-        mTimerKeypadSheet.animate().cancel();
-        if (dur <= 0L) {
-            mTimerKeypadSheet.setVisibility(open ? View.VISIBLE : View.GONE);
-            mTimerKeypadSheet.setTranslationY(0f);
-            mTimerKeypadSheet.setAlpha(open ? 1f : 0f);
-            syncFabVisibility();
-            return;
-        }
-        if (open) {
-            mTimerKeypadSheet.setVisibility(View.VISIBLE);
-            mTimerKeypadSheet.setTranslationY(80f);
-            mTimerKeypadSheet.setAlpha(0f);
-            mTimerKeypadSheet.animate().translationY(0f).alpha(1f).setDuration(dur)
-                    .setInterpolator(new DecelerateInterpolator(2.0f)).start();
-        } else {
-            mTimerKeypadSheet.animate().translationY(60f).alpha(0f).setDuration(animMs(150L))
-                    .withEndAction(new Runnable() {
-                        @Override public void run() { mTimerKeypadSheet.setVisibility(View.GONE); }
-                    }).start();
-        }
-        syncFabVisibility();
+                has ? mAccentOn : HINT, 19f);
     }
 
     private void refreshTimerUi() {
         TimerStore.State s = TimerStore.load(this);
-        mTimerPresetsView.setVisibility(s.active ? View.GONE : View.VISIBLE);
+        mTimerPickerView.setVisibility(s.active ? View.GONE : View.VISIBLE);
         mTimerActiveView.setVisibility(s.active ? View.VISIBLE : View.GONE);
         syncFabVisibility();
         if (!s.active) return;
@@ -1247,9 +1132,7 @@ public final class ClockActivity extends Activity {
 
     private void syncFabVisibility() {
         if (mAddFab == null) return;
-        TimerStore.State s = TimerStore.load(this);
-        boolean show = (mTab == TAB_ALARM) || (mTab == TAB_TIMER && !s.active && !mKeypadOpen);
-        mAddFab.setVisibility(show ? View.VISIBLE : View.GONE);
+        mAddFab.setVisibility(mTab == TAB_ALARM ? View.VISIBLE : View.GONE);
     }
 
     private void syncTickers() {
@@ -1333,16 +1216,10 @@ public final class ClockActivity extends Activity {
         mAddFab.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
         mActiveNavBar.setBackground(roundRect(mix(CARD, mAccent, 0.28f), 10f, 0, 0));
         long pressMs = animMs(110L);
-        int presetPrs = mix(CARD, mAccent, 0.22f);
-        for (M3PillView c : mPresetCards) {
-            c.setStyle(CARD, presetPrs, INK, 16f);
-            c.setAnimDuration(pressMs);
-        }
         if (mWheelH != null) mWheelH.setAccent(mAccent, CARD);
         if (mWheelM != null) mWheelM.setAccent(mAccent, CARD);
         if (mWheelS != null) mWheelS.setAccent(mAccent, CARD);
-        if (mTimerKeypadCancel != null) mTimerKeypadCancel.setAnimDuration(pressMs);
-        if (mTimerKeypadStart != null) mTimerKeypadStart.setAnimDuration(pressMs);
+        if (mTimerStartBtn != null) mTimerStartBtn.setAnimDuration(pressMs);
         if (mPlusOnePill != null) mPlusOnePill.setAnimDuration(pressMs);
         if (mTimerMainBtn != null) mTimerMainBtn.setAnimDuration(pressMs);
         if (mSwPrimaryBtn != null) mSwPrimaryBtn.setAnimDuration(pressMs);
