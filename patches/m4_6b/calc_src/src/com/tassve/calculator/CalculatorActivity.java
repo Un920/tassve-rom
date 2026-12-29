@@ -1,16 +1,19 @@
 package com.tassve.calculator;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
@@ -18,33 +21,47 @@ import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.util.ArrayList;
 
 /**
- * Pixel M3 Calculator (M4.6B):
- *  - Bottom-rounded display container (#1D1B24, 24dp = 18px bottom corners)
- *  - Collapsible scientific strip (sqrt, pi, ^, !, sin, cos, tan, ln) + history
- *  - True circular Material 3 buttons (digits #1D1B24, tonal operators, accent AC & =)
- *  - Live com.tassve.ACTION_THEME_CHANGED recoloring
+ * Pixel Material 3 Calculator (M4.7D):
+ *  - Zero-clipping auto-sizing + HorizontalScrollView expression AND preview output
+ *  - Tactile press scale + tonal ripple on every circular key & strip button
+ *  - Smooth expression-to-result slide/scale transition on `=`
+ *  - Smooth animated collapsible scientific strip + rotating chevron
+ *  - Custom M3 rounded History dialog (zero Holo AlertDialog)
+ *  - Live com.tassve.ACTION_THEME_CHANGED & animation scale reactive
  */
 public final class CalculatorActivity extends Activity {
     private static final String ACTION_THEME = "com.tassve.ACTION_THEME_CHANGED";
     private static final int SURFACE_WINDOW = 0xFF121116;
     private static final int SURFACE_CARD = 0xFF1D1B24;
     private static final int SURFACE_CARD_PRS = 0xFF2B2933;
+    private static final int OUTLINE = 0xFF3A3746;
     private static final int INK_PRIMARY = 0xFFF4EFF4;
     private static final int INK_SECONDARY = 0xFFB5B0C0;
+    private static final int INK_HINT = 0xFF847F90;
     private static final int INK_ERROR = 0xFFFFB4AB;
+
+    private static final int SCI_STRIP_HEIGHT_PX = 24;
 
     private int mAccent = 0xFFD0BCFF;
     private int mAccentOn = 0xFF381E72;
+    private float mAnimScale = 0.5f;
     private boolean mSciOpen = false;
     private boolean mJustEval = false;
     private boolean mRegistered = false;
@@ -52,18 +69,25 @@ public final class CalculatorActivity extends Activity {
     private final StringBuilder mExpr = new StringBuilder();
     private final ArrayList<String> mHistory = new ArrayList<String>();
 
+    private Typeface mBold;
+    private Typeface mNorm;
     private LinearLayout mDisplayCard;
     private HorizontalScrollView mExprScroll;
+    private HorizontalScrollView mPreviewScroll;
     private TextView mExprView;
     private TextView mPreviewView;
     private LinearLayout mSciStrip;
-    private TextView mSciToggle;
-    private TextView mHistBtn;
+    private ImageView mSciToggleIcon;
+    private FrameLayout mSciToggleBtn;
+    private LinearLayout mHistBtn;
+    private TextView mHistLabel;
+    private ImageView mHistIcon;
     private TextView mClearBtn;
     private TextView mEqualsBtn;
     private final ArrayList<TextView> mOpBtns = new ArrayList<TextView>();
     private final ArrayList<TextView> mSciBtns = new ArrayList<TextView>();
     private final ArrayList<TextView> mUtilBtns = new ArrayList<TextView>();
+    private ValueAnimator mSciAnim;
 
     private final BroadcastReceiver mThemeRx = new BroadcastReceiver() {
         @Override
@@ -76,6 +100,8 @@ public final class CalculatorActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        mBold = Typeface.create("sans-serif", Typeface.BOLD);
+        mNorm = Typeface.create("sans-serif", Typeface.NORMAL);
         loadTheme(null);
         if (savedInstanceState != null) {
             String s = savedInstanceState.getString("expr");
@@ -83,15 +109,12 @@ public final class CalculatorActivity extends Activity {
             mJustEval = savedInstanceState.getBoolean("done", false);
         }
 
-        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
-        Typeface norm = Typeface.create("sans-serif", Typeface.NORMAL);
         int sbH = statusBarPx();
-
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(SURFACE_WINDOW);
 
-        // Curved bottom-rounded display container (flush top under translucent status bar!)
+        // Curved bottom-rounded display container (flush top under translucent status bar)
         mDisplayCard = new LinearLayout(this);
         mDisplayCard.setOrientation(LinearLayout.VERTICAL);
         mDisplayCard.setGravity(Gravity.BOTTOM | Gravity.RIGHT);
@@ -99,18 +122,27 @@ public final class CalculatorActivity extends Activity {
         dispBg.setColor(SURFACE_CARD);
         dispBg.setCornerRadii(new float[] { 0, 0, 0, 0, 18, 18, 18, 18 });
         mDisplayCard.setBackground(dispBg);
-        mDisplayCard.setPadding(12, sbH + 4, 12, 8);
+        mDisplayCard.setPadding(12, sbH + 2, 12, 6);
 
-        // Small history pill row at top-left of display card
+        // Top History chip row
         LinearLayout dispTop = new LinearLayout(this);
         dispTop.setOrientation(LinearLayout.HORIZONTAL);
         dispTop.setGravity(Gravity.CENTER_VERTICAL);
-        mHistBtn = new TextView(this);
-        mHistBtn.setText("History");
-        mHistBtn.setTypeface(norm);
-        mHistBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
-        mHistBtn.setTextColor(INK_SECONDARY);
-        mHistBtn.setPadding(6, 2, 6, 2);
+        mHistBtn = new LinearLayout(this);
+        mHistBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mHistBtn.setGravity(Gravity.CENTER_VERTICAL);
+        mHistBtn.setPadding(6, 3, 8, 3);
+        mHistBtn.setBackground(pillSelector(0x00000000, SURFACE_CARD_PRS, 10f));
+        attachPressScale(mHistBtn, 0.92f);
+        mHistIcon = new ImageView(this);
+        mHistIcon.setImageResource(R.drawable.ic_history);
+        mHistBtn.addView(mHistIcon, new LinearLayout.LayoutParams(11, 11));
+        mHistLabel = new TextView(this);
+        mHistLabel.setText(" History");
+        mHistLabel.setTypeface(mNorm);
+        mHistLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
+        mHistLabel.setIncludeFontPadding(false);
+        mHistBtn.addView(mHistLabel);
         mHistBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showHistory(); }
         });
@@ -121,33 +153,44 @@ public final class CalculatorActivity extends Activity {
 
         mDisplayCard.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
+        // Primary expression display: generous 42px height + auto-size + HorizontalScrollView (zero crop!)
         mExprScroll = new HorizontalScrollView(this);
         mExprScroll.setHorizontalScrollBarEnabled(false);
         mExprScroll.setFillViewport(true);
         mExprView = new TextView(this);
-        mExprView.setTypeface(bold);
-        mExprView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 28f);
+        mExprView.setTypeface(mBold);
+        mExprView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f);
         mExprView.setTextColor(INK_PRIMARY);
         mExprView.setSingleLine(true);
+        mExprView.setIncludeFontPadding(false);
+        mExprView.setPadding(2, 4, 2, 4);
         mExprView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
         mExprScroll.addView(mExprView, new HorizontalScrollView.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mDisplayCard.addView(mExprScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 34));
 
+        // Secondary live preview output: own HorizontalScrollView + auto-size (zero crop!)
+        mPreviewScroll = new HorizontalScrollView(this);
+        mPreviewScroll.setHorizontalScrollBarEnabled(false);
+        mPreviewScroll.setFillViewport(true);
         mPreviewView = new TextView(this);
-        mPreviewView.setTypeface(norm);
+        mPreviewView.setTypeface(mNorm);
         mPreviewView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
         mPreviewView.setTextColor(INK_SECONDARY);
         mPreviewView.setSingleLine(true);
+        mPreviewView.setIncludeFontPadding(false);
+        mPreviewView.setPadding(2, 1, 2, 1);
         mPreviewView.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
-        mDisplayCard.addView(mPreviewView, new LinearLayout.LayoutParams(
+        mPreviewScroll.addView(mPreviewView, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mDisplayCard.addView(mPreviewScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 20));
 
         root.addView(mDisplayCard, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Thin collapsible scientific bar + toggle row
+        // Quick scientific bar + animated toggle chevron
         LinearLayout toggleRow = new LinearLayout(this);
         toggleRow.setOrientation(LinearLayout.HORIZONTAL);
         toggleRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -157,8 +200,8 @@ public final class CalculatorActivity extends Activity {
         String[] quickTok = new String[] { "\u221a(", "\u03c0", "^", "!" };
         for (int i = 0; i < quickSci.length; i++) {
             final String tok = quickTok[i];
-            TextView b = makeTextKey(quickSci[i], 11.5f, norm);
-            b.setPadding(0, 2, 0, 2);
+            TextView b = makeTextKey(quickSci[i], 11.5f, mNorm);
+            attachPressScale(b, 0.90f);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { tap(v); appendToken(tok, false); }
             });
@@ -168,37 +211,40 @@ public final class CalculatorActivity extends Activity {
             mSciBtns.add(b);
         }
 
-        mSciToggle = makeTextKey("\u25be", 12f, bold);
-        mSciToggle.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                mSciOpen = !mSciOpen;
-                mSciStrip.setVisibility(mSciOpen ? View.VISIBLE : View.GONE);
-                mSciToggle.setText(mSciOpen ? "\u25b4" : "\u25be");
-            }
+        mSciToggleBtn = new FrameLayout(this);
+        mSciToggleIcon = new ImageView(this);
+        mSciToggleIcon.setImageResource(R.drawable.ic_chevron_down);
+        mSciToggleBtn.addView(mSciToggleIcon, new FrameLayout.LayoutParams(14, 14, Gravity.CENTER));
+        attachPressScale(mSciToggleBtn, 0.88f);
+        mSciToggleBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { toggleScientific(); }
         });
-        toggleRow.addView(mSciToggle, new LinearLayout.LayoutParams(28, 20));
+        toggleRow.addView(mSciToggleBtn, new LinearLayout.LayoutParams(28, 20));
         root.addView(toggleRow);
 
-        // Expandable scientific row (sin, cos, tan, ln, log)
+        // Smoothly collapsible scientific row (sin, cos, tan, ln, log)
         mSciStrip = new LinearLayout(this);
         mSciStrip.setOrientation(LinearLayout.HORIZONTAL);
-        mSciStrip.setPadding(10, 2, 10, 2);
+        mSciStrip.setGravity(Gravity.CENTER_VERTICAL);
+        mSciStrip.setPadding(10, 1, 10, 1);
+        mSciStrip.setAlpha(0f);
         mSciStrip.setVisibility(View.GONE);
         String[] extSci = new String[] { "sin", "cos", "tan", "ln", "log" };
         for (int i = 0; i < extSci.length; i++) {
             final String tok = extSci[i] + "(";
-            TextView b = makeTextKey(extSci[i], 10f, norm);
+            TextView b = makeTextKey(extSci[i], 10f, mNorm);
+            attachPressScale(b, 0.90f);
             b.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { tap(v); appendToken(tok, false); }
             });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 22, 1f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 20, 1f);
             if (i < extSci.length - 1) lp.rightMargin = 4;
             mSciStrip.addView(b, lp);
             mSciBtns.add(b);
         }
-        root.addView(mSciStrip);
+        root.addView(mSciStrip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0));
 
-        // True circular Material 3 keypad (5x4 grid, 39x39px exact circles on 240px width!)
+        // Circular Material 3 keypad (5x4 grid, 36px circles guarantee zero crop with scientific strip open!)
         LinearLayout pad = new LinearLayout(this);
         pad.setOrientation(LinearLayout.VERTICAL);
         pad.setPadding(8, 3, 8, 6);
@@ -209,7 +255,7 @@ public final class CalculatorActivity extends Activity {
                 { "1", "2", "3", "+" },
                 { "0", ".", "DEL", "=" }
         };
-        int cellSz = 38;
+        int cellSz = 34;
         for (int r = 0; r < rows.length; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
@@ -233,9 +279,10 @@ public final class CalculatorActivity extends Activity {
                     ImageView iv = new ImageView(this);
                     iv.setImageResource(R.drawable.ic_backspace);
                     iv.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-                    iv.setPadding(10, 10, 10, 10);
+                    iv.setPadding(9, 9, 9, 9);
                     iv.setBackground(circleSelector(SURFACE_CARD, SURFACE_CARD_PRS));
                     iv.setColorFilter(INK_PRIMARY, PorterDuff.Mode.SRC_IN);
+                    attachPressScale(iv, 0.89f);
                     iv.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) { tap(v); backspace(); }
                     });
@@ -244,8 +291,9 @@ public final class CalculatorActivity extends Activity {
                     });
                     cellWrap.addView(iv, new LinearLayout.LayoutParams(cellSz, cellSz));
                 } else {
-                    TextView btn = makeTextKey(lbl, isOp || isEq ? 18f : (isAc || isUtil ? 12.5f : 16f),
-                            isOp || isEq || !isUtil ? bold : norm);
+                    TextView btn = makeTextKey(lbl, isOp || isEq ? 17.5f : (isAc || isUtil ? 12f : 15.5f),
+                            isOp || isEq || !isUtil ? mBold : mNorm);
+                    attachPressScale(btn, 0.89f);
                     if (isEq) {
                         mEqualsBtn = btn;
                     } else if (isAc) {
@@ -261,7 +309,7 @@ public final class CalculatorActivity extends Activity {
                     btn.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) { tap(v); onKey(lbl); }
                     });
-                    cellWrap.addView(btn, new LinearLayout.LayoutParams(isAc ? 48 : cellSz, cellSz));
+                    cellWrap.addView(btn, new LinearLayout.LayoutParams(isAc ? 46 : cellSz, cellSz));
                 }
                 row.addView(cellWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
             }
@@ -272,6 +320,44 @@ public final class CalculatorActivity extends Activity {
         setContentView(root);
         applyTheme();
         updateDisplay();
+    }
+
+    private void toggleScientific() {
+        mSciOpen = !mSciOpen;
+        if (mSciAnim != null) { mSciAnim.cancel(); mSciAnim = null; }
+        long dur = animMs(210L);
+        if (dur <= 0L) {
+            ViewGroup.LayoutParams lp = mSciStrip.getLayoutParams();
+            lp.height = mSciOpen ? SCI_STRIP_HEIGHT_PX : 0;
+            mSciStrip.setLayoutParams(lp);
+            mSciStrip.setAlpha(mSciOpen ? 1f : 0f);
+            mSciStrip.setVisibility(mSciOpen ? View.VISIBLE : View.GONE);
+            mSciToggleIcon.setRotation(mSciOpen ? 180f : 0f);
+            return;
+        }
+        mSciToggleIcon.animate().rotation(mSciOpen ? 180f : 0f).setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
+        final int startH = mSciStrip.getVisibility() == View.VISIBLE ? mSciStrip.getHeight() : 0;
+        final int endH = mSciOpen ? SCI_STRIP_HEIGHT_PX : 0;
+        if (mSciOpen) mSciStrip.setVisibility(View.VISIBLE);
+        mSciAnim = ValueAnimator.ofInt(startH, endH);
+        mSciAnim.setDuration(dur);
+        mSciAnim.setInterpolator(mSciOpen ? new DecelerateInterpolator(2.0f) : new AccelerateInterpolator(1.5f));
+        mSciAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator va) {
+                int h = (Integer) va.getAnimatedValue();
+                ViewGroup.LayoutParams lp = mSciStrip.getLayoutParams();
+                lp.height = h;
+                mSciStrip.setLayoutParams(lp);
+                mSciStrip.setAlpha(Math.max(0f, Math.min(1f, h / (float) SCI_STRIP_HEIGHT_PX)));
+            }
+        });
+        mSciAnim.addListener(new AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(Animator a) {
+                if (!mSciOpen) mSciStrip.setVisibility(View.GONE);
+            }
+        });
+        mSciAnim.start();
     }
 
     @Override
@@ -310,11 +396,12 @@ public final class CalculatorActivity extends Activity {
         }
         mAccent = parse(a, 0xFFD0BCFF);
         mAccentOn = parse(o, 0xFF381E72);
+        mAnimScale = readAnimScale(cr);
     }
 
     private void applyTheme() {
         int opBg = mix(SURFACE_CARD, mAccent, 0.25f);
-        int opPrs = mix(SURFACE_CARD, mAccent, 0.40f);
+        int opPrs = mix(SURFACE_CARD, mAccent, 0.42f);
         for (TextView b : mOpBtns) {
             b.setBackground(circleSelector(opBg, opPrs));
             b.setTextColor(mAccent);
@@ -326,22 +413,24 @@ public final class CalculatorActivity extends Activity {
         }
         if (mClearBtn != null) {
             int acBg = mix(SURFACE_CARD, mAccent, 0.34f);
-            mClearBtn.setBackground(pillSelector(acBg, opPrs, 19f));
+            mClearBtn.setBackground(pillSelector(acBg, opPrs, 18f));
             mClearBtn.setTextColor(mix(mAccent, 0xFFFFFFFF, 0.25f));
         }
         if (mEqualsBtn != null) {
-            mEqualsBtn.setBackground(circleSelector(mAccent, mix(mAccent, 0xFFFFFFFF, 0.20f)));
+            mEqualsBtn.setBackground(circleSelector(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f)));
             mEqualsBtn.setTextColor(mAccentOn);
         }
         for (TextView b : mSciBtns) {
-            b.setTextColor(mix(INK_SECONDARY, mAccent, 0.20f));
+            b.setTextColor(mix(INK_SECONDARY, mAccent, 0.22f));
             b.setBackground(pillSelector(0x00000000, SURFACE_CARD_PRS, 10f));
         }
-        if (mSciToggle != null) {
-            mSciToggle.setBackground(pillSelector(SURFACE_CARD, SURFACE_CARD_PRS, 10f));
-            mSciToggle.setTextColor(mAccent);
+        if (mSciToggleBtn != null) {
+            mSciToggleBtn.setBackground(pillSelector(SURFACE_CARD_PRS, mix(SURFACE_CARD_PRS, mAccent, 0.25f), 10f));
+            mSciToggleIcon.setColorFilter(mAccent, PorterDuff.Mode.SRC_IN);
         }
-        if (mHistBtn != null) mHistBtn.setTextColor(mix(INK_SECONDARY, mAccent, 0.25f));
+        int hc = mix(INK_SECONDARY, mAccent, 0.28f);
+        mHistLabel.setTextColor(hc);
+        mHistIcon.setColorFilter(hc, PorterDuff.Mode.SRC_IN);
     }
 
     private void onKey(String lbl) {
@@ -350,14 +439,27 @@ public final class CalculatorActivity extends Activity {
         else if ("()".equals(lbl)) insertParen();
         else if ("%".equals(lbl)) {
             if (mExpr.length() > 0 && isDigitOrClose(mExpr.charAt(mExpr.length() - 1))) {
-                mExpr.append('%'); mJustEval = false; updateDisplay();
+                mExpr.append('%');
+                mJustEval = false;
+                updateDisplay();
             }
         } else if (".".equals(lbl)) insertDecimal();
         else if (isOp(lbl.charAt(0))) insertOp(lbl.charAt(0));
         else appendToken(lbl, true);
     }
 
-    private void clearAll() { mExpr.setLength(0); mJustEval = false; mPreviewView.setTextColor(INK_SECONDARY); updateDisplay(); }
+    private void clearAll() {
+        mExpr.setLength(0);
+        mJustEval = false;
+        mPreviewView.setTextColor(INK_SECONDARY);
+        long dur = animMs(140L);
+        if (dur > 0L) {
+            mExprView.animate().cancel();
+            mExprView.setAlpha(0.35f);
+            mExprView.animate().alpha(1f).setDuration(dur).start();
+        }
+        updateDisplay();
+    }
 
     private void backspace() {
         mJustEval = false;
@@ -426,64 +528,218 @@ public final class CalculatorActivity extends Activity {
             mExpr.setLength(0);
             mExpr.append(res.replace('-', '\u2212'));
             mJustEval = true;
+            long dur = animMs(210L);
             mPreviewView.setText("");
             updateExprText();
+            if (dur > 0L) {
+                mExprView.animate().cancel();
+                mExprView.setTranslationY(18f);
+                mExprView.setScaleX(0.84f);
+                mExprView.setScaleY(0.84f);
+                mExprView.setAlpha(0.35f);
+                mExprView.setTextColor(mAccent);
+                mExprView.animate().translationY(0f).scaleX(1f).scaleY(1f).alpha(1f)
+                        .setDuration(dur).setInterpolator(new DecelerateInterpolator(2.1f))
+                        .withEndAction(new Runnable() {
+                            @Override public void run() { mExprView.setTextColor(INK_PRIMARY); }
+                        }).start();
+            } else {
+                mExprView.setTextColor(INK_PRIMARY);
+            }
         } catch (ExprParser.EvalException e) {
             mPreviewView.setTextColor(INK_ERROR);
-            mPreviewView.setText(e.getMessage());
+            setPreviewText(e.getMessage());
         }
     }
 
     private void updateDisplay() {
+        mExprView.setTextColor(INK_PRIMARY);
         updateExprText();
         mPreviewView.setTextColor(INK_SECONDARY);
-        if (mExpr.length() == 0 || mJustEval) { mPreviewView.setText(""); return; }
+        if (mExpr.length() == 0 || mJustEval) { setPreviewText(""); return; }
         String raw = mExpr.toString();
         boolean hasOp = false;
         for (int i = 0; i < raw.length(); i++) {
             char c = raw.charAt(i);
             if (isOp(c) || c == '%' || c == '^' || c == '!' || c == '\u03c0' || c == '\u221a' || (c >= 'a' && c <= 'z')) {
-                hasOp = true; break;
+                hasOp = true;
+                break;
             }
         }
-        if (!hasOp) { mPreviewView.setText(""); return; }
+        if (!hasOp) { setPreviewText(""); return; }
         try {
-            mPreviewView.setText(ExprParser.format(ExprParser.evaluate(raw, true)).replace('-', '\u2212'));
+            setPreviewText(ExprParser.format(ExprParser.evaluate(raw, true)).replace('-', '\u2212'));
         } catch (ExprParser.EvalException e) {
-            mPreviewView.setText("Can't divide by 0".equals(e.getMessage()) ? e.getMessage() : "");
-            if ("Can't divide by 0".equals(e.getMessage())) mPreviewView.setTextColor(INK_ERROR);
+            if ("Can't divide by 0".equals(e.getMessage())) {
+                mPreviewView.setTextColor(INK_ERROR);
+                setPreviewText(e.getMessage());
+            } else {
+                setPreviewText("");
+            }
         }
     }
 
     private void updateExprText() {
         String s = mExpr.toString();
         mExprView.setText(s.length() == 0 ? "0" : s);
-        mExprView.setTextSize(TypedValue.COMPLEX_UNIT_PX, s.length() > 16 ? 17f : (s.length() > 11 ? 22f : 28f));
-        mExprScroll.post(new Runnable() { @Override public void run() { mExprScroll.fullScroll(View.FOCUS_RIGHT); } });
+        int len = s.length();
+        float sz = len > 19 ? 14f : (len > 14 ? 16.5f : (len > 10 ? 20f : (len > 7 ? 24f : 27.5f)));
+        mExprView.setTextSize(TypedValue.COMPLEX_UNIT_PX, sz);
+        mExprScroll.post(new Runnable() {
+            @Override public void run() { mExprScroll.fullScroll(View.FOCUS_RIGHT); }
+        });
+    }
+
+    private void setPreviewText(String txt) {
+        mPreviewView.setText(txt);
+        int len = txt != null ? txt.length() : 0;
+        float sz = len > 16 ? 11.5f : (len > 11 ? 13.5f : 15.5f);
+        mPreviewView.setTextSize(TypedValue.COMPLEX_UNIT_PX, sz);
+        mPreviewScroll.post(new Runnable() {
+            @Override public void run() { mPreviewScroll.fullScroll(View.FOCUS_RIGHT); }
+        });
     }
 
     private void showHistory() {
-        if (mHistory.isEmpty()) {
-            new AlertDialog.Builder(this).setTitle("History").setMessage("No calculations yet").setPositiveButton("OK", null).show();
-            return;
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setCanceledOnTouchOutside(true);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.dimAmount = 0.62f;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.gravity = Gravity.CENTER;
+            w.setAttributes(lp);
         }
-        final String[] items = mHistory.toArray(new String[mHistory.size()]);
-        new AlertDialog.Builder(this).setTitle("History")
-                .setItems(items, new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) {
-                        int eq = items[w].lastIndexOf(" = ");
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(12, 12, 12, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF211F26);
+        bg.setCornerRadius(21f);
+        bg.setStroke(1, 0x26FFFFFF);
+        card.setBackground(bg);
+
+        TextView tvTitle = new TextView(this);
+        tvTitle.setText("History");
+        tvTitle.setTypeface(mBold);
+        tvTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13.5f);
+        tvTitle.setTextColor(INK_PRIMARY);
+        tvTitle.setPadding(4, 0, 4, 8);
+        card.addView(tvTitle);
+
+        if (mHistory.isEmpty()) {
+            TextView empty = new TextView(this);
+            empty.setText("No calculations yet");
+            empty.setTypeface(mNorm);
+            empty.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+            empty.setTextColor(INK_HINT);
+            empty.setPadding(4, 8, 4, 10);
+            card.addView(empty);
+        } else {
+            ScrollView sv = new ScrollView(this);
+            sv.setVerticalScrollBarEnabled(false);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            for (final String item : mHistory) {
+                TextView row = new TextView(this);
+                row.setText(item);
+                row.setTypeface(mNorm);
+                row.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+                row.setTextColor(INK_PRIMARY);
+                row.setPadding(8, 7, 8, 7);
+                row.setBackground(pillSelector(SURFACE_CARD, SURFACE_CARD_PRS, 10f));
+                attachPressScale(row, 0.96f);
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int eq = item.lastIndexOf(" = ");
                         if (eq > 0) {
                             mExpr.setLength(0);
-                            mExpr.append(items[w].substring(eq + 3).replace('-', '\u2212'));
+                            mExpr.append(item.substring(eq + 3).replace('-', '\u2212'));
                             mJustEval = true;
                             updateDisplay();
                         }
+                        d.dismiss();
                     }
-                })
-                .setNegativeButton("Clear", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int w) { mHistory.clear(); }
-                })
-                .setPositiveButton("Close", null).show();
+                });
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = 4;
+                list.addView(row, rlp);
+            }
+            sv.addView(list);
+            card.addView(sv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.min(130, mHistory.size() * 30)));
+        }
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setOrientation(LinearLayout.HORIZONTAL);
+        btns.setGravity(Gravity.RIGHT);
+        btns.setPadding(0, 8, 0, 0);
+        if (!mHistory.isEmpty()) {
+            TextView clr = dialogBtn("Clear", INK_SECONDARY, new View.OnClickListener() {
+                @Override public void onClick(View v) { mHistory.clear(); d.dismiss(); }
+            });
+            btns.addView(clr);
+        }
+        TextView close = dialogBtn("Close", mAccent, new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
+        btns.addView(close);
+        card.addView(btns);
+
+        FrameLayout wrap = new FrameLayout(this);
+        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.setMargins(12, 0, 12, 0);
+        wrap.addView(card, wlp);
+        d.setContentView(wrap);
+        d.show();
+
+        long dur = animMs(180L);
+        if (dur > 0L) {
+            card.setScaleX(0.90f);
+            card.setScaleY(0.90f);
+            card.setAlpha(0f);
+            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(dur)
+                    .setInterpolator(new DecelerateInterpolator(1.9f)).start();
+        }
+    }
+
+    private TextView dialogBtn(String txt, int col, View.OnClickListener click) {
+        TextView tv = new TextView(this);
+        tv.setText(txt);
+        tv.setTypeface(mBold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+        tv.setTextColor(col);
+        tv.setPadding(12, 6, 12, 6);
+        tv.setBackground(pillSelector(0x00000000, SURFACE_CARD_PRS, 12f));
+        attachPressScale(tv, 0.92f);
+        tv.setOnClickListener(click);
+        return tv;
+    }
+
+    private void attachPressScale(final View v, final float pressedScale) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                long downDur = animMs(55L);
+                long upDur = animMs(115L);
+                if (act == MotionEvent.ACTION_DOWN) {
+                    if (downDur > 0L) view.animate().scaleX(pressedScale).scaleY(pressedScale).setDuration(downDur).start();
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    if (upDur > 0L) view.animate().scaleX(1f).scaleY(1f).setDuration(upDur)
+                            .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    else { view.setScaleX(1f); view.setScaleY(1f); }
+                }
+                return false;
+            }
+        });
     }
 
     private int statusBarPx() {
@@ -500,6 +756,17 @@ public final class CalculatorActivity extends Activity {
         tv.setIncludeFontPadding(false);
         tv.setClickable(true);
         return tv;
+    }
+
+    private long animMs(long base) { return Math.round(base * mAnimScale); }
+
+    private static float readAnimScale(ContentResolver cr) {
+        try {
+            return Math.max(0f, Math.min(2f, Settings.Global.getFloat(cr, "animator_duration_scale")));
+        } catch (Throwable ignored) {
+            try { return Math.max(0f, Math.min(2f, Float.parseFloat(getStr(cr, "tassve_anim_scale", "0.5")))); }
+            catch (Throwable ignored2) { return 0.5f; }
+        }
     }
 
     private static boolean isOp(char c) { return c == '+' || c == '\u2212' || c == '-' || c == '\u00d7' || c == '*' || c == '\u00f7' || c == '/'; }

@@ -1,5 +1,6 @@
 package com.tassve.phone;
 
+import android.animation.ValueAnimator;
 import android.app.Activity;
 import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
@@ -23,10 +24,15 @@ import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.AccelerateInterpolator;
+import android.view.animation.DecelerateInterpolator;
+import android.view.animation.OvershootInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -40,21 +46,25 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Pixel M3 Phone (com.tassve.phone):
- *  - Bottom nav: Favorites | Recents (CallLog.Calls) | Contacts (ContactsContract)
- *  - Rounded-square M3 Dialpad FAB + true Pixel M3 Dialpad bottom sheet
- *  - Live number-to-contact match + signature rounded green Call pill (#34A853)
+ * Pixel Material 3 Phone (M4.7D):
+ *  - Bottom nav: Favorites | Recents | Contacts with animated active indicator pill
+ *  - Shared X-Axis transitions between tabs respecting live animation scale
+ *  - Zero-clipping 240x320 M3 Dialpad bottom sheet (auto-sizing + HorizontalScrollView)
+ *  - Smooth slide+fade dialpad open/close & tactile key press scale/ripple feedback
+ *  - Live com.tassve.ACTION_THEME_CHANGED reactive
  */
 public final class PhoneActivity extends Activity {
     private static final String ACTION_THEME = "com.tassve.ACTION_THEME_CHANGED";
     private static final int WINDOW = 0xFF121116;
     private static final int CARD = 0xFF1D1B24;
     private static final int PILL = 0xFF2B2933;
+    private static final int PILL_PRS = 0xFF3E3A4B;
     private static final int OUTLINE = 0xFF3A3746;
     private static final int INK = 0xFFF4EFF4;
     private static final int INK2 = 0xFFB5B0C0;
     private static final int HINT = 0xFF847F90;
     private static final int CALL_GREEN = 0xFF34A853;
+    private static final int CALL_GREEN_PRS = 0xFF2A8A44;
     private static final int MISSED_RED = 0xFFF28B82;
     private static final int[] AVATAR_PAL = { 0xFF8AB4F8, 0xFF7DD9B2, 0xFFFFB4AB, 0xFFF5C36B, 0xFFF2B8D4, 0xFFC6A0F6 };
 
@@ -63,31 +73,46 @@ public final class PhoneActivity extends Activity {
     private static final int TAB_CONTACTS = 2;
 
     private int mAccent = 0xFFD0BCFF, mAccentOn = 0xFF381E72;
+    private float mAnimScale = 0.5f;
     private int mTab = TAB_RECENTS;
     private boolean mDialpadOpen = false;
+    private boolean mDialpadAnimating = false;
     private boolean mReg = false;
     private String mQuery = "";
     private final StringBuilder mDigits = new StringBuilder();
     private final List<ContactRow> mAllContacts = new ArrayList<ContactRow>();
 
     private Typeface mBold, mNorm;
-    private LinearLayout mListWrap, mSearchWrap, mDialpadSheet, mMatchRow;
+    private LinearLayout mListWrap, mSearchWrap, mSheetPanel, mMatchRow, mCallBtn;
+    private FrameLayout mDialpadOverlay;
+    private View mDimScrim, mDragHandle;
+    private ScrollView mListScroll;
+    private HorizontalScrollView mDigitsScroll;
     private EditText mSearchInput;
     private TextView mDigitsView, mMatchView, mCallPill;
-    private ImageView mDialFab;
+    private ImageView mDialFab, mSearchClear, mHideBtn, mBsBtn;
     private final FrameLayout[] mNavPill = new FrameLayout[3];
     private final ImageView[] mNavIcon = new ImageView[3];
     private final TextView[] mNavLbl = new TextView[3];
+    private final List<View> mDialKeys = new ArrayList<View>();
+    private View mActiveNavBar;
+    private FrameLayout mNavRowWrap;
+    private int mNavTabWidth = 0;
 
     private final SimpleDateFormat mTimeFmt = new SimpleDateFormat("MMM d, HH:mm", Locale.US);
 
     private static final class ContactRow {
-        final String name, number; final boolean starred;
+        final String name, number;
+        final boolean starred;
         ContactRow(String n, String p, boolean s) { name = n; number = p; starred = s; }
     }
 
     private final BroadcastReceiver mThemeRx = new BroadcastReceiver() {
-        @Override public void onReceive(Context c, Intent i) { loadTheme(i); applyTheme(); renderList(); }
+        @Override public void onReceive(Context c, Intent i) {
+            loadTheme(i);
+            applyTheme();
+            renderList();
+        }
     };
 
     @Override
@@ -118,9 +143,9 @@ public final class PhoneActivity extends Activity {
             if (u != null && u.getSchemeSpecificPart() != null) {
                 mDigits.setLength(0);
                 mDigits.append(u.getSchemeSpecificPart());
-                updateDigits();
+                updateDigits(false);
             }
-            setDialpadOpen(true);
+            setDialpadOpen(true, true);
         }
     }
 
@@ -132,6 +157,7 @@ public final class PhoneActivity extends Activity {
         loadContactsCache();
         applyTheme();
         renderList();
+        syncNavIndicator(false);
     }
 
     @Override
@@ -142,7 +168,7 @@ public final class PhoneActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mDialpadOpen) { setDialpadOpen(false); return; }
+        if (mDialpadOpen) { setDialpadOpen(false, true); return; }
         super.onBackPressed();
     }
 
@@ -158,41 +184,64 @@ public final class PhoneActivity extends Activity {
         mSearchWrap = new LinearLayout(this);
         mSearchWrap.setOrientation(LinearLayout.HORIZONTAL);
         mSearchWrap.setGravity(Gravity.CENTER_VERTICAL);
-        mSearchWrap.setPadding(10, 0, 10, 0);
+        mSearchWrap.setPadding(10, 0, 6, 0);
         ImageView sic = new ImageView(this);
         sic.setImageResource(R.drawable.ic_search);
         sic.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
         mSearchWrap.addView(sic, new LinearLayout.LayoutParams(14, 14));
         mSearchInput = new EditText(this);
-        mSearchInput.setSingleLine(true); mSearchInput.setBackground(null);
-        mSearchInput.setHint("Search contacts & calls"); mSearchInput.setHintTextColor(HINT);
-        mSearchInput.setTextColor(INK); mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        mSearchInput.setSingleLine(true);
+        mSearchInput.setBackground(null);
+        mSearchInput.setHint("Search contacts & calls");
+        mSearchInput.setHintTextColor(HINT);
+        mSearchInput.setTextColor(INK);
+        mSearchInput.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
         mSearchInput.setPadding(7, 0, 4, 0);
         mSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
             @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
                 mQuery = s != null ? s.toString().trim().toLowerCase(Locale.US) : "";
+                mSearchClear.setVisibility(mQuery.length() > 0 ? View.VISIBLE : View.GONE);
                 renderList();
             }
             @Override public void afterTextChanged(Editable s) {}
         });
         mSearchWrap.addView(mSearchInput, new LinearLayout.LayoutParams(0, 28, 1f));
+
+        mSearchClear = new ImageView(this);
+        mSearchClear.setImageResource(R.drawable.ic_close);
+        mSearchClear.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
+        mSearchClear.setPadding(4, 4, 4, 4);
+        mSearchClear.setVisibility(View.GONE);
+        attachPressScale(mSearchClear, 0.88f);
+        mSearchClear.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { mSearchInput.setText(""); }
+        });
+        mSearchWrap.addView(mSearchClear, new LinearLayout.LayoutParams(22, 22));
+
         LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30);
         swLp.setMargins(10, 6, 10, 6);
         main.addView(mSearchWrap, swLp);
 
-        ScrollView scroll = new ScrollView(this);
-        scroll.setVerticalScrollBarEnabled(false);
+        mListScroll = new ScrollView(this);
+        mListScroll.setVerticalScrollBarEnabled(false);
         mListWrap = new LinearLayout(this);
         mListWrap.setOrientation(LinearLayout.VERTICAL);
         mListWrap.setPadding(8, 0, 8, 56);
-        scroll.addView(mListWrap);
-        main.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        mListScroll.addView(mListWrap);
+        main.addView(mListScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // M3 Bottom nav bar (Favorites, Recents, Contacts)
+        // M3 Bottom nav bar with sliding animated active pill indicator
+        mNavRowWrap = new FrameLayout(this);
+        mNavRowWrap.setBackgroundColor(CARD);
+
+        mActiveNavBar = new View(this);
+        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(44, 20, Gravity.TOP | Gravity.LEFT);
+        indLp.topMargin = 5;
+        mNavRowWrap.addView(mActiveNavBar, indLp);
+
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
-        nav.setBackgroundColor(CARD);
         nav.setPadding(6, 5, 6, 5);
         String[] labels = { "Favorites", "Recents", "Contacts" };
         int[] icons = { R.drawable.ic_star, R.drawable.ic_recents, R.drawable.ic_contacts };
@@ -201,8 +250,16 @@ public final class PhoneActivity extends Activity {
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
+            attachPressScale(tab, 0.92f);
             tab.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { mTab = idx; applyTheme(); renderList(); }
+                @Override public void onClick(View v) {
+                    if (idx == mTab) return;
+                    int dir = idx > mTab ? 1 : -1;
+                    mTab = idx;
+                    applyNavColors();
+                    syncNavIndicator(true);
+                    renderListWithTransition(dir);
+                }
             });
             FrameLayout pill = new FrameLayout(this);
             ImageView iv = new ImageView(this);
@@ -210,14 +267,27 @@ public final class PhoneActivity extends Activity {
             pill.addView(iv, new FrameLayout.LayoutParams(14, 14, Gravity.CENTER));
             tab.addView(pill, new LinearLayout.LayoutParams(44, 20));
             TextView tv = new TextView(this);
-            tv.setText(labels[i]); tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f); tv.setIncludeFontPadding(false);
-            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            tv.setText(labels[i]);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+            tv.setIncludeFontPadding(false);
+            LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             tl.topMargin = 2;
             tab.addView(tv, tl);
-            mNavPill[i] = pill; mNavIcon[i] = iv; mNavLbl[i] = tv;
+            mNavPill[i] = pill;
+            mNavIcon[i] = iv;
+            mNavLbl[i] = tv;
             nav.addView(tab, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         }
-        main.addView(nav, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 42));
+        mNavRowWrap.addView(nav, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mNavRowWrap.post(new Runnable() {
+            @Override public void run() {
+                mNavTabWidth = (mNavRowWrap.getWidth() - 12) / 3;
+                syncNavIndicator(false);
+            }
+        });
+        main.addView(mNavRowWrap, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 42));
         outer.addView(main);
 
         // Floating rounded-square M3 Dialpad FAB
@@ -225,184 +295,293 @@ public final class PhoneActivity extends Activity {
         mDialFab.setImageResource(R.drawable.ic_dialpad);
         mDialFab.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         mDialFab.setPadding(10, 10, 10, 10);
+        attachPressScale(mDialFab, 0.90f);
         mDialFab.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setDialpadOpen(true); }
+            @Override public void onClick(View v) { setDialpadOpen(true, true); }
         });
         FrameLayout.LayoutParams fabLp = new FrameLayout.LayoutParams(40, 40, Gravity.BOTTOM | Gravity.RIGHT);
         fabLp.setMargins(0, 0, 12, 50);
         outer.addView(mDialFab, fabLp);
 
         // True Pixel M3 Dialpad bottom sheet overlay
-        mDialpadSheet = buildDialpadSheet();
-        mDialpadSheet.setVisibility(View.GONE);
-        outer.addView(mDialpadSheet, new FrameLayout.LayoutParams(
+        mDialpadOverlay = buildDialpadSheet();
+        mDialpadOverlay.setVisibility(View.GONE);
+        outer.addView(mDialpadOverlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         setContentView(outer);
     }
 
-    private LinearLayout buildDialpadSheet() {
-        LinearLayout overlay = new LinearLayout(this);
-        overlay.setOrientation(LinearLayout.VERTICAL);
-        overlay.setBackgroundColor(0xB0000000);
-        overlay.setClickable(true);
+    private FrameLayout buildDialpadSheet() {
+        FrameLayout overlay = new FrameLayout(this);
 
-        View dimTop = new View(this);
-        dimTop.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setDialpadOpen(false); }
+        mDimScrim = new View(this);
+        mDimScrim.setBackgroundColor(0xB3000000);
+        mDimScrim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setDialpadOpen(false, true); }
         });
-        overlay.addView(dimTop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        overlay.addView(mDimScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        LinearLayout sheet = new LinearLayout(this);
-        sheet.setOrientation(LinearLayout.VERTICAL);
+        mSheetPanel = new LinearLayout(this);
+        mSheetPanel.setOrientation(LinearLayout.VERTICAL);
         GradientDrawable bg = new GradientDrawable();
         bg.setColor(CARD);
         bg.setCornerRadii(new float[] { 18, 18, 18, 18, 0, 0, 0, 0 });
-        sheet.setBackground(bg);
-        sheet.setPadding(10, 6, 10, 10);
-        sheet.setClickable(true);
+        mSheetPanel.setBackground(bg);
+        mSheetPanel.setPadding(10, 6, 10, 8);
+        mSheetPanel.setClickable(true);
 
-        // Match bar
+        // Drag handle pill
+        mDragHandle = new View(this);
+        mDragHandle.setBackground(roundRect(OUTLINE, 2f, 0, 0));
+        LinearLayout.LayoutParams dhLp = new LinearLayout.LayoutParams(26, 3);
+        dhLp.gravity = Gravity.CENTER_HORIZONTAL;
+        dhLp.bottomMargin = 4;
+        mSheetPanel.addView(mDragHandle, dhLp);
+
+        // Live match bar
         mMatchRow = new LinearLayout(this);
         mMatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        mMatchRow.setGravity(Gravity.CENTER_VERTICAL);
+        mMatchRow.setGravity(Gravity.CENTER);
         mMatchView = new TextView(this);
         mMatchView.setTypeface(mBold);
-        mMatchView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
+        mMatchView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.5f);
+        mMatchView.setSingleLine(true);
+        mMatchView.setEllipsize(TextUtils.TruncateAt.END);
+        mMatchView.setIncludeFontPadding(false);
         mMatchView.setGravity(Gravity.CENTER);
-        mMatchRow.addView(mMatchView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 18));
-        sheet.addView(mMatchRow);
+        mMatchRow.addView(mMatchView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 14));
+        mSheetPanel.addView(mMatchRow);
 
-        // Digits + backspace row
+        // Auto-sizing horizontally scrollable Digits + Backspace row (zero clipping!)
         LinearLayout disp = new LinearLayout(this);
         disp.setOrientation(LinearLayout.HORIZONTAL);
         disp.setGravity(Gravity.CENTER_VERTICAL);
-        disp.setPadding(6, 2, 2, 6);
+        disp.setPadding(4, 2, 0, 4);
+
+        mDigitsScroll = new HorizontalScrollView(this);
+        mDigitsScroll.setHorizontalScrollBarEnabled(false);
+        mDigitsScroll.setFillViewport(true);
         mDigitsView = new TextView(this);
         mDigitsView.setTypeface(mBold);
-        mDigitsView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
+        mDigitsView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f);
         mDigitsView.setTextColor(INK);
         mDigitsView.setGravity(Gravity.CENTER);
         mDigitsView.setSingleLine(true);
-        mDigitsView.setEllipsize(TextUtils.TruncateAt.START);
-        disp.addView(mDigitsView, new LinearLayout.LayoutParams(0, 32, 1f));
+        mDigitsView.setIncludeFontPadding(false);
+        mDigitsView.setPadding(4, 3, 4, 3);
+        mDigitsScroll.addView(mDigitsView, new HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        disp.addView(mDigitsScroll, new LinearLayout.LayoutParams(0, 34, 1f));
 
-        ImageView bs = new ImageView(this);
-        bs.setImageResource(R.drawable.ic_backspace);
-        bs.setPadding(6, 6, 6, 6);
-        bs.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
-        bs.setOnClickListener(new View.OnClickListener() {
+        mBsBtn = new ImageView(this);
+        mBsBtn.setImageResource(R.drawable.ic_backspace);
+        mBsBtn.setPadding(6, 6, 6, 6);
+        mBsBtn.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
+        mBsBtn.setBackground(ovalSel(0x00000000, PILL));
+        attachPressScale(mBsBtn, 0.88f);
+        mBsBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (mDigits.length() > 0) { mDigits.deleteCharAt(mDigits.length() - 1); updateDigits(); }
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                if (mDigits.length() > 0) { mDigits.deleteCharAt(mDigits.length() - 1); updateDigits(false); }
             }
         });
-        bs.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { mDigits.setLength(0); updateDigits(); return true; }
+        mBsBtn.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                mDigits.setLength(0);
+                updateDigits(false);
+                return true;
+            }
         });
-        disp.addView(bs, new LinearLayout.LayoutParams(28, 28));
-        LinearLayout.LayoutParams dispLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34);
-        dispLp.bottomMargin = 2;
-        sheet.addView(disp, dispLp);
+        disp.addView(mBsBtn, new LinearLayout.LayoutParams(28, 28));
+        mSheetPanel.addView(disp, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 40));
 
-        // 4x3 Pixel dialpad keys
+        // 4x3 Pixel dialpad pill keys (34px tall, zero letter/digit clipping on 240x320!)
         String[][] nums = { { "1", "2", "3" }, { "4", "5", "6" }, { "7", "8", "9" }, { "*", "0", "#" } };
         String[][] subs = { { "", "ABC", "DEF" }, { "GHI", "JKL", "MNO" }, { "PQRS", "TUV", "WXYZ" }, { "", "+", "" } };
         for (int r = 0; r < 4; r++) {
             LinearLayout row = new LinearLayout(this);
             row.setOrientation(LinearLayout.HORIZONTAL);
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 38);
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34);
             rlp.bottomMargin = 4;
             for (int c = 0; c < 3; c++) {
                 final String d = nums[r][c];
                 LinearLayout k = new LinearLayout(this);
                 k.setOrientation(LinearLayout.VERTICAL);
                 k.setGravity(Gravity.CENTER);
-                k.setBackground(pillSel(PILL, OUTLINE, 19f));
+                k.setBackground(pillSel(PILL, PILL_PRS, 17f));
+                attachPressScale(k, 0.92f);
                 k.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                        mDigits.append(d); updateDigits();
+                        if (mDigits.length() < 32) { mDigits.append(d); updateDigits(true); }
                     }
                 });
                 if ("0".equals(d)) {
                     k.setOnLongClickListener(new View.OnLongClickListener() {
-                        @Override public boolean onLongClick(View v) { mDigits.append("+"); updateDigits(); return true; }
+                        @Override public boolean onLongClick(View v) {
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            if (mDigits.length() < 32) { mDigits.append("+"); updateDigits(true); }
+                            return true;
+                        }
                     });
                 }
                 TextView dt = new TextView(this);
-                dt.setText(d); dt.setTypeface(mBold); dt.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
-                dt.setTextColor(INK); dt.setIncludeFontPadding(false); dt.setGravity(Gravity.CENTER);
-                k.addView(dt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                dt.setText(d);
+                dt.setTypeface(mBold);
+                dt.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15.5f);
+                dt.setTextColor(INK);
+                dt.setIncludeFontPadding(false);
+                dt.setGravity(Gravity.CENTER);
+                k.addView(dt, new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 if (subs[r][c].length() > 0) {
                     TextView st = new TextView(this);
-                    st.setText(subs[r][c]); st.setTypeface(mNorm); st.setTextSize(TypedValue.COMPLEX_UNIT_PX, 7.2f);
-                    st.setTextColor(HINT); st.setIncludeFontPadding(false); st.setGravity(Gravity.CENTER);
-                    k.addView(st, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    st.setText(subs[r][c]);
+                    st.setTypeface(mNorm);
+                    st.setTextSize(TypedValue.COMPLEX_UNIT_PX, 6.8f);
+                    st.setTextColor(HINT);
+                    st.setIncludeFontPadding(false);
+                    st.setGravity(Gravity.CENTER);
+                    k.addView(st, new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
                 }
                 LinearLayout.LayoutParams kl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
                 if (c < 2) kl.rightMargin = 5;
                 row.addView(k, kl);
+                mDialKeys.add(k);
             }
-            sheet.addView(row, rlp);
+            mSheetPanel.addView(row, rlp);
         }
 
         // Bottom row: hide button + signature Pixel green Call pill
         LinearLayout bot = new LinearLayout(this);
         bot.setOrientation(LinearLayout.HORIZONTAL);
         bot.setGravity(Gravity.CENTER);
-        bot.setPadding(0, 6, 0, 2);
+        bot.setPadding(0, 4, 0, 2);
 
-        ImageView hide = new ImageView(this);
-        hide.setImageResource(R.drawable.ic_close);
-        hide.setPadding(8, 8, 8, 8);
-        hide.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
-        hide.setBackground(oval(PILL));
-        hide.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { setDialpadOpen(false); }
+        mHideBtn = new ImageView(this);
+        mHideBtn.setImageResource(R.drawable.ic_close);
+        mHideBtn.setPadding(8, 8, 8, 8);
+        mHideBtn.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
+        mHideBtn.setBackground(ovalSel(PILL, PILL_PRS));
+        attachPressScale(mHideBtn, 0.90f);
+        mHideBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setDialpadOpen(false, true); }
         });
-        bot.addView(hide, new LinearLayout.LayoutParams(34, 34));
+        bot.addView(mHideBtn, new LinearLayout.LayoutParams(34, 34));
 
-        View g1 = new View(this);
-        bot.addView(g1, new LinearLayout.LayoutParams(12, 1));
+        bot.addView(new View(this), new LinearLayout.LayoutParams(12, 1));
 
-        LinearLayout callBtn = new LinearLayout(this);
-        callBtn.setOrientation(LinearLayout.HORIZONTAL);
-        callBtn.setGravity(Gravity.CENTER);
-        callBtn.setBackground(pillSel(CALL_GREEN, 0xFF2B8F45, 20f));
-        callBtn.setOnClickListener(new View.OnClickListener() {
+        mCallBtn = new LinearLayout(this);
+        mCallBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mCallBtn.setGravity(Gravity.CENTER);
+        mCallBtn.setBackground(pillSel(CALL_GREEN, CALL_GREEN_PRS, 18f));
+        attachPressScale(mCallBtn, 0.93f);
+        mCallBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { placeCall(mDigits.toString().trim()); }
         });
         ImageView ph = new ImageView(this);
         ph.setImageResource(R.drawable.ic_phone);
         ph.setColorFilter(0xFFFFFFFF, PorterDuff.Mode.SRC_IN);
-        callBtn.addView(ph, new LinearLayout.LayoutParams(16, 16));
+        mCallBtn.addView(ph, new LinearLayout.LayoutParams(15, 15));
         mCallPill = new TextView(this);
-        mCallPill.setText("  Call"); mCallPill.setTypeface(mBold);
-        mCallPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12.5f); mCallPill.setTextColor(0xFFFFFFFF);
-        callBtn.addView(mCallPill);
-        bot.addView(callBtn, new LinearLayout.LayoutParams(104, 36));
-        sheet.addView(bot);
+        mCallPill.setText("  Call");
+        mCallPill.setTypeface(mBold);
+        mCallPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        mCallPill.setIncludeFontPadding(false);
+        mCallPill.setTextColor(0xFFFFFFFF);
+        mCallBtn.addView(mCallPill);
+        bot.addView(mCallBtn, new LinearLayout.LayoutParams(104, 34));
+        mSheetPanel.addView(bot);
 
-        overlay.addView(sheet);
+        overlay.addView(mSheetPanel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         return overlay;
     }
 
-    private void setDialpadOpen(boolean open) {
+    private void setDialpadOpen(boolean open, boolean animate) {
+        if (mDialpadOpen == open && mDialpadOverlay.getVisibility() == (open ? View.VISIBLE : View.GONE)) return;
+        if (mDialpadAnimating) {
+            mDimScrim.animate().cancel();
+            mSheetPanel.animate().cancel();
+            mDialFab.animate().cancel();
+        }
         mDialpadOpen = open;
-        mDialpadSheet.setVisibility(open ? View.VISIBLE : View.GONE);
-        mDialFab.setVisibility(open ? View.GONE : View.VISIBLE);
+        long dur = animMs(220L);
+        if (!animate || dur <= 0L) {
+            mDialpadOverlay.setVisibility(open ? View.VISIBLE : View.GONE);
+            mDimScrim.setAlpha(open ? 1f : 0f);
+            mSheetPanel.setTranslationY(0f);
+            mDialFab.setVisibility(open ? View.GONE : View.VISIBLE);
+            mDialFab.setScaleX(1f);
+            mDialFab.setScaleY(1f);
+            mDialFab.setAlpha(open ? 0f : 1f);
+            return;
+        }
+        mDialpadAnimating = true;
+        if (open) {
+            mDialpadOverlay.setVisibility(View.VISIBLE);
+            mDimScrim.setAlpha(0f);
+            mSheetPanel.setTranslationY(240f);
+            mSheetPanel.setAlpha(0.7f);
+            mDimScrim.animate().alpha(1f).setDuration(dur).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            mSheetPanel.animate().translationY(0f).alpha(1f).setDuration(dur)
+                    .setInterpolator(new DecelerateInterpolator(2.2f))
+                    .withEndAction(new Runnable() {
+                        @Override public void run() { mDialpadAnimating = false; }
+                    }).start();
+            mDialFab.animate().scaleX(0.6f).scaleY(0.6f).alpha(0f).setDuration(animMs(130L))
+                    .withEndAction(new Runnable() {
+                        @Override public void run() { mDialFab.setVisibility(View.GONE); }
+                    }).start();
+        } else {
+            mDialFab.setVisibility(View.VISIBLE);
+            mDialFab.setScaleX(0.6f);
+            mDialFab.setScaleY(0.6f);
+            mDialFab.setAlpha(0f);
+            mDialFab.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(animMs(180L))
+                    .setInterpolator(new OvershootInterpolator(1.2f)).start();
+            mDimScrim.animate().alpha(0f).setDuration(animMs(170L)).start();
+            mSheetPanel.animate().translationY(240f).alpha(0.6f).setDuration(animMs(180L))
+                    .setInterpolator(new AccelerateInterpolator(1.5f))
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            mDialpadOverlay.setVisibility(View.GONE);
+                            mSheetPanel.setTranslationY(0f);
+                            mDialpadAnimating = false;
+                        }
+                    }).start();
+        }
     }
 
-    private void updateDigits() {
+    private void updateDigits(boolean pop) {
         String d = mDigits.toString();
         mDigitsView.setText(d);
-        if (d.length() == 0) { mMatchView.setText(""); return; }
+        int len = d.length();
+        float sz = len > 16 ? 13f : (len > 12 ? 15.5f : (len > 8 ? 18f : 21.5f));
+        mDigitsView.setTextSize(TypedValue.COMPLEX_UNIT_PX, sz);
+        mDigitsScroll.post(new Runnable() {
+            @Override public void run() { mDigitsScroll.fullScroll(View.FOCUS_RIGHT); }
+        });
+        if (pop && animMs(90L) > 0L) {
+            mDigitsView.animate().cancel();
+            mDigitsView.setScaleX(0.96f);
+            mDigitsView.setScaleY(0.96f);
+            mDigitsView.animate().scaleX(1f).scaleY(1f).setDuration(animMs(95L))
+                    .setInterpolator(new DecelerateInterpolator(2f)).start();
+        }
+        if (len == 0) { mMatchView.setText(""); return; }
         String normD = d.replaceAll("[^0-9+]", "");
-        for (ContactRow c : mAllContacts) {
-            if (c.number.replaceAll("[^0-9+]", "").contains(normD)) {
-                mMatchView.setText(c.name + " · " + c.number);
-                mMatchView.setTextColor(mAccent);
-                return;
+        if (normD.length() > 0) {
+            for (ContactRow c : mAllContacts) {
+                if (c.number.replaceAll("[^0-9+]", "").contains(normD)) {
+                    mMatchView.setText(c.name + " \u00b7 " + c.number);
+                    mMatchView.setTextColor(mAccent);
+                    return;
+                }
             }
         }
         mMatchView.setText("");
@@ -417,6 +596,22 @@ public final class PhoneActivity extends Activity {
             try { startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + Uri.encode(num)))); }
             catch (Throwable ignored) { toast("Call unavailable"); }
         }
+    }
+
+    private void renderListWithTransition(int dir) {
+        long dur = animMs(180L);
+        if (dur <= 0L) {
+            renderList();
+            mListScroll.scrollTo(0, 0);
+            return;
+        }
+        mListWrap.animate().cancel();
+        mListWrap.setAlpha(0f);
+        mListWrap.setTranslationX(dir * 18f);
+        renderList();
+        mListScroll.scrollTo(0, 0);
+        mListWrap.animate().alpha(1f).translationX(0f).setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
     }
 
     private void renderList() {
@@ -446,23 +641,30 @@ public final class PhoneActivity extends Activity {
                     row.setGravity(Gravity.CENTER_VERTICAL);
                     row.setPadding(8, 7, 8, 7);
                     row.setBackground(pillSel(CARD, PILL, 11f));
+                    attachPressScale(row, 0.97f);
                     row.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) { placeCall(num); }
                     });
 
-                    FrameLayout av = makeAvatar(disp);
-                    row.addView(av, new LinearLayout.LayoutParams(28, 28));
+                    row.addView(makeAvatar(disp), new LinearLayout.LayoutParams(28, 28));
 
                     LinearLayout tc = new LinearLayout(this);
-                    tc.setOrientation(LinearLayout.VERTICAL); tc.setPadding(8, 0, 4, 0);
+                    tc.setOrientation(LinearLayout.VERTICAL);
+                    tc.setPadding(8, 0, 4, 0);
                     TextView t1 = new TextView(this);
-                    t1.setText(disp); t1.setTypeface(mBold); t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
-                    t1.setTextColor(type == CallLog.Calls.MISSED_TYPE ? MISSED_RED : INK); t1.setSingleLine(true);
+                    t1.setText(disp);
+                    t1.setTypeface(mBold);
+                    t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+                    t1.setTextColor(type == CallLog.Calls.MISSED_TYPE ? MISSED_RED : INK);
+                    t1.setSingleLine(true);
                     tc.addView(t1);
-                    String typeLbl = type == CallLog.Calls.INCOMING_TYPE ? "Incoming" : (type == CallLog.Calls.OUTGOING_TYPE ? "Outgoing" : "Missed");
+                    String typeLbl = type == CallLog.Calls.INCOMING_TYPE ? "Incoming"
+                            : (type == CallLog.Calls.OUTGOING_TYPE ? "Outgoing" : "Missed");
                     TextView t2 = new TextView(this);
-                    t2.setText(typeLbl + " · " + mTimeFmt.format(new Date(dt)));
-                    t2.setTypeface(mNorm); t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f); t2.setTextColor(INK2);
+                    t2.setText(typeLbl + " \u00b7 " + mTimeFmt.format(new Date(dt)));
+                    t2.setTypeface(mNorm);
+                    t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+                    t2.setTextColor(INK2);
                     tc.addView(t2);
                     row.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
@@ -472,7 +674,8 @@ public final class PhoneActivity extends Activity {
                     callIc.setPadding(5, 5, 5, 5);
                     row.addView(callIc, new LinearLayout.LayoutParams(24, 24));
 
-                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                     lp.bottomMargin = 4;
                     mListWrap.addView(row, lp);
                     count++;
@@ -492,23 +695,34 @@ public final class PhoneActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(8, 7, 8, 7);
             row.setBackground(pillSel(CARD, PILL, 11f));
+            attachPressScale(row, 0.97f);
             row.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { placeCall(cr.number); }
             });
             row.addView(makeAvatar(cr.name), new LinearLayout.LayoutParams(28, 28));
             LinearLayout tc = new LinearLayout(this);
-            tc.setOrientation(LinearLayout.VERTICAL); tc.setPadding(8, 0, 4, 0);
+            tc.setOrientation(LinearLayout.VERTICAL);
+            tc.setPadding(8, 0, 4, 0);
             TextView t1 = new TextView(this);
-            t1.setText(cr.name); t1.setTypeface(mBold); t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f); t1.setTextColor(INK);
+            t1.setText(cr.name);
+            t1.setTypeface(mBold);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+            t1.setTextColor(INK);
             tc.addView(t1);
             TextView t2 = new TextView(this);
-            t2.setText(cr.number); t2.setTypeface(mNorm); t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9f); t2.setTextColor(INK2);
+            t2.setText(cr.number);
+            t2.setTypeface(mNorm);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9f);
+            t2.setTextColor(INK2);
             tc.addView(t2);
             row.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             ImageView ph = new ImageView(this);
-            ph.setImageResource(R.drawable.ic_phone); ph.setColorFilter(CALL_GREEN, PorterDuff.Mode.SRC_IN); ph.setPadding(5, 5, 5, 5);
+            ph.setImageResource(R.drawable.ic_phone);
+            ph.setColorFilter(CALL_GREEN, PorterDuff.Mode.SRC_IN);
+            ph.setPadding(5, 5, 5, 5);
             row.addView(ph, new LinearLayout.LayoutParams(24, 24));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             lp.bottomMargin = 4;
             mListWrap.addView(row, lp);
             count++;
@@ -521,7 +735,9 @@ public final class PhoneActivity extends Activity {
         Cursor c = null;
         try {
             c = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[] { ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.STARRED },
+                    new String[] { ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                            ContactsContract.CommonDataKinds.Phone.NUMBER,
+                            ContactsContract.CommonDataKinds.Phone.STARRED },
                     null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC");
             if (c != null) {
                 while (c.moveToNext()) {
@@ -539,15 +755,23 @@ public final class PhoneActivity extends Activity {
         f.setBackground(oval(mix(CARD, col, 0.30f)));
         TextView tv = new TextView(this);
         String ch = name.trim().length() > 0 ? name.trim().substring(0, 1).toUpperCase(Locale.US) : "#";
-        tv.setText(ch); tv.setTypeface(mBold); tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f); tv.setTextColor(col);
-        f.addView(tv, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        tv.setText(ch);
+        tv.setTypeface(mBold);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        tv.setTextColor(col);
+        f.addView(tv, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         return f;
     }
 
     private void addEmpty(String msg) {
         TextView tv = new TextView(this);
-        tv.setText(msg); tv.setTypeface(mNorm); tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
-        tv.setTextColor(HINT); tv.setGravity(Gravity.CENTER); tv.setPadding(16, 48, 16, 48);
+        tv.setText(msg);
+        tv.setTypeface(mNorm);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        tv.setTextColor(HINT);
+        tv.setGravity(Gravity.CENTER);
+        tv.setPadding(16, 48, 16, 48);
         mListWrap.addView(tv);
     }
 
@@ -556,13 +780,61 @@ public final class PhoneActivity extends Activity {
         mDialFab.setBackground(roundRect(mAccent, 13f, 0, 0));
         mDialFab.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
         int activePill = mix(CARD, mAccent, 0.28f);
+        mActiveNavBar.setBackground(roundRect(activePill, 10f, 0, 0));
+        int keyPrs = mix(PILL, mAccent, 0.24f);
+        for (View k : mDialKeys) k.setBackground(pillSel(PILL, keyPrs, 17f));
+        mMatchView.setTextColor(mAccent);
+        applyNavColors();
+    }
+
+    private void applyNavColors() {
         for (int i = 0; i < 3; i++) {
             boolean sel = (i == mTab);
-            mNavPill[i].setBackground(sel ? roundRect(activePill, 10f, 0, 0) : null);
             mNavIcon[i].setColorFilter(sel ? mAccent : INK2, PorterDuff.Mode.SRC_IN);
             mNavLbl[i].setTextColor(sel ? mAccent : INK2);
             mNavLbl[i].setTypeface(sel ? mBold : mNorm);
         }
+    }
+
+    private void syncNavIndicator(boolean animate) {
+        if (mNavTabWidth <= 0) return;
+        float targetX = 6f + mTab * mNavTabWidth + (mNavTabWidth - 44f) * 0.5f;
+        long dur = animMs(210L);
+        if (!animate || dur <= 0L) {
+            mActiveNavBar.setTranslationX(targetX);
+            mActiveNavBar.setScaleX(1f);
+            return;
+        }
+        mActiveNavBar.animate().cancel();
+        mActiveNavBar.animate().translationX(targetX).setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(2.1f)).start();
+        ValueAnimator pulse = ValueAnimator.ofFloat(0.72f, 1f);
+        pulse.setDuration(dur);
+        pulse.setInterpolator(new OvershootInterpolator(1.1f));
+        pulse.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override public void onAnimationUpdate(ValueAnimator va) {
+                mActiveNavBar.setScaleX((Float) va.getAnimatedValue());
+            }
+        });
+        pulse.start();
+    }
+
+    private void attachPressScale(final View v, final float pressedScale) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                long downDur = animMs(65L);
+                long upDur = animMs(125L);
+                if (act == MotionEvent.ACTION_DOWN) {
+                    if (downDur > 0L) view.animate().scaleX(pressedScale).scaleY(pressedScale).setDuration(downDur).start();
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    if (upDur > 0L) view.animate().scaleX(1f).scaleY(1f).setDuration(upDur)
+                            .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    else { view.setScaleX(1f); view.setScaleY(1f); }
+                }
+                return false;
+            }
+        });
     }
 
     private void loadTheme(Intent extra) {
@@ -577,6 +849,20 @@ public final class PhoneActivity extends Activity {
         }
         try { mAccent = Color.parseColor(a); } catch (Throwable ignored) { mAccent = 0xFFD0BCFF; }
         try { mAccentOn = Color.parseColor(o); } catch (Throwable ignored) { mAccentOn = 0xFF381E72; }
+        mAnimScale = readAnimScale(cr);
+    }
+
+    private long animMs(long base) {
+        return Math.round(base * mAnimScale);
+    }
+
+    private static float readAnimScale(ContentResolver cr) {
+        try {
+            return Math.max(0f, Math.min(2f, Settings.Global.getFloat(cr, "animator_duration_scale")));
+        } catch (Throwable ignored) {
+            try { return Math.max(0f, Math.min(2f, Float.parseFloat(getStr(cr, "tassve_anim_scale", "0.5")))); }
+            catch (Throwable ignored2) { return 0.5f; }
+        }
     }
 
     private int statusBarPx() {
@@ -584,6 +870,12 @@ public final class PhoneActivity extends Activity {
         return id > 0 ? getResources().getDimensionPixelSize(id) : 18;
     }
 
+    private static StateListDrawable ovalSel(int n, int p) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] { android.R.attr.state_pressed }, oval(p));
+        s.addState(new int[] {}, oval(n));
+        return s;
+    }
     private static StateListDrawable pillSel(int n, int p, float r) {
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[] { android.R.attr.state_pressed }, roundRect(p, r, 0, 0));
@@ -592,7 +884,9 @@ public final class PhoneActivity extends Activity {
     }
     private static GradientDrawable oval(int col) { GradientDrawable g = new GradientDrawable(); g.setShape(GradientDrawable.OVAL); g.setColor(col); return g; }
     private static GradientDrawable roundRect(int fill, float r, int stroke, int sw) {
-        GradientDrawable g = new GradientDrawable(); g.setColor(fill); g.setCornerRadius(r);
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(r);
         if (sw > 0) g.setStroke(sw, stroke);
         return g;
     }

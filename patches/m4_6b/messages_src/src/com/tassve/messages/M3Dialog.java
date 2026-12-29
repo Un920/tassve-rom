@@ -26,7 +26,7 @@ final class M3Dialog {
     private M3Dialog() {}
 
     static void showInput(Context ctx, String title, String hint, String positive,
-                          int accent, int accentOn, final OnText cb) {
+                          int accent, int accentOn, float animScale, final OnText cb) {
         final Dialog d = new Dialog(ctx);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         d.setCanceledOnTouchOutside(true);
@@ -97,9 +97,12 @@ final class M3Dialog {
         d.setContentView(wrap);
         d.show();
 
-        card.setScaleX(0.90f); card.setScaleY(0.90f); card.setAlpha(0f);
-        card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(180L)
-                .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        long dur = Math.round(180L * animScale);
+        if (dur > 0L) {
+            card.setScaleX(0.90f); card.setScaleY(0.90f); card.setAlpha(0f);
+            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(dur)
+                    .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+        }
     }
 
     private static LinearLayout.LayoutParams pillLp(int right) {

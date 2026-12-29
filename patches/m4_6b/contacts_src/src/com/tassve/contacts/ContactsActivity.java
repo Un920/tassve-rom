@@ -23,8 +23,10 @@ import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -57,6 +59,7 @@ public final class ContactsActivity extends Activity {
     private static final int[] PAL = { 0xFF8AB4F8, 0xFF7DD9B2, 0xFFFFB4AB, 0xFFF5C36B, 0xFFF2B8D4, 0xFFC6A0F6 };
 
     private int mAccent = 0xFFD0BCFF, mAccentOn = 0xFF381E72;
+    private float mAnimScale = 0.5f;
     private boolean mReg = false;
     private String mQuery = "";
     private Contact mDetail = null;
@@ -105,7 +108,7 @@ public final class ContactsActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mDetail != null) { mDetail = null; render(); return; }
+        if (mDetail != null) { mDetail = null; renderWithTransition(-1); return; }
         super.onBackPressed();
     }
 
@@ -124,6 +127,8 @@ public final class ContactsActivity extends Activity {
         mBackBtn = new ImageView(this);
         mBackBtn.setImageResource(R.drawable.ic_back);
         mBackBtn.setPadding(3, 3, 3, 3);
+        mBackBtn.setBackground(ovalSel(0x00000000, PILL));
+        attachPressScale(mBackBtn, 0.88f);
         mBackBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onBackPressed(); }
         });
@@ -171,6 +176,7 @@ public final class ContactsActivity extends Activity {
         mAddFab = new ImageView(this);
         mAddFab.setImageResource(R.drawable.ic_add);
         mAddFab.setPadding(10, 10, 10, 10);
+        attachPressScale(mAddFab, 0.90f);
         mAddFab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showEditDialog(null); }
         });
@@ -224,8 +230,9 @@ public final class ContactsActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(8, 7, 10, 7);
             row.setBackground(pillSel(CARD, PILL, 11f));
+            attachPressScale(row, 0.97f);
             row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { mDetail = c; render(); }
+                @Override public void onClick(View v) { mDetail = c; renderWithTransition(1); }
             });
             row.addView(makeAvatar(c.name, 28, 12f), new LinearLayout.LayoutParams(28, 28));
             TextView tv = new TextView(this);
@@ -305,6 +312,7 @@ public final class ContactsActivity extends Activity {
         del.setTextColor(0xFFF28B82); del.setGravity(Gravity.CENTER);
         del.setBackground(pillSel(CARD, PILL, 14f));
         del.setPadding(10, 8, 10, 8);
+        attachPressScale(del, 0.94f);
         del.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { confirmDelete(c); }
         });
@@ -314,11 +322,12 @@ public final class ContactsActivity extends Activity {
     private LinearLayout makeActionPill(int iconRes, String label, View.OnClickListener click) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL); col.setGravity(Gravity.CENTER);
+        attachPressScale(col, 0.90f);
         col.setOnClickListener(click);
         ImageView iv = new ImageView(this);
         iv.setImageResource(iconRes); iv.setPadding(9, 9, 9, 9);
         iv.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
-        iv.setBackground(oval(mAccent));
+        iv.setBackground(ovalSel(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f)));
         col.addView(iv, new LinearLayout.LayoutParams(34, 34));
         TextView tv = new TextView(this);
         tv.setText(label); tv.setTypeface(mNorm); tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f); tv.setTextColor(INK2);
@@ -476,6 +485,44 @@ public final class ContactsActivity extends Activity {
         }
         try { mAccent = Color.parseColor(a); } catch (Throwable ignored) { mAccent = 0xFFD0BCFF; }
         try { mAccentOn = Color.parseColor(o); } catch (Throwable ignored) { mAccentOn = 0xFF381E72; }
+        try { mAnimScale = Math.max(0f, Math.min(2f, Settings.Global.getFloat(cr, "animator_duration_scale"))); }
+        catch (Throwable ignored) { mAnimScale = 0.5f; }
+    }
+
+    private void renderWithTransition(int dir) {
+        long dur = Math.round(190L * mAnimScale);
+        if (dur <= 0L) { render(); return; }
+        mContent.animate().cancel();
+        mContent.setAlpha(0f);
+        mContent.setTranslationX(dir * 20f);
+        render();
+        mContent.animate().alpha(1f).translationX(0f).setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
+    }
+
+    private void attachPressScale(final View v, final float s) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                long dDown = Math.round(60L * mAnimScale);
+                long dUp = Math.round(120L * mAnimScale);
+                if (act == MotionEvent.ACTION_DOWN) {
+                    if (dDown > 0L) view.animate().scaleX(s).scaleY(s).setDuration(dDown).start();
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    if (dUp > 0L) view.animate().scaleX(1f).scaleY(1f).setDuration(dUp)
+                            .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    else { view.setScaleX(1f); view.setScaleY(1f); }
+                }
+                return false;
+            }
+        });
+    }
+
+    private static StateListDrawable ovalSel(int n, int p) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] { android.R.attr.state_pressed }, oval(p));
+        s.addState(new int[] {}, oval(n));
+        return s;
     }
 
     private int statusBarPx() {

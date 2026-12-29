@@ -194,7 +194,7 @@ def build_settings(out):
 
 def build_calc(out):
     emit_app_icons(out, "calculator", "#2F6E6D", {
-        "ic_backspace": "backspace",
+        "ic_backspace": "backspace", "ic_history": "clock", "ic_chevron_down": "arrow_down",
     })
     print("ASSETS_CALC_OK")
 
@@ -203,6 +203,8 @@ def build_clock(out):
         "ic_alarm": "alarm", "ic_clock": "clock", "ic_timer": "timer",
         "ic_stopwatch": "stopwatch", "ic_add": "add", "ic_play": "play",
         "ic_pause": "pause", "ic_refresh": "refresh", "ic_delete": "delete",
+        "ic_backspace": "backspace", "ic_edit": "edit", "ic_close": "close",
+        "ic_check": "check", "ic_chevron_down": "arrow_down",
     })
     print("ASSETS_CLOCK_OK")
 

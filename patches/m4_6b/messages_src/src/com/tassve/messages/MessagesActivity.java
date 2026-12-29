@@ -21,8 +21,10 @@ import android.telephony.SmsManager;
 import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -61,6 +63,7 @@ public final class MessagesActivity extends Activity {
     private static final int[] PAL = { 0xFF8AB4F8, 0xFF7DD9B2, 0xFFFFB4AB, 0xFFF5C36B, 0xFFF2B8D4, 0xFFC6A0F6 };
 
     private int mAccent = 0xFFD0BCFF, mAccentOn = 0xFF381E72;
+    private float mAnimScale = 0.5f;
     private boolean mReg = false;
     private String mActiveAddr = null;
 
@@ -133,7 +136,7 @@ public final class MessagesActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (mActiveAddr != null) { mActiveAddr = null; render(); return; }
+        if (mActiveAddr != null) { mActiveAddr = null; renderWithTransition(-1); return; }
         super.onBackPressed();
     }
 
@@ -152,6 +155,8 @@ public final class MessagesActivity extends Activity {
         mBackBtn = new ImageView(this);
         mBackBtn.setImageResource(R.drawable.ic_back);
         mBackBtn.setPadding(3, 3, 3, 3);
+        mBackBtn.setBackground(ovalSel(0x00000000, PILL));
+        attachPressScale(mBackBtn, 0.88f);
         mBackBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { onBackPressed(); }
         });
@@ -166,6 +171,8 @@ public final class MessagesActivity extends Activity {
         mCallBtn = new ImageView(this);
         mCallBtn.setImageResource(R.drawable.ic_phone);
         mCallBtn.setPadding(4, 4, 4, 4);
+        mCallBtn.setBackground(ovalSel(0x00000000, PILL));
+        attachPressScale(mCallBtn, 0.88f);
         mCallBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (mActiveAddr != null) {
@@ -207,6 +214,7 @@ public final class MessagesActivity extends Activity {
         mSendBtn = new ImageView(this);
         mSendBtn.setImageResource(R.drawable.ic_send);
         mSendBtn.setPadding(8, 8, 8, 8);
+        attachPressScale(mSendBtn, 0.89f);
         mSendBtn.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { sendSms(); }
         });
@@ -221,6 +229,7 @@ public final class MessagesActivity extends Activity {
         mStartFab.setOrientation(LinearLayout.HORIZONTAL);
         mStartFab.setGravity(Gravity.CENTER_VERTICAL);
         mStartFab.setPadding(12, 8, 13, 8);
+        attachPressScale(mStartFab, 0.92f);
         mStartFab.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showNewChatDialog(); }
         });
@@ -244,11 +253,11 @@ public final class MessagesActivity extends Activity {
     private void render() {
         mBackBtn.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
         mCallBtn.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
-        mStartFab.setBackground(roundRect(mAccent, 13f, 0, 0));
+        mStartFab.setBackground(pillSel(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f), 13f));
         mFabIcon.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
         mFabText.setTextColor(mAccentOn);
         mComposePill.setBackground(roundRect(CARD, 16f, OUTLINE, 1));
-        mSendBtn.setBackground(oval(mAccent));
+        mSendBtn.setBackground(ovalSel(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f)));
         mSendBtn.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
 
         if (mActiveAddr == null) {
@@ -319,8 +328,9 @@ public final class MessagesActivity extends Activity {
             row.setGravity(Gravity.CENTER_VERTICAL);
             row.setPadding(8, 8, 9, 8);
             row.setBackground(pillSel(CARD, PILL, 12f));
+            attachPressScale(row, 0.97f);
             row.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { mActiveAddr = ti.address; render(); }
+                @Override public void onClick(View v) { mActiveAddr = ti.address; renderWithTransition(1); }
             });
             row.addView(makeAvatar(ti.name), new LinearLayout.LayoutParams(30, 30));
 
@@ -442,9 +452,9 @@ public final class MessagesActivity extends Activity {
 
     private void showNewChatDialog() {
         M3Dialog.showInput(this, "Start chat", "Phone number or name", "Open",
-                mAccent, mAccentOn, new M3Dialog.OnText() {
+                mAccent, mAccentOn, mAnimScale, new M3Dialog.OnText() {
                     @Override public void onSubmit(String n) {
-                        if (n.length() > 0) { mActiveAddr = n; render(); }
+                        if (n.length() > 0) { mActiveAddr = n; renderWithTransition(1); }
                     }
                 });
     }
@@ -488,6 +498,44 @@ public final class MessagesActivity extends Activity {
         }
         try { mAccent = Color.parseColor(a); } catch (Throwable ignored) { mAccent = 0xFFD0BCFF; }
         try { mAccentOn = Color.parseColor(o); } catch (Throwable ignored) { mAccentOn = 0xFF381E72; }
+        try { mAnimScale = Math.max(0f, Math.min(2f, Settings.Global.getFloat(cr, "animator_duration_scale"))); }
+        catch (Throwable ignored) { mAnimScale = 0.5f; }
+    }
+
+    private void renderWithTransition(int dir) {
+        long dur = Math.round(190L * mAnimScale);
+        if (dur <= 0L) { render(); return; }
+        mListContent.animate().cancel();
+        mListContent.setAlpha(0f);
+        mListContent.setTranslationX(dir * 20f);
+        render();
+        mListContent.animate().alpha(1f).translationX(0f).setDuration(dur)
+                .setInterpolator(new DecelerateInterpolator(2.0f)).start();
+    }
+
+    private void attachPressScale(final View v, final float s) {
+        v.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View view, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                long dDown = Math.round(60L * mAnimScale);
+                long dUp = Math.round(120L * mAnimScale);
+                if (act == MotionEvent.ACTION_DOWN) {
+                    if (dDown > 0L) view.animate().scaleX(s).scaleY(s).setDuration(dDown).start();
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    if (dUp > 0L) view.animate().scaleX(1f).scaleY(1f).setDuration(dUp)
+                            .setInterpolator(new DecelerateInterpolator(1.8f)).start();
+                    else { view.setScaleX(1f); view.setScaleY(1f); }
+                }
+                return false;
+            }
+        });
+    }
+
+    private static StateListDrawable ovalSel(int n, int p) {
+        StateListDrawable s = new StateListDrawable();
+        s.addState(new int[] { android.R.attr.state_pressed }, oval(p));
+        s.addState(new int[] {}, oval(n));
+        return s;
     }
 
     private int statusBarPx() {
