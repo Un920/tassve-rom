@@ -9,9 +9,12 @@ import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.PorterDuff;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
@@ -252,7 +255,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         // Reparent KitKat's LIVE mScrollView (with NotificationRowLayout latestItems) right here!
-        mNotifSlot = new FrameLayout(ctx);
+        mNotifSlot = new NotifCardsHost(ctx);
         mNotifSlot.setClipChildren(false);
         mContentCol.addView(mNotifSlot, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
@@ -1470,6 +1473,67 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             }
         } catch (Throwable ignored) {}
         return fallback;
+    }
+
+    public void invalidateNotifCards() {
+        if (mNotifSlot != null) mNotifSlot.invalidate();
+    }
+
+    /**
+     * Draws inset 18dp rounded M3 cards behind every visible notification row directly in
+     * PixelShadeView's FrameLayout pass, eliminating KitKat ExpandableNotificationRow /
+     * RemoteViews.reapply() background-skip frames during 1-second live ticks.
+     */
+    private final class NotifCardsHost extends FrameLayout {
+        private final Paint mCardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mCardRect = new RectF();
+        private final int mInsetH = dp(10);
+        private final int mInsetV = dp(3);
+        private final float mRadius = dpf(18f);
+
+        NotifCardsHost(Context ctx) {
+            super(ctx);
+            mCardPaint.setColor(0xFF1C1B22);
+        }
+
+        @Override
+        protected void dispatchDraw(Canvas canvas) {
+            if (mNotifScroll != null && mNotifScroll.getVisibility() == View.VISIBLE) {
+                View pile = (mNotifScroll.getChildCount() > 0) ? mNotifScroll.getChildAt(0) : null;
+                if (pile instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) pile;
+                    int n = vg.getChildCount();
+                    int saved = -1;
+                    if (mNotifScroll.getScrollY() > 0) {
+                        saved = canvas.save();
+                        canvas.clipRect(mNotifScroll.getLeft(), mNotifScroll.getTop(),
+                                mNotifScroll.getRight(), mNotifScroll.getBottom());
+                    }
+                    for (int i = 0; i < n; i++) {
+                        View row = vg.getChildAt(i);
+                        if (row == null || row.getVisibility() != View.VISIBLE || row.getHeight() <= 0) continue;
+                        float left = row.getLeft() + row.getTranslationX();
+                        float top = row.getTop() + row.getTranslationY();
+                        View cur = (View) row.getParent();
+                        while (cur != null && cur != this) {
+                            left += cur.getLeft() - cur.getScrollX() + cur.getTranslationX();
+                            top += cur.getTop() - cur.getScrollY() + cur.getTranslationY();
+                            Object p = cur.getParent();
+                            cur = (p instanceof View) ? (View) p : null;
+                        }
+                        if (cur != this) continue;
+                        float a = row.getAlpha();
+                        if (a <= 0.01f) continue;
+                        mCardPaint.setAlpha(a >= 0.99f ? 255 : Math.round(clamp01(a) * 255f));
+                        mCardRect.set(left + mInsetH, top + mInsetV,
+                                left + row.getWidth() - mInsetH, top + row.getHeight() - mInsetV);
+                        canvas.drawRoundRect(mCardRect, mRadius, mRadius, mCardPaint);
+                    }
+                    if (saved >= 0) canvas.restoreToCount(saved);
+                }
+            }
+            super.dispatchDraw(canvas);
+        }
     }
 
     private int resId(String name, String type) {

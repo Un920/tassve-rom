@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.res.Resources;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.provider.Settings;
@@ -136,6 +137,10 @@ public final class MiniPixelController {
     public static void styleNotificationRow(View row) {
         if (row == null || sCtx == null) return;
         if (!sThemeLoaded) loadThemeColors();
+        row.setDrawingCacheEnabled(false);
+        if (row.getBackground() != null) row.setBackground(null);
+        PixelShadeView psv = PixelShadeView.get();
+        if (psv != null) psv.invalidateNotifCards();
         try {
             Resources sys = Resources.getSystem();
             int latestId = sys.getIdentifier("status_bar_latest_event_content", "id", "android");
@@ -156,6 +161,7 @@ public final class MiniPixelController {
             int line3Id = sys.getIdentifier("line3", "id", "android");
             int rightIconId = sys.getIdentifier("right_icon", "id", "android");
             int contentId = sCtx.getResources().getIdentifier("content", "id", sCtx.getPackageName());
+            int adaptiveId = sCtx.getResources().getIdentifier("adaptive", "id", sCtx.getPackageName());
 
             int badgeSize = dp(34);
             int badgePad = dp(8);
@@ -165,7 +171,7 @@ public final class MiniPixelController {
             styleNotifTree(row, latestId, iconId, titleId, timeId,
                     textId, text2Id, infoId, inbox0, inbox1, inbox2, bigText,
                     actionsId, actionDivId, overflowDivId, line1Id, line3Id, rightIconId,
-                    contentId, badgeSize, badgePad, iconLeft, textLeft, false);
+                    contentId, adaptiveId, badgeSize, badgePad, iconLeft, textLeft, false);
         } catch (Throwable ignored) {}
     }
 
@@ -174,7 +180,7 @@ public final class MiniPixelController {
                                        int inbox0, int inbox1, int inbox2, int bigText,
                                        int actionsId, int actionDivId, int overflowDivId,
                                        int line1Id, int line3Id, int rightIconId,
-                                       int contentId, int badgeSize, int badgePad,
+                                       int contentId, int adaptiveId, int badgeSize, int badgePad,
                                        int iconLeft, int textLeft, boolean inActions) {
         if (v == null) return;
         int id = v.getId();
@@ -184,87 +190,91 @@ public final class MiniPixelController {
             return;
         }
 
-        if (id == latestId) {
-            v.setBackground(null);
+        if (id == contentId) {
+            if (v.getBackground() != null) v.setBackground(null);
+        } else if (id == adaptiveId && v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View ch = vg.getChildAt(i);
+                if (ch.getId() == View.NO_ID && ch.getBackground() instanceof ColorDrawable) {
+                    ch.setBackground(null);
+                    ch.setAlpha(0f);
+                }
+            }
+        } else if (id == latestId) {
+            if (v.getBackground() != null) v.setBackground(null);
             v.setMinimumHeight(0);
-            // Outer mp_notif_card.xml already gives 10dp horizontal / 3dp vertical margin.
-            v.setPadding(dp(10), dp(10), dp(12), dp(8));
+            int pl = dp(10), pt = dp(2), pr = dp(10), pb = dp(4);
+            if (v.getPaddingLeft() != pl || v.getPaddingTop() != pt
+                    || v.getPaddingRight() != pr || v.getPaddingBottom() != pb) {
+                v.setPadding(pl, pt, pr, pb);
+            }
             ViewGroup.LayoutParams lp = v.getLayoutParams();
-            if (lp != null && lp.height > dp(72)) {
+            if (lp != null && lp.height != ViewGroup.LayoutParams.WRAP_CONTENT) {
                 lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
                 v.setLayoutParams(lp);
             }
         } else if (id == rightIconId && v instanceof ImageView) {
             v.setVisibility(View.GONE);
         } else if (id == iconId && v instanceof ImageView) {
-            GradientDrawable badge = new GradientDrawable();
-            badge.setShape(GradientDrawable.OVAL);
-            badge.setColor(sAccent);
-            v.setBackground(badge);
-            v.setPadding(badgePad, badgePad, badgePad, badgePad);
-            ImageView iv = (ImageView) v;
-            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iv.setColorFilter(sAccentOn, PorterDuff.Mode.SRC_IN);
+            String badgeTag = "mp_badge:" + sAccent + ":" + sAccentOn;
+            if (!badgeTag.equals(v.getTag())) {
+                GradientDrawable badge = new GradientDrawable();
+                badge.setShape(GradientDrawable.OVAL);
+                badge.setColor(sAccent);
+                v.setBackground(badge);
+                v.setPadding(badgePad, badgePad, badgePad, badgePad);
+                ImageView iv = (ImageView) v;
+                iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                iv.setColorFilter(sAccentOn, PorterDuff.Mode.SRC_IN);
+                v.setTag(badgeTag);
+            }
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                mlp.width = badgeSize;
-                mlp.height = badgeSize;
-                mlp.leftMargin = iconLeft;
-                mlp.setMarginStart(iconLeft);
-                mlp.topMargin = dp(12);
-                if (mlp instanceof FrameLayout.LayoutParams) {
-                    ((FrameLayout.LayoutParams) mlp).gravity = Gravity.TOP | Gravity.START;
+                int tm = dp(6);
+                if (mlp.width != badgeSize || mlp.height != badgeSize
+                        || mlp.leftMargin != iconLeft || mlp.topMargin != tm) {
+                    mlp.width = badgeSize;
+                    mlp.height = badgeSize;
+                    mlp.leftMargin = iconLeft;
+                    mlp.setMarginStart(iconLeft);
+                    mlp.topMargin = tm;
+                    if (mlp instanceof FrameLayout.LayoutParams) {
+                        ((FrameLayout.LayoutParams) mlp).gravity = Gravity.TOP | Gravity.START;
+                    }
+                    v.setLayoutParams(mlp);
                 }
-                v.setLayoutParams(mlp);
             }
         } else if (id == actionsId && v instanceof ViewGroup) {
-            v.setBackground(null);
+            if (v.getBackground() != null) v.setBackground(null);
             v.setMinimumHeight(0);
-            v.setPadding(textLeft, dp(2), dp(8), dp(2));
+            int pl = dp(10), pt = dp(4), pr = dp(10), pb = dp(10);
+            if (v.getPaddingLeft() != pl || v.getPaddingTop() != pt
+                    || v.getPaddingRight() != pr || v.getPaddingBottom() != pb) {
+                v.setPadding(pl, pt, pr, pb);
+            }
             if (v instanceof LinearLayout) {
-                ((LinearLayout) v).setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+                ((LinearLayout) v).setGravity(Gravity.CENTER_VERTICAL);
             }
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                mlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                mlp.topMargin = dp(2);
-                mlp.bottomMargin = 0;
-                mlp.leftMargin = 0;
-                mlp.setMarginStart(0);
-                v.setLayoutParams(mlp);
+                int tm = dp(6);
+                if (mlp.height != ViewGroup.LayoutParams.WRAP_CONTENT || mlp.topMargin != tm
+                        || mlp.bottomMargin != 0 || mlp.leftMargin != 0) {
+                    mlp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                    mlp.topMargin = tm;
+                    mlp.bottomMargin = 0;
+                    mlp.leftMargin = 0;
+                    mlp.setMarginStart(0);
+                    v.setLayoutParams(mlp);
+                }
             }
-            inActions = true;
+            styleActionPills((ViewGroup) v, actionDivId, overflowDivId);
+            return;
         } else if (inActions && v instanceof TextView) {
-            TextView tv = (TextView) v;
-            // Strip KitKat's oversized action icon — real Pixel M3 uses crisp accent text buttons.
-            tv.setCompoundDrawables(null, null, null, null);
-            tv.setCompoundDrawablesRelative(null, null, null, null);
-            tv.setCompoundDrawablePadding(0);
-            PixelFont.applyMedium(tv);
-            tv.setTextColor(sAccent);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(13f));
-            tv.setAllCaps(false);
-            tv.setIncludeFontPadding(false);
-            tv.setSingleLine(true);
-            tv.setMinWidth(0);
-            tv.setMinHeight(0);
-            tv.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            tv.setPadding(dp(8), dp(6), dp(12), dp(6));
-            tv.setBackground(makeActionBg());
-            ViewGroup.LayoutParams lp = tv.getLayoutParams();
-            if (lp instanceof LinearLayout.LayoutParams) {
-                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
-                llp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
-                llp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
-                llp.weight = 0f;
-                llp.leftMargin = dp(-8);
-                llp.setMarginStart(dp(-8));
-                llp.rightMargin = dp(10);
-                llp.setMarginEnd(dp(10));
-                tv.setLayoutParams(llp);
-            }
+            return;
         } else if (id == titleId && v instanceof TextView) {
             TextView tv = (TextView) v;
             PixelFont.applyMedium(tv);
@@ -290,9 +300,12 @@ public final class MiniPixelController {
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
-                mlp.topMargin = (id == line3Id) ? dp(2) : 0;
-                mlp.bottomMargin = 0;
-                v.setLayoutParams(mlp);
+                int tm = (id == line3Id) ? dp(2) : 0;
+                if (mlp.topMargin != tm || mlp.bottomMargin != 0) {
+                    mlp.topMargin = tm;
+                    mlp.bottomMargin = 0;
+                    v.setLayoutParams(mlp);
+                }
             }
         }
 
@@ -305,12 +318,15 @@ public final class MiniPixelController {
                 int pid = parent.getId();
                 if (pid == latestId) {
                     ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
+                    int tm = dp(2), bm = dp(2);
                     if (mlp.leftMargin > dp(34) || mlp.getMarginStart() > dp(34)) {
-                        mlp.leftMargin = textLeft;
-                        mlp.setMarginStart(textLeft);
-                        mlp.topMargin = dp(10);
-                        mlp.bottomMargin = dp(2);
-                        v.setLayoutParams(mlp);
+                        if (mlp.leftMargin != textLeft || mlp.topMargin != tm || mlp.bottomMargin != bm) {
+                            mlp.leftMargin = textLeft;
+                            mlp.setMarginStart(textLeft);
+                            mlp.topMargin = tm;
+                            mlp.bottomMargin = bm;
+                            v.setLayoutParams(mlp);
+                        }
                     }
                     if (v.getPaddingTop() > dp(12)) {
                         v.setPadding(v.getPaddingLeft(), dp(2), v.getPaddingRight(), dp(2));
@@ -325,18 +341,95 @@ public final class MiniPixelController {
                 styleNotifTree(vg.getChildAt(i), latestId, iconId, titleId, timeId,
                         textId, text2Id, infoId, inbox0, inbox1, inbox2, bigText,
                         actionsId, actionDivId, overflowDivId, line1Id, line3Id, rightIconId,
-                        contentId, badgeSize, badgePad, iconLeft, textLeft, inActions);
+                        contentId, adaptiveId, badgeSize, badgePad, iconLeft, textLeft, inActions);
             }
         }
     }
 
-    private static StateListDrawable makeActionBg() {
+    private static void styleActionPills(ViewGroup actions, int actionDivId, int overflowDivId) {
+        int count = actions.getChildCount();
+        int btnCount = 0;
+        for (int i = 0; i < count; i++) {
+            View ch = actions.getChildAt(i);
+            int cid = ch.getId();
+            if (cid == actionDivId || cid == overflowDivId) {
+                ch.setVisibility(View.GONE);
+            } else if (ch instanceof TextView && ch.getVisibility() != View.GONE) {
+                btnCount++;
+            }
+        }
+        int idx = 0;
+        for (int i = 0; i < count; i++) {
+            View ch = actions.getChildAt(i);
+            if (!(ch instanceof TextView) || ch.getVisibility() == View.GONE) continue;
+            TextView tv = (TextView) ch;
+            boolean primary = (idx == 0);
+            tv.setCompoundDrawables(null, null, null, null);
+            tv.setCompoundDrawablesRelative(null, null, null, null);
+            tv.setCompoundDrawablePadding(0);
+            PixelFont.applyMedium(tv);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12.2f));
+            tv.setAllCaps(false);
+            tv.setIncludeFontPadding(false);
+            tv.setSingleLine(true);
+            tv.setMinWidth(0);
+            tv.setMinHeight(0);
+            tv.setGravity(Gravity.CENTER);
+            tv.setPadding(dp(8), 0, dp(8), 0);
+            if (primary) {
+                String tag = "mp_pill_pri:" + sAccent + ":" + sAccentOn;
+                if (!tag.equals(tv.getTag())) {
+                    tv.setTextColor(sAccentOn);
+                    tv.setBackground(makePillBg(sAccent, blendWhite(sAccent, 0.20f)));
+                    tv.setTag(tag);
+                }
+            } else {
+                String tag = "mp_pill_sec";
+                if (!tag.equals(tv.getTag())) {
+                    tv.setTextColor(0xFFF4EFF4);
+                    tv.setBackground(makePillBg(0xFF2B2933, 0xFF3E3A4B));
+                    tv.setTag(tag);
+                }
+            }
+            ViewGroup.LayoutParams lp = tv.getLayoutParams();
+            if (lp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams llp = (LinearLayout.LayoutParams) lp;
+                int gap = (idx < btnCount - 1) ? dp(6) : 0;
+                int h = dp(32);
+                if (llp.width != 0 || llp.height != h || llp.weight != 1f
+                        || llp.leftMargin != 0 || llp.rightMargin != gap) {
+                    llp.width = 0;
+                    llp.height = h;
+                    llp.weight = 1f;
+                    llp.leftMargin = 0;
+                    llp.setMarginStart(0);
+                    llp.rightMargin = gap;
+                    llp.setMarginEnd(gap);
+                    tv.setLayoutParams(llp);
+                }
+            }
+            idx++;
+        }
+    }
+
+    private static StateListDrawable makePillBg(int normal, int pressed) {
         StateListDrawable s = new StateListDrawable();
         GradientDrawable p = new GradientDrawable();
-        p.setColor((0x28 << 24) | (sAccent & 0x00FFFFFF));
-        p.setCornerRadius(dpf(14f));
+        p.setColor(pressed);
+        p.setCornerRadius(dpf(16f));
+        GradientDrawable n = new GradientDrawable();
+        n.setColor(normal);
+        n.setCornerRadius(dpf(16f));
         s.addState(new int[] { android.R.attr.state_pressed }, p);
-        s.addState(new int[] {}, null);
+        s.addState(new int[] {}, n);
         return s;
+    }
+
+    private static int blendWhite(int col, float w) {
+        float i = 1f - w;
+        return Color.argb(0xFF,
+                Math.round(Color.red(col) * i + 255f * w),
+                Math.round(Color.green(col) * i + 255f * w),
+                Math.round(Color.blue(col) * i + 255f * w));
     }
 }

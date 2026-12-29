@@ -188,8 +188,9 @@ final class TimerStore {
                 .setContentText(s.running ? "Timer" : "Timer paused")
                 .setOngoing(s.running)
                 .setOnlyAlertOnce(true)
-                .setPriority(Notification.PRIORITY_LOW)
+                .setPriority(Notification.PRIORITY_DEFAULT)
                 .setContentIntent(openPi)
+                .setWhen(0L)
                 .setShowWhen(false)
                 .addAction(s.running ? R.drawable.ic_pause : R.drawable.ic_play,
                         s.running ? "Pause" : "Resume", togglePi)
