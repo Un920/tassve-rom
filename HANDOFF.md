@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, and **M4.7C** (M3 animated switches, scroll-reset fix, Settings/Style animations, zero `AlertDialog` in Settings/Style/Files/Messages, `framework-res` Holo dialog overhaul) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md), [docs/m4_7b_launcher_overhaul.md](docs/m4_7b_launcher_overhaul.md), and [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md)). Replay includes `.\patches\m4_6a\apply_m4_6a.ps1` + `.\patches\m4_6b\apply_m4_6b.ps1` + `.\patches\m4_7a\build_m4_7a.ps1` + `.\patches\m4_7a\apply_m4_7a.ps1` + `.\patches\m4_3\build_launcher.ps1` + `.\patches\m4_4\build_style.ps1` + `.\patches\m4_6b\build_m4_6b_apk.ps1 -App settings` + `.\patches\m4_7b\apply_m4_7b.ps1` + `.\patches\m4_7c\apply_m4_7c.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, and **M4.7C-2** (ground-up Pixel Material 3 `TassVESettings.apk` rebuild, 18 native M3 sub-screens, zero stock KitKat Holo fallbacks, 22 `android.settings.*` intent intercepts, 103.6 KB) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md), and [docs/m4_7c2_settings_rebuild.md](docs/m4_7c2_settings_rebuild.md)). Replay includes `.\patches\m4_6b\build_m4_6b_apk.ps1 -App settings` + `.\patches\m4_7c2\apply_m4_7c2.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 

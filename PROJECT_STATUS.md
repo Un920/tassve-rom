@@ -12,6 +12,7 @@
 - **Milestone 4.7A (Google Sans Flex Font, 100% Transparent Pixel Status Bar, Rebuilt OLED Shade, M3 Dialogs, Recents & Motion): COMPLETE** (see [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md)).
 - **Milestone 4.7B (Pixel/Lawnicons App Icons, 1:1 Scalloped Analog Clock, Unlocked 5-Slot Centered Pure-Blur Dock, Frosted Drawer, 4-Handle Resize, Zero AlertDialog, Exported M3 Wallpaper Picker & SystemUI Tint Shade / Baked-Blur Recents): COMPLETE** (see [docs/m4_7b_launcher_overhaul.md](docs/m4_7b_launcher_overhaul.md)).
 - **Milestone 4.7C (Pixel Settings, Wallpaper & Style, M3 Animated Switches, Scroll-Reset Fix, Shared X-Axis Animations & Global M3 Dialog Overhaul): COMPLETE** (see [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md)).
+- **Milestone 4.7C-2 (Ground-Up Pixel Material 3 Settings Rebuild — Zero Stock KitKat Fallbacks, 18 Native M3 Sub-Screens, Live Search, Intent Intercepts): COMPLETE** (see [docs/m4_7c2_settings_rebuild.md](docs/m4_7c2_settings_rebuild.md)).
 - **Next:** M4.7D (Phone, Call Screen, Clock, Calculator overhaul), then Milestone 5 (real GT-S5570I hardware / CM11 packaging).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).
@@ -37,4 +38,4 @@ See the headline table in [README.md](README.md) and full detail in [docs/m3_5_b
 - [docs/m4_4_pixel_core_apps.md](docs/m4_4_pixel_core_apps.md)
 - [docs/m4_5_pixel_essential_apps.md](docs/m4_5_pixel_essential_apps.md), [docs/benchmarks.md](docs/benchmarks.md)
 - [docs/m4_6a_pixel_shell_overhaul.md](docs/m4_6a_pixel_shell_overhaul.md), [docs/m4_6b_pixel_apps_rebuild.md](docs/m4_6b_pixel_apps_rebuild.md)
-- [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md), [docs/m4_7b_launcher_overhaul.md](docs/m4_7b_launcher_overhaul.md), [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md)
+- [docs/m4_7a_shell_shade_recents.md](docs/m4_7a_shell_shade_recents.md), [docs/m4_7b_launcher_overhaul.md](docs/m4_7b_launcher_overhaul.md), [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md), [docs/m4_7c2_settings_rebuild.md](docs/m4_7c2_settings_rebuild.md)

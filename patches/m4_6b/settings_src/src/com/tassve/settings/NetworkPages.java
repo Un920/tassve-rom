@@ -1,0 +1,454 @@
+package com.tassve.settings;
+
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.net.ConnectivityManager;
+import android.net.wifi.ScanResult;
+import android.net.wifi.WifiConfiguration;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
+import android.os.BatteryManager;
+import android.provider.Settings;
+import android.view.View;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import java.io.File;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/** Native M3 sub-screens for Network & internet and Connected devices. */
+final class NetworkPages {
+    private static final int C_NET = 0xFF8AB4F8;
+    private static final int C_BT = 0xFF7DD9B2;
+
+    static void renderNetwork(final SettingsActivity act, LinearLayout content) {
+        final WifiManager wm = (WifiManager) act.getSystemService(SettingsActivity.WIFI_SERVICE);
+        final boolean hasWlan = new File("/sys/class/net/wlan0").exists();
+        boolean wifiOn = wm != null && wm.isWifiEnabled();
+        boolean airOn = SettingsStore.getGlobalInt(act.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
+
+        // 1. Wi-Fi master toggle
+        M3Ui.Group wifiMaster = new M3Ui.Group(act);
+        wifiMaster.add(M3Ui.makeToggleRow(act, "Wi-Fi",
+                hasWlan ? (wifiOn ? "On" : "Off") : "No wlan0 adapter on emulator",
+                R.drawable.ic_wifi, C_NET, wifiOn, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        if (wm != null) {
+                            try { wm.setWifiEnabled(on); } catch (Throwable ignored) {}
+                            if (on && hasWlan) {
+                                try { wm.startScan(); } catch (Throwable ignored) {}
+                            }
+                            act.toast("Wi-Fi " + (on ? "turning on" : "off"));
+                        }
+                        sub.setText(hasWlan ? (on ? "On" : "Off") : "No wlan0 adapter on emulator");
+                    }
+                }));
+        M3Ui.addGroup(content, wifiMaster);
+
+        // 2. Scanned & saved Wi-Fi networks
+        M3Ui.addSectionHeader(act, content, "Wi-Fi networks", act.mStore.accent, act.mBold);
+        M3Ui.Group nets = new M3Ui.Group(act);
+        if (!hasWlan) {
+            nets.add(M3Ui.makeInfoRow(act, "No Wi-Fi hardware detected",
+                    "Emulator runs without wlan0. Real Galaxy Mini Plus hardware shows scanned networks here.",
+                    act.mBold, act.mNorm));
+            nets.add(M3Ui.makeRow(act, "Scan again", "Retry Wi-Fi scan", R.drawable.ic_refresh,
+                    act.mStore.accent, act.mBold, act.mNorm, false, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            if (wm != null) { try { wm.startScan(); } catch (Throwable ignored) {} }
+                            act.toast("No wlan0 interface present");
+                        }
+                    }));
+        } else if (wm == null || !wifiOn) {
+            nets.add(M3Ui.makeInfoRow(act, "Wi-Fi is off",
+                    "Turn on Wi-Fi above to see available networks.", act.mBold, act.mNorm));
+        } else {
+            WifiInfo info = null;
+            try { info = wm.getConnectionInfo(); } catch (Throwable ignored) {}
+            String curSsid = info != null && info.getSSID() != null ? stripQuotes(info.getSSID()) : "";
+            Map<String, WifiConfiguration> saved = new HashMap<String, WifiConfiguration>();
+            try {
+                List<WifiConfiguration> cfg = wm.getConfiguredNetworks();
+                if (cfg != null) {
+                    for (WifiConfiguration wc : cfg) {
+                        if (wc.SSID != null) saved.put(stripQuotes(wc.SSID), wc);
+                    }
+                }
+            } catch (Throwable ignored) {}
+
+            List<ScanResult> results = null;
+            try { results = wm.getScanResults(); } catch (Throwable ignored) {}
+            if (results != null) {
+                Map<String, ScanResult> best = new HashMap<String, ScanResult>();
+                for (ScanResult sr : results) {
+                    if (sr.SSID == null || sr.SSID.length() == 0) continue;
+                    ScanResult prev = best.get(sr.SSID);
+                    if (prev == null || sr.level > prev.level) best.put(sr.SSID, sr);
+                }
+                List<ScanResult> sorted = new ArrayList<ScanResult>(best.values());
+                Collections.sort(sorted, new Comparator<ScanResult>() {
+                    @Override public int compare(ScanResult a, ScanResult b) { return b.level - a.level; }
+                });
+                for (final ScanResult sr : sorted) {
+                    final boolean isConn = sr.SSID.equals(curSsid);
+                    final WifiConfiguration wc = saved.get(sr.SSID);
+                    final boolean secured = sr.capabilities != null && (sr.capabilities.contains("WPA")
+                            || sr.capabilities.contains("WEP") || sr.capabilities.contains("PSK"));
+                    int bars = WifiManager.calculateSignalLevel(sr.level, 4) + 1;
+                    String status = (isConn ? "Connected" : (wc != null ? "Saved" : "Available"))
+                            + " · Signal " + bars + "/4" + (secured ? " · Secured" : " · Open");
+                    nets.add(M3Ui.makeRow(act, sr.SSID, status,
+                            secured ? R.drawable.ic_wifi_lock : R.drawable.ic_wifi,
+                            isConn ? act.mStore.accent : M3Ui.INK2, act.mBold, act.mNorm, false,
+                            new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    showWifiDialog(act, wm, sr.SSID, secured, isConn, wc);
+                                }
+                            }));
+                    saved.remove(sr.SSID);
+                }
+            }
+            for (final Map.Entry<String, WifiConfiguration> e : saved.entrySet()) {
+                final String ssid = e.getKey();
+                final WifiConfiguration wc = e.getValue();
+                final boolean isConn = ssid.equals(curSsid);
+                nets.add(M3Ui.makeRow(act, ssid, isConn ? "Connected" : "Saved · out of range",
+                        R.drawable.ic_wifi, isConn ? act.mStore.accent : M3Ui.HINT,
+                        act.mBold, act.mNorm, false, new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                showWifiDialog(act, wm, ssid, false, isConn, wc);
+                            }
+                        }));
+            }
+            nets.add(M3Ui.makeRow(act, "Refresh scan", "Search for nearby networks",
+                    R.drawable.ic_refresh, act.mStore.accent, act.mBold, act.mNorm, false,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            try { wm.startScan(); } catch (Throwable ignored) {}
+                            act.toast("Scanning Wi-Fi...");
+                        }
+                    }));
+        }
+        M3Ui.addGroup(content, nets);
+
+        // 3. Mobile network
+        M3Ui.addSectionHeader(act, content, "Mobile network", act.mStore.accent, act.mBold);
+        final ConnectivityManager cm = (ConnectivityManager) act.getSystemService(SettingsActivity.CONNECTIVITY_SERVICE);
+        boolean dataOn = getMobileDataEnabled(cm);
+        boolean roaming = SettingsStore.getGlobalInt(act.getContentResolver(), Settings.Global.DATA_ROAMING, 0) != 0;
+        final int[] netModes = { 1, 2, 0 }; // GSM only (2G), WCDMA only (3G), WCDMA preferred (2G/3G)
+        final String[] netLabels = { "2G only (GSM)", "3G only (WCDMA)", "2G/3G auto" };
+        int curMode = SettingsStore.getGlobalInt(act.getContentResolver(), "preferred_network_mode", 0);
+        String curModeLbl = "2G/3G auto";
+        for (int i = 0; i < netModes.length; i++) if (netModes[i] == curMode) curModeLbl = netLabels[i];
+
+        M3Ui.Group mob = new M3Ui.Group(act);
+        mob.add(M3Ui.makeToggleRow(act, "Mobile data", dataOn ? "Enabled" : "Disabled",
+                R.drawable.ic_cell, C_NET, dataOn, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        setMobileDataEnabled(act, cm, on);
+                        sub.setText(on ? "Enabled" : "Disabled");
+                    }
+                }));
+        mob.add(M3Ui.makeToggleRow(act, "Data roaming", roaming ? "Allowed when roaming" : "Off",
+                roaming, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        act.mStore.putGlobalInt(Settings.Global.DATA_ROAMING, on ? 1 : 0);
+                        sub.setText(on ? "Allowed when roaming" : "Off");
+                    }
+                }));
+        final View modeRow = M3Ui.makeRow(act, "Preferred network type", curModeLbl, 0, 0,
+                act.mBold, act.mNorm, true, null);
+        modeRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                int c = SettingsStore.getGlobalInt(act.getContentResolver(), "preferred_network_mode", 0);
+                int sel = 2;
+                for (int i = 0; i < netModes.length; i++) if (netModes[i] == c) sel = i;
+                M3Dialog.showSingleChoice(act, "Preferred network", netLabels, sel, act.mStore.accent,
+                        new M3Dialog.OnIndex() {
+                            @Override public void onSelect(int w) {
+                                act.mStore.putGlobalInt("preferred_network_mode", netModes[w]);
+                                ((TextView) modeRow.getTag()).setText(netLabels[w]);
+                                act.toast("Set " + netLabels[w]);
+                            }
+                        });
+            }
+        });
+        mob.add(modeRow);
+        M3Ui.addGroup(content, mob);
+
+        // 4. Airplane mode & Hotspot/Tethering
+        M3Ui.addSectionHeader(act, content, "Modes & sharing", act.mStore.accent, act.mBold);
+        M3Ui.Group modes = new M3Ui.Group(act);
+        modes.add(M3Ui.makeToggleRow(act, "Airplane mode", airOn ? "On · radios paused" : "Off",
+                R.drawable.ic_airplane, 0xFFF5C36B, airOn, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        act.mStore.putGlobalInt(Settings.Global.AIRPLANE_MODE_ON, on ? 1 : 0);
+                        try {
+                            Intent bi = new Intent(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+                            bi.putExtra("state", on);
+                            act.sendBroadcast(bi);
+                        } catch (Throwable ignored) {}
+                        sub.setText(on ? "On · radios paused" : "Off");
+                    }
+                }));
+        boolean apOn = isWifiApEnabled(wm);
+        modes.add(M3Ui.makeToggleRow(act, "Wi-Fi hotspot",
+                hasWlan ? (apOn ? "Sharing mobile data" : "Off") : "Needs Wi-Fi AP hardware",
+                R.drawable.ic_hotspot, C_NET, apOn, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        if (!hasWlan) {
+                            sw.setChecked(false, true);
+                            act.toast("Hotspot unavailable without wlan0");
+                            return;
+                        }
+                        boolean ok = setWifiApEnabled(wm, on);
+                        if (!ok) {
+                            sw.setChecked(!on, true);
+                            act.toast("Hotspot requires system AP permission");
+                        } else {
+                            sub.setText(on ? "Sharing mobile data" : "Off");
+                        }
+                    }
+                }));
+        modes.add(M3Ui.makeInfoRow(act, "USB tethering", usbTetherStatus(act, cm), act.mBold, act.mNorm));
+        M3Ui.addGroup(content, modes);
+    }
+
+    private static void showWifiDialog(final SettingsActivity act, final WifiManager wm,
+                                       final String ssid, final boolean secured,
+                                       final boolean connected, final WifiConfiguration saved) {
+        if (connected) {
+            M3Dialog.showActionsSheet(act, ssid, new String[] { "Disconnect", "Forget network" },
+                    act.mStore.accent, new M3Dialog.OnIndex() {
+                        @Override public void onSelect(int w) {
+                            if (w == 0) {
+                                try { wm.disconnect(); } catch (Throwable ignored) {}
+                                act.toast("Disconnected from " + ssid);
+                            } else if (saved != null) {
+                                try { wm.removeNetwork(saved.networkId); wm.saveConfiguration(); } catch (Throwable ignored) {}
+                                act.toast("Forgot " + ssid);
+                            }
+                            act.renderKeepScroll();
+                        }
+                    });
+        } else if (saved != null) {
+            M3Dialog.showActionsSheet(act, ssid, new String[] { "Connect", "Forget network" },
+                    act.mStore.accent, new M3Dialog.OnIndex() {
+                        @Override public void onSelect(int w) {
+                            if (w == 0) {
+                                try { wm.enableNetwork(saved.networkId, true); wm.reconnect(); } catch (Throwable ignored) {}
+                                act.toast("Connecting to " + ssid);
+                            } else {
+                                try { wm.removeNetwork(saved.networkId); wm.saveConfiguration(); } catch (Throwable ignored) {}
+                                act.toast("Forgot " + ssid);
+                            }
+                            act.renderKeepScroll();
+                        }
+                    });
+        } else if (secured) {
+            M3Dialog.showTextInput(act, "Connect to " + ssid, "Password", "", true, "Connect",
+                    act.mStore.accent, new M3Dialog.OnText() {
+                        @Override public void onSubmit(String pwd) {
+                            WifiConfiguration wc = new WifiConfiguration();
+                            wc.SSID = "\"" + ssid + "\"";
+                            wc.preSharedKey = "\"" + pwd + "\"";
+                            try {
+                                int id = wm.addNetwork(wc);
+                                if (id >= 0) {
+                                    wm.enableNetwork(id, true);
+                                    wm.saveConfiguration();
+                                    wm.reconnect();
+                                    act.toast("Connecting to " + ssid);
+                                } else {
+                                    act.toast("Could not add network");
+                                }
+                            } catch (Throwable ignored) { act.toast("Wi-Fi error"); }
+                        }
+                    });
+        } else {
+            M3Dialog.showConfirm(act, "Connect to " + ssid + "?", "This is an open network.",
+                    "Connect", act.mStore.accent, new M3Dialog.OnConfirm() {
+                        @Override public void onConfirm() {
+                            WifiConfiguration wc = new WifiConfiguration();
+                            wc.SSID = "\"" + ssid + "\"";
+                            wc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+                            try {
+                                int id = wm.addNetwork(wc);
+                                if (id >= 0) {
+                                    wm.enableNetwork(id, true);
+                                    wm.saveConfiguration();
+                                    wm.reconnect();
+                                    act.toast("Connecting to " + ssid);
+                                }
+                            } catch (Throwable ignored) {}
+                        }
+                    });
+        }
+    }
+
+    static void renderBluetooth(final SettingsActivity act, LinearLayout content,
+                                final List<BluetoothDevice> discovered) {
+        final BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+        M3Ui.Group master = new M3Ui.Group(act);
+        if (bt == null) {
+            master.add(M3Ui.makeInfoRow(act, "Bluetooth unavailable",
+                    "Emulator kernel has no Bluetooth radio. Paired & nearby devices appear on GT-S5570I hardware.",
+                    act.mBold, act.mNorm));
+            M3Ui.addGroup(content, master);
+        } else {
+            final boolean on = bt.isEnabled();
+            master.add(M3Ui.makeToggleRow(act, "Bluetooth", on ? "On · " + bt.getName() : "Off",
+                    R.drawable.ic_bt, C_BT, on, act.mStore, act.mBold, act.mNorm,
+                    new M3Ui.OnToggle() {
+                        @Override public void onToggle(boolean checked, TextView sub, M3Switch sw) {
+                            try { if (checked) bt.enable(); else bt.disable(); } catch (Throwable ignored) {}
+                            sub.setText(checked ? "Turning on..." : "Off");
+                        }
+                    }));
+            M3Ui.addGroup(content, master);
+
+            M3Ui.addSectionHeader(act, content, "Paired devices", act.mStore.accent, act.mBold);
+            M3Ui.Group paired = new M3Ui.Group(act);
+            Set<BluetoothDevice> devs = null;
+            try { devs = bt.getBondedDevices(); } catch (Throwable ignored) {}
+            if (devs == null || devs.isEmpty()) {
+                paired.add(M3Ui.makeInfoRow(act, "No paired devices",
+                        on ? "Tap Scan below to discover nearby devices." : "Turn on Bluetooth to manage devices.",
+                        act.mBold, act.mNorm));
+            } else {
+                for (final BluetoothDevice d : devs) {
+                    final String nm = d.getName() != null ? d.getName() : d.getAddress();
+                    paired.add(M3Ui.makeRow(act, nm, d.getAddress() + " · Paired", R.drawable.ic_bt,
+                            C_BT, act.mBold, act.mNorm, false, new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    M3Dialog.showActionsSheet(act, nm, new String[] { "Forget device" },
+                                            act.mStore.accent, new M3Dialog.OnIndex() {
+                                                @Override public void onSelect(int w) {
+                                                    removeBond(d);
+                                                    act.toast("Forgot " + nm);
+                                                    act.renderKeepScroll();
+                                                }
+                                            });
+                                }
+                            }));
+                }
+            }
+            M3Ui.addGroup(content, paired);
+
+            M3Ui.addSectionHeader(act, content, "Available devices", act.mStore.accent, act.mBold);
+            M3Ui.Group avail = new M3Ui.Group(act);
+            if (on) {
+                for (final BluetoothDevice d : discovered) {
+                    final String nm = d.getName() != null ? d.getName() : d.getAddress();
+                    avail.add(M3Ui.makeRow(act, nm, "Tap to pair · " + d.getAddress(), R.drawable.ic_bt,
+                            M3Ui.INK2, act.mBold, act.mNorm, false, new View.OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    try { d.createBond(); act.toast("Pairing with " + nm); }
+                                    catch (Throwable ignored) {}
+                                }
+                            }));
+                }
+                avail.add(M3Ui.makeRow(act, "Scan for devices",
+                        bt.isDiscovering() ? "Scanning..." : "Find nearby Bluetooth devices",
+                        R.drawable.ic_refresh, act.mStore.accent, act.mBold, act.mNorm, false,
+                        new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                try {
+                                    if (bt.isDiscovering()) bt.cancelDiscovery();
+                                    discovered.clear();
+                                    bt.startDiscovery();
+                                    act.toast("Scanning Bluetooth...");
+                                } catch (Throwable ignored) {}
+                            }
+                        }));
+            } else {
+                avail.add(M3Ui.makeInfoRow(act, "Bluetooth is off",
+                        "Enable Bluetooth to scan for devices.", act.mBold, act.mNorm));
+            }
+            M3Ui.addGroup(content, avail);
+        }
+
+        // USB connection status
+        M3Ui.addSectionHeader(act, content, "USB connection", act.mStore.accent, act.mBold);
+        Intent bi = act.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int plugged = bi != null ? bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) : 0;
+        String usbState = SettingsStore.getProp("sys.usb.state", "disconnected");
+        String usbLabel = plugged == BatteryManager.BATTERY_PLUGGED_USB ? "Connected (USB)"
+                : (plugged == BatteryManager.BATTERY_PLUGGED_AC ? "Connected (AC charger)" : "Not connected");
+        M3Ui.Group usb = new M3Ui.Group(act);
+        usb.add(M3Ui.makeRow(act, "USB status", usbLabel + " · mode: " + usbState,
+                R.drawable.ic_usb, C_BT, act.mBold, act.mNorm, false, null));
+        M3Ui.addGroup(content, usb);
+    }
+
+    private static String stripQuotes(String s) {
+        if (s.length() >= 2 && s.startsWith("\"") && s.endsWith("\"")) return s.substring(1, s.length() - 1);
+        return s;
+    }
+
+    private static boolean getMobileDataEnabled(ConnectivityManager cm) {
+        if (cm == null) return false;
+        try {
+            Method m = cm.getClass().getDeclaredMethod("getMobileDataEnabled");
+            m.setAccessible(true);
+            return Boolean.TRUE.equals(m.invoke(cm));
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static void setMobileDataEnabled(SettingsActivity act, ConnectivityManager cm, boolean en) {
+        if (cm == null) return;
+        try {
+            Method m = cm.getClass().getDeclaredMethod("setMobileDataEnabled", boolean.class);
+            m.setAccessible(true);
+            m.invoke(cm, en);
+        } catch (Throwable ignored) { act.toast("Needs telephony service"); }
+    }
+
+    private static boolean isWifiApEnabled(WifiManager wm) {
+        if (wm == null) return false;
+        try {
+            Method m = wm.getClass().getMethod("isWifiApEnabled");
+            return Boolean.TRUE.equals(m.invoke(wm));
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static boolean setWifiApEnabled(WifiManager wm, boolean en) {
+        if (wm == null) return false;
+        try {
+            if (en) wm.setWifiEnabled(false);
+            Method m = wm.getClass().getMethod("setWifiApEnabled", WifiConfiguration.class, boolean.class);
+            return Boolean.TRUE.equals(m.invoke(wm, null, en));
+        } catch (Throwable ignored) { return false; }
+    }
+
+    private static String usbTetherStatus(SettingsActivity act, ConnectivityManager cm) {
+        if (cm == null) return "Unavailable";
+        try {
+            Method m = cm.getClass().getMethod("getTetheredIfaces");
+            String[] ifaces = (String[]) m.invoke(cm);
+            if (ifaces != null && ifaces.length > 0) return "Active (" + ifaces[0] + ")";
+        } catch (Throwable ignored) {}
+        return "Not active";
+    }
+
+    private static void removeBond(BluetoothDevice d) {
+        try {
+            Method m = d.getClass().getMethod("removeBond");
+            m.invoke(d);
+        } catch (Throwable ignored) {}
+    }
+}

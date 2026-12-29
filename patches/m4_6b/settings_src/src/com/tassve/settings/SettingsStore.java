@@ -3,11 +3,34 @@ package com.tassve.settings;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.graphics.Color;
 import android.provider.Settings;
 
+import java.lang.reflect.Method;
+import java.util.Locale;
+
 final class SettingsStore {
     static final String ACTION_THEME = "com.tassve.ACTION_THEME_CHANGED";
+    static final String KEY_ACCENT = "tassve_accent_color";
+    static final String KEY_ACCENT_ON = "tassve_accent_on_color";
+    static final String KEY_ICON_SHAPE = "tassve_icon_shape";
+    static final String KEY_THEMED_ICONS = "tassve_themed_icons";
+    static final String KEY_SHOW_SEARCH = "tassve_show_search_bar";
+    static final String KEY_DRAWER_BLUR = "tassve_drawer_blur";
+    static final String KEY_BLUR_TINT = "tassve_blur_tint";
+    static final String KEY_LOCK_CLOCK = "tassve_lock_clock_style";
+    static final String KEY_LOCK_TINT = "tassve_lock_tint";
+    static final String KEY_LOCK_OWNER = "tassve_lock_owner_info";
+    static final String KEY_QS_TILES = "tassve_qs_tiles";
+    static final String KEY_SB_HIDE = "tassve_sb_hide";
+    static final String KEY_ANIM = "tassve_anim_scale";
+    static final String KEY_BATTERY_SAVER = "tassve_battery_saver";
+    static final String KEY_NOTIF_PEEK = "tassve_notif_peek";
+    static final String KEY_NOTIF_LOCK = "tassve_notif_lockscreen";
+    static final String KEY_NOTIF_LED = "tassve_notif_led";
+    static final String DEFAULT_QS = "wifi,data,sound,rotate,bt,airplane,battery,settings";
+
     static final String[][] PRESETS = {
             { "Lavender", "#D0BCFF", "#381E72" },
             { "Blue", "#8AB4F8", "#0B2E5C" },
@@ -24,38 +47,58 @@ final class SettingsStore {
     boolean themedIcons = false;
     boolean showSearchBar = false;
     boolean drawerBlur = true;
-    String clockWidget = "stacked";
+    int blurTint = 0;
     String lockClock = "stacked";
     int lockTint = 0;
-    String qsTiles = "wifi,data,sound,rotate,bt,airplane,battery,settings";
+    String lockOwner = "";
+    String qsTiles = DEFAULT_QS;
     String sbHide = "";
     float animScale = 0.5f;
 
     private final Context mCtx;
-    SettingsStore(Context c) { mCtx = c.getApplicationContext(); reload(null); }
+
+    SettingsStore(Context c) {
+        mCtx = c.getApplicationContext();
+        reload(null);
+    }
+
+    ContentResolver cr() {
+        return mCtx.getContentResolver();
+    }
 
     void reload(Intent extra) {
-        ContentResolver cr = mCtx.getContentResolver();
-        accentHex = getStr(cr, "tassve_accent_color", "#D0BCFF");
-        accentOnHex = getStr(cr, "tassve_accent_on_color", "#381E72");
-        iconShape = getStr(cr, "tassve_icon_shape", "squircle");
-        themedIcons = getInt(cr, "tassve_themed_icons", 0) != 0;
-        showSearchBar = getInt(cr, "tassve_show_search_bar", 0) != 0;
-        drawerBlur = getInt(cr, "tassve_drawer_blur", 1) != 0;
-        clockWidget = getStr(cr, "tassve_clock_widget_style", "stacked");
-        lockClock = getStr(cr, "tassve_lock_clock_style", "stacked");
-        lockTint = getInt(cr, "tassve_lock_tint", 0);
-        qsTiles = getStr(cr, "tassve_qs_tiles", "wifi,data,sound,rotate,bt,airplane,battery,settings");
-        sbHide = getStr(cr, "tassve_sb_hide", "");
-        try { animScale = Float.parseFloat(getStr(cr, "tassve_anim_scale", "0.5")); } catch (Throwable ignored) { animScale = 0.5f; }
+        ContentResolver cr = cr();
+        accentHex = getStr(cr, KEY_ACCENT, "#D0BCFF");
+        accentOnHex = getStr(cr, KEY_ACCENT_ON, "#381E72");
+        iconShape = getStr(cr, KEY_ICON_SHAPE, "squircle");
+        themedIcons = getInt(cr, KEY_THEMED_ICONS, 0) != 0;
+        showSearchBar = getInt(cr, KEY_SHOW_SEARCH, 0) != 0;
+        drawerBlur = getInt(cr, KEY_DRAWER_BLUR, 1) != 0;
+        blurTint = Math.max(0, Math.min(80, getInt(cr, KEY_BLUR_TINT, 0)));
+        lockClock = getStr(cr, KEY_LOCK_CLOCK, "stacked");
+        lockTint = Math.max(0, Math.min(80, getInt(cr, KEY_LOCK_TINT, 0)));
+        lockOwner = getStr(cr, KEY_LOCK_OWNER, "");
+        qsTiles = getStr(cr, KEY_QS_TILES, DEFAULT_QS);
+        sbHide = getStr(cr, KEY_SB_HIDE, "");
+        try {
+            animScale = Float.parseFloat(getStr(cr, KEY_ANIM, "0.5"));
+        } catch (Throwable ignored) {
+            animScale = 0.5f;
+        }
         if (extra != null) {
             String ea = extra.getStringExtra("accent_color");
             String eo = extra.getStringExtra("accent_on_color");
             if (ea != null && ea.length() > 0) accentHex = ea;
             if (eo != null && eo.length() > 0) accentOnHex = eo;
+            if (extra.hasExtra("icon_shape")) iconShape = extra.getStringExtra("icon_shape");
+            if (extra.hasExtra("themed_icons")) themedIcons = extra.getIntExtra("themed_icons", 0) != 0;
+            if (extra.hasExtra("show_search_bar")) showSearchBar = extra.getIntExtra("show_search_bar", 0) != 0;
+            if (extra.hasExtra("drawer_blur")) drawerBlur = extra.getIntExtra("drawer_blur", 1) != 0;
+            if (extra.hasExtra("blur_tint")) blurTint = extra.getIntExtra("blur_tint", blurTint);
+            if (extra.hasExtra("anim_scale")) animScale = extra.getFloatExtra("anim_scale", animScale);
         }
-        accent = parse(accentHex, 0xFFD0BCFF);
-        accentOn = parse(accentOnHex, 0xFF381E72);
+        accent = parseColor(accentHex, 0xFFD0BCFF);
+        accentOn = parseColor(accentOnHex, 0xFF381E72);
     }
 
     void setAccent(String hex, String onHex) {
@@ -63,29 +106,71 @@ final class SettingsStore {
         if (p == null) return;
         int c = Color.parseColor(p);
         String o = onHex != null ? onHex : autoOn(c);
-        putStr("tassve_accent_color", p);
-        putStr("tassve_accent_on_color", o);
-        accentHex = p; accentOnHex = o; accent = c; accentOn = Color.parseColor(o);
+        putSysStr(KEY_ACCENT, p);
+        putSysStr(KEY_ACCENT_ON, o);
+        accentHex = p;
+        accentOnHex = o;
+        accent = c;
+        accentOn = Color.parseColor(o);
         broadcast();
     }
 
-    void setStr(String k, String v) { putStr(k, v); reload(null); broadcast(); }
-    void setInt(String k, int v) { putInt(k, v); reload(null); broadcast(); }
+    void setStr(String k, String v) {
+        putSysStr(k, v);
+        reload(null);
+        broadcast();
+    }
 
-    void setAnim(float scale) {
+    void setInt(String k, int v) {
+        putSysInt(k, v);
+        reload(null);
+        broadcast();
+    }
+
+    boolean setAnim(float scale) {
         animScale = scale;
-        putStr("tassve_anim_scale", String.valueOf(scale));
-        applyLiveAnimScale(scale);
-        try {
-            ContentResolver cr = mCtx.getContentResolver();
-            Settings.Global.putFloat(cr, Settings.Global.WINDOW_ANIMATION_SCALE, scale);
-            Settings.Global.putFloat(cr, Settings.Global.TRANSITION_ANIMATION_SCALE, scale);
-            Settings.Global.putFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE, scale);
-        } catch (Throwable ignored) {}
+        putSysStr(KEY_ANIM, formatScale(scale));
+        boolean ok = applyLiveAnimScales(scale, scale, scale);
+        putGlobalFloat(Settings.Global.WINDOW_ANIMATION_SCALE, scale);
+        putGlobalFloat(Settings.Global.TRANSITION_ANIMATION_SCALE, scale);
+        putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, scale);
         broadcast();
+        return ok;
     }
 
-    static boolean applyLiveAnimScale(float scale) {
+    boolean setAnimScaleIndex(int which, float scale) {
+        float w = getAnimScale(0);
+        float t = getAnimScale(1);
+        float a = getAnimScale(2);
+        if (which == 0) {
+            w = scale;
+            putGlobalFloat(Settings.Global.WINDOW_ANIMATION_SCALE, scale);
+        } else if (which == 1) {
+            t = scale;
+            putGlobalFloat(Settings.Global.TRANSITION_ANIMATION_SCALE, scale);
+        } else {
+            a = scale;
+            putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, scale);
+            animScale = scale;
+            putSysStr(KEY_ANIM, formatScale(scale));
+        }
+        boolean ok = applyLiveAnimScales(w, t, a);
+        broadcast();
+        return ok;
+    }
+
+    float getAnimScale(int which) {
+        String key = which == 0 ? Settings.Global.WINDOW_ANIMATION_SCALE
+                : (which == 1 ? Settings.Global.TRANSITION_ANIMATION_SCALE
+                : Settings.Global.ANIMATOR_DURATION_SCALE);
+        try {
+            return Settings.Global.getFloat(cr(), key, animScale);
+        } catch (Throwable ignored) {
+            return animScale;
+        }
+    }
+
+    static boolean applyLiveAnimScales(float windowS, float transS, float animS) {
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
             Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
@@ -94,25 +179,108 @@ final class SettingsStore {
             Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
             if (wm == null) return false;
             wm.getClass().getMethod("setAnimationScales", float[].class)
-                    .invoke(wm, (Object) new float[] { scale, scale, scale });
+                    .invoke(wm, (Object) new float[] { windowS, transS, animS });
             return true;
         } catch (Throwable ignored) {
             return false;
         }
     }
 
+    boolean applyFontScale(float scale) {
+        putSysStr(Settings.System.FONT_SCALE, String.valueOf(scale));
+        try {
+            Class<?> amn = Class.forName("android.app.ActivityManagerNative");
+            Object am = amn.getMethod("getDefault").invoke(null);
+            Configuration cfg = (Configuration) am.getClass().getMethod("getConfiguration").invoke(am);
+            cfg.fontScale = scale;
+            am.getClass().getMethod("updatePersistentConfiguration", Configuration.class).invoke(am, cfg);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    boolean applyLocale(Locale loc) {
+        try {
+            Class<?> amn = Class.forName("android.app.ActivityManagerNative");
+            Object am = amn.getMethod("getDefault").invoke(null);
+            Configuration cfg = (Configuration) am.getClass().getMethod("getConfiguration").invoke(am);
+            cfg.setLocale(loc);
+            try {
+                java.lang.reflect.Field uf = cfg.getClass().getField("userSetLocale");
+                uf.setBoolean(cfg, true);
+            } catch (Throwable ignored) {}
+            am.getClass().getMethod("updatePersistentConfiguration", Configuration.class).invoke(am, cfg);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    boolean setProcessLimit(int limit) {
+        try {
+            Class<?> amn = Class.forName("android.app.ActivityManagerNative");
+            Object am = amn.getMethod("getDefault").invoke(null);
+            am.getClass().getMethod("setProcessLimit", int.class).invoke(am, limit);
+            putGlobalInt("always_finish_activities", 0);
+            putSysInt("tassve_bg_limit", limit);
+            return true;
+        } catch (Throwable ignored) {
+            putSysInt("tassve_bg_limit", limit);
+            return false;
+        }
+    }
+
+    int getProcessLimit() {
+        try {
+            Class<?> amn = Class.forName("android.app.ActivityManagerNative");
+            Object am = amn.getMethod("getDefault").invoke(null);
+            Object r = am.getClass().getMethod("getProcessLimit").invoke(am);
+            if (r instanceof Integer) return (Integer) r;
+        } catch (Throwable ignored) {}
+        return getInt(cr(), "tassve_bg_limit", -1);
+    }
+
+    static String getProp(String key, String def) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Method m = sp.getMethod("get", String.class, String.class);
+            String v = (String) m.invoke(null, key, def);
+            return v != null ? v : def;
+        } catch (Throwable ignored) {
+            return def;
+        }
+    }
+
+    static boolean setProp(String key, String val) {
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            sp.getMethod("set", String.class, String.class).invoke(null, key, val);
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    long animMs(long baseMs) {
+        if (animScale <= 0.01f) return 0L;
+        return Math.max(40L, Math.round(baseMs * Math.min(2.0f, Math.max(0.4f, animScale + 0.35f))));
+    }
+
     void resetDefaults() {
-        putStr("tassve_accent_color", "#D0BCFF");
-        putStr("tassve_accent_on_color", "#381E72");
-        putStr("tassve_icon_shape", "squircle");
-        putInt("tassve_themed_icons", 0);
-        putInt("tassve_show_search_bar", 0);
-        putInt("tassve_drawer_blur", 1);
-        putStr("tassve_clock_widget_style", "stacked");
-        putStr("tassve_lock_clock_style", "stacked");
-        putInt("tassve_lock_tint", 0);
-        putStr("tassve_qs_tiles", "wifi,data,sound,rotate,bt,airplane,battery,settings");
-        putStr("tassve_sb_hide", "");
+        putSysStr(KEY_ACCENT, "#D0BCFF");
+        putSysStr(KEY_ACCENT_ON, "#381E72");
+        putSysStr(KEY_ICON_SHAPE, "squircle");
+        putSysInt(KEY_THEMED_ICONS, 0);
+        putSysInt(KEY_SHOW_SEARCH, 0);
+        putSysInt(KEY_DRAWER_BLUR, 1);
+        putSysInt(KEY_BLUR_TINT, 0);
+        putSysStr(KEY_LOCK_CLOCK, "stacked");
+        putSysInt(KEY_LOCK_TINT, 0);
+        putSysStr(KEY_LOCK_OWNER, "");
+        putSysStr(KEY_QS_TILES, DEFAULT_QS);
+        putSysStr(KEY_SB_HIDE, "");
+        putSysInt(KEY_BATTERY_SAVER, 0);
         setAnim(0.5f);
         reload(null);
         broadcast();
@@ -126,14 +294,24 @@ final class SettingsStore {
         b.putExtra("themed_icons", themedIcons ? 1 : 0);
         b.putExtra("show_search_bar", showSearchBar ? 1 : 0);
         b.putExtra("drawer_blur", drawerBlur ? 1 : 0);
-        b.putExtra("clock_widget_style", clockWidget);
+        b.putExtra("blur_tint", blurTint);
+        b.putExtra("clock_widget_style", lockClock);
         b.putExtra("anim_scale", animScale);
         mCtx.sendBroadcast(b);
     }
 
+    static String formatScale(float s) {
+        if (Math.abs(s) < 0.02f) return "0.0";
+        if (Math.abs(s - 0.5f) < 0.02f) return "0.5";
+        if (Math.abs(s - 1.0f) < 0.02f) return "1.0";
+        if (Math.abs(s - 1.5f) < 0.02f) return "1.5";
+        if (Math.abs(s - 2.0f) < 0.02f) return "2.0";
+        return String.format(Locale.US, "%.1f", s);
+    }
+
     static String normHex(String raw) {
         if (raw == null) return null;
-        String s = raw.trim().toUpperCase();
+        String s = raw.trim().toUpperCase(Locale.US);
         if (s.startsWith("#")) s = s.substring(1);
         if (s.length() != 6) return null;
         for (int i = 0; i < 6; i++) {
@@ -147,16 +325,46 @@ final class SettingsStore {
         double lum = 0.2126 * lin(Color.red(col)) + 0.7152 * lin(Color.green(col)) + 0.0722 * lin(Color.blue(col));
         return lum > 0.30 ? "#181420" : "#F8F6FA";
     }
-    private static double lin(int v) { double s = v / 255.0; return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4); }
 
-    private void putStr(String k, String v) { try { Settings.System.putString(mCtx.getContentResolver(), k, v); } catch (Throwable ignored) {} }
-    private void putInt(String k, int v) { try { Settings.System.putInt(mCtx.getContentResolver(), k, v); } catch (Throwable ignored) {} }
-    static String getStr(ContentResolver cr, String k, String def) {
-        try { String v = Settings.System.getString(cr, k); return (v == null || v.trim().length() == 0) ? def : v.trim(); }
-        catch (Throwable ignored) { return def; }
+    private static double lin(int v) {
+        double s = v / 255.0;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
     }
+
+    void putSysStr(String k, String v) { try { Settings.System.putString(cr(), k, v); } catch (Throwable ignored) {} }
+    void putSysInt(String k, int v) { try { Settings.System.putInt(cr(), k, v); } catch (Throwable ignored) {} }
+    void putGlobalInt(String k, int v) { try { Settings.Global.putInt(cr(), k, v); } catch (Throwable ignored) {} }
+    void putGlobalFloat(String k, float v) { try { Settings.Global.putFloat(cr(), k, v); } catch (Throwable ignored) {} }
+    void putSecureInt(String k, int v) { try { Settings.Secure.putInt(cr(), k, v); } catch (Throwable ignored) {} }
+    void putSecureStr(String k, String v) { try { Settings.Secure.putString(cr(), k, v); } catch (Throwable ignored) {} }
+
+    static String getStr(ContentResolver cr, String k, String def) {
+        try {
+            String v = Settings.System.getString(cr, k);
+            return (v == null || v.trim().length() == 0) ? def : v.trim();
+        } catch (Throwable ignored) { return def; }
+    }
+
     static int getInt(ContentResolver cr, String k, int def) {
         try { return Settings.System.getInt(cr, k, def); } catch (Throwable ignored) { return def; }
     }
-    private static int parse(String h, int d) { try { return Color.parseColor(h); } catch (Throwable ignored) { return d; } }
+
+    static int getGlobalInt(ContentResolver cr, String k, int def) {
+        try { return Settings.Global.getInt(cr, k, def); } catch (Throwable ignored) { return def; }
+    }
+
+    static int getSecureInt(ContentResolver cr, String k, int def) {
+        try { return Settings.Secure.getInt(cr, k, def); } catch (Throwable ignored) { return def; }
+    }
+
+    static String getSecureStr(ContentResolver cr, String k, String def) {
+        try {
+            String v = Settings.Secure.getString(cr, k);
+            return v == null ? def : v;
+        } catch (Throwable ignored) { return def; }
+    }
+
+    static int parseColor(String h, int d) {
+        try { return Color.parseColor(h); } catch (Throwable ignored) { return d; }
+    }
 }

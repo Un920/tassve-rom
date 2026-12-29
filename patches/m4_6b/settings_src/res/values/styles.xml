@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="TassveTheme" parent="@android:style/Theme.Holo.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">@color/window_bg</item>
         <item name="android:windowTranslucentStatus">true</item>
-        <item name="android:colorBackground">#FF121116</item>
+        <item name="android:colorBackground">@color/window_bg</item>
+        <item name="android:windowContentOverlay">@null</item>
     </style>
+    <color name="window_bg">#FF121116</color>
 </resources>
