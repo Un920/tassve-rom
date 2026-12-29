@@ -25,6 +25,7 @@ import sys
 import zipfile
 import zlib
 from PIL import Image, ImageDraw
+import build_m3_dialog_layouts
 
 SURFACE = (0x2B, 0x29, 0x30, 0xFF)   # M3 dialog surface #2B2930 (zero harsh border)
 TRANS   = (0x00, 0x00, 0x00, 0x00)
@@ -276,8 +277,10 @@ def main():
     repls = {}
     with zipfile.ZipFile(src_apk, 'r') as z:
         names = set(z.namelist())
-        axml, axml_edits = patch_alert_dialog_axml(z.read('res/layout/alert_dialog_holo.xml'))
-        repls['res/layout/alert_dialog_holo.xml'] = axml
+        compiled_layouts = build_m3_dialog_layouts.compile_layouts()
+        for lkey, ldata in compiled_layouts.items():
+            repls[lkey] = ldata
+        axml_edits = len(compiled_layouts)
 
         anim_edits = 0
         for fn, is_enter in (('res/anim/dialog_enter.xml', True), ('res/anim/dialog_exit.xml', False)):
