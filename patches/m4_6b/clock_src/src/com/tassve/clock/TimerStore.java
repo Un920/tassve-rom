@@ -179,12 +179,13 @@ final class TimerStore {
         PendingIntent openPi = PendingIntent.getActivity(ctx, NOTIF_ID, open, PendingIntent.FLAG_UPDATE_CURRENT);
 
         PendingIntent togglePi = broadcastPi(ctx, ACTION_TIMER_TOGGLE, NOTIF_ID + 1);
+        PendingIntent plusPi = broadcastPi(ctx, ACTION_TIMER_PLUS_ONE, NOTIF_ID + 2);
         PendingIntent stopPi = broadcastPi(ctx, ACTION_TIMER_STOP, NOTIF_ID + 3);
 
         Notification n = new Notification.Builder(ctx)
                 .setSmallIcon(R.drawable.stat_notify_timer)
-                .setContentTitle(s.running ? "Timer" : "Timer paused")
-                .setContentText(formatDuration(Math.max(0L, s.currentDeltaMs())))
+                .setContentTitle(formatDuration(Math.max(0L, s.currentDeltaMs())))
+                .setContentText(s.running ? "Timer" : "Timer paused")
                 .setOngoing(s.running)
                 .setOnlyAlertOnce(true)
                 .setPriority(Notification.PRIORITY_LOW)
@@ -192,6 +193,7 @@ final class TimerStore {
                 .setShowWhen(false)
                 .addAction(s.running ? R.drawable.ic_pause : R.drawable.ic_play,
                         s.running ? "Pause" : "Resume", togglePi)
+                .addAction(R.drawable.ic_notif_plus, "+1:00", plusPi)
                 .addAction(R.drawable.ic_notif_stop, "Stop", stopPi)
                 .build();
         nm.notify(NOTIF_ID, n);

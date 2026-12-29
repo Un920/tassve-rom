@@ -96,3 +96,13 @@ Fixed 4 real-device Clock defects reported after M4.7D-2:
     - *Test note:* QEMU1 Classic (`-engine classic -gpu off`) stalls host `adbd` transport after waking from `mScreenOn=false` (reproduced identically with plain `input keyevent 26` alone, without Clock receivers), so persisted guest logs + reboot retrieval were used to confirm completion.
   - Proof screenshots (`..\artifacts\screenshots\`): `m4_7d3_alarm_expanded.png`, `m4_7d3_timer_wheel.png`, `m4_7d3_timer_wheel_moved.png`, `m4_7d3_timer_started.png`, `m4_7d3_timer_notif_t1.png`, `m4_7d3_timer_notif_t2.png`, `m4_7d3_timer_expired_notif.png`, `m4_7d3_alarm_alert.png`, `m4_7d3_timer_alert.png`, `m4_7d3_alarm_wake.png`, `m4_7d3_timer_wake.png`.
   - Safety: `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+
+## M4.7D-4 & M4.7D-5 Follow-Up — Authentic Pixel Material 3 Notifications & Wheel-Only Timer Tab
+
+- **M4.7D-4 (`d441616`, `TassVEClock.apk`):** Removed custom `RemoteViews` (`notif_timer.xml`, `notif_badge_bg.xml`, `notif_pill_bg.xml`) so Clock ongoing & expired timer notifications flow through standard `Notification.Builder` and SystemUI's rounded `18dp` `mp_notif_card`. Removed quick timer preset grid and `+` FAB overlay from Timer tab so it opens directly to the 3-wheel selector (`HOURS` / `MIN` / `SEC`) + centered `Start` pill.
+- **M4.7D-5 (`SystemUI_m4_7d5.apk` `1,329,842 B` `arsc_mod4=0` + `TassVEClock.apk` `76,022 B` `SHA256 2532239CAD85`):** Upgraded `MiniPixelController.styleNotificationRow()` in `SystemUI.apk` to match authentic Android 14/15 Pixel Material 3 notifications system-wide:
+  - Dynamic Material You accent circle badge (`tassve_accent_color`) with `SRC_IN`-tinted dark glyph (`tassve_accent_on_color`), matching QS active tiles.
+  - Stripped KitKat's oversized action icons, `action_divider`/`overflow_divider`, and `64dp` `minHeight` dead vertical voids.
+  - Left-aligned borderless Google Sans Medium accent text actions (`weight=0`, `WRAP_CONTENT`, subtle press pill).
+  - Updated `TimerStore.showOngoingNotification()` to lead with bold live countdown (`04:49` → `04:45`) as title, `Timer`/`Timer paused` subtitle, and 3 unclipped actions (`Pause`/`Resume`, `+1:00`, `Stop`).
+  - Zero `AndroidRuntime:E` errors; proof screenshots: `m4_7d4_timer_tab.png`, `m4_7d5_timer_notif.png`, `m4_7d5_timer_notif_t2.png`, `m4_7d5_timer_expired_notif.png`, `m4_7d5_alarm_notif.png`.
