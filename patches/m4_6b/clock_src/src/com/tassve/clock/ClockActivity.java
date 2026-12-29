@@ -118,8 +118,8 @@ public final class ClockActivity extends Activity {
     private TextView mDateView;
     private TextView mNextAlarmChip;
 
-    // Timer — 3-wheel picker (landing) + Active ring card
-    private LinearLayout mTimerPickerView;
+    // Timer — 3-wheel picker + Active ring card (no preset grid)
+    private LinearLayout mTimerSetupView;
     private LinearLayout mTimerActiveView;
     private M3WheelPicker mWheelH;
     private M3WheelPicker mWheelM;
@@ -665,26 +665,22 @@ public final class ClockActivity extends Activity {
         return page;
     }
 
-    // ─── TIMER TAB (3-Wheel Selector ONLY + Active Ring Card) ─────────────────
+    // ─── TIMER TAB (3-Wheel Selector + Active Ring Card) ─────────────────────
     private View buildTimerPage() {
         FrameLayout wrap = new FrameLayout(this);
 
-        // 1) 3-wheel duration selector (HOURS / MIN / SEC — no quick presets!)
-        mTimerPickerView = new LinearLayout(this);
-        mTimerPickerView.setOrientation(LinearLayout.VERTICAL);
-        mTimerPickerView.setGravity(Gravity.CENTER_HORIZONTAL);
-        mTimerPickerView.setBackgroundColor(WINDOW);
-        mTimerPickerView.setPadding(12, 6, 12, 10);
+        // 1) 3-wheel selector directly on the Timer tab (no quick presets)
+        mTimerSetupView = new LinearLayout(this);
+        mTimerSetupView.setOrientation(LinearLayout.VERTICAL);
+        mTimerSetupView.setGravity(Gravity.CENTER_HORIZONTAL);
+        mTimerSetupView.setBackgroundColor(WINDOW);
+        mTimerSetupView.setPadding(12, 10, 12, 12);
 
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setBackground(roundRect(CARD, 18f, OUTLINE, 1));
         card.setPadding(8, 10, 8, 10);
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        cardLp.topMargin = 8;
 
-        // Dedicated HOURS / MIN / SEC header row so labels never overlap scrolled digits.
         LinearLayout labelsRow = new LinearLayout(this);
         labelsRow.setOrientation(LinearLayout.HORIZONTAL);
         String[] units = { "HOURS", "MIN", "SEC" };
@@ -703,7 +699,7 @@ public final class ClockActivity extends Activity {
         LinearLayout wheelsRow = new LinearLayout(this);
         wheelsRow.setOrientation(LinearLayout.HORIZONTAL);
         wheelsRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams wrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 114);
+        LinearLayout.LayoutParams wrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 112);
         wrLp.topMargin = 4;
 
         M3WheelPicker.OnValueChange onChange = new M3WheelPicker.OnValueChange() {
@@ -722,9 +718,10 @@ public final class ClockActivity extends Activity {
         wheelsRow.addView(makeColon(), new LinearLayout.LayoutParams(10, ViewGroup.LayoutParams.WRAP_CONTENT));
         wheelsRow.addView(mWheelS, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
         card.addView(wheelsRow, wrLp);
-        mTimerPickerView.addView(card, cardLp);
+        mTimerSetupView.addView(card, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        mTimerPickerView.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
+        mTimerSetupView.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
 
         mTimerStartBtn = makeM3Pill("Start", 13f, mAccent, mix(mAccent, 0xFFFFFFFF, 0.20f), mAccentOn, 19f);
         mTimerStartBtn.setOnClickListener(new View.OnClickListener() {
@@ -737,11 +734,9 @@ public final class ClockActivity extends Activity {
                 syncTickers();
             }
         });
-        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(160, 38);
-        stLp.bottomMargin = 6;
-        mTimerPickerView.addView(mTimerStartBtn, stLp);
+        mTimerSetupView.addView(mTimerStartBtn, new LinearLayout.LayoutParams(150, 38));
 
-        wrap.addView(mTimerPickerView, new FrameLayout.LayoutParams(
+        wrap.addView(mTimerSetupView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // 2) Active / Paused / Expired Timer Ring Card
@@ -883,7 +878,7 @@ public final class ClockActivity extends Activity {
 
     private void refreshTimerUi() {
         TimerStore.State s = TimerStore.load(this);
-        mTimerPickerView.setVisibility(s.active ? View.GONE : View.VISIBLE);
+        mTimerSetupView.setVisibility(s.active ? View.GONE : View.VISIBLE);
         mTimerActiveView.setVisibility(s.active ? View.VISIBLE : View.GONE);
         syncFabVisibility();
         if (!s.active) return;
