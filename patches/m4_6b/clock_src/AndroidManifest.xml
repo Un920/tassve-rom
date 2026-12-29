@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.tassve.clock"
-    android:versionCode="2"
-    android:versionName="4.6.2">
+    android:versionCode="3"
+    android:versionName="4.7.2">
 
     <uses-sdk android:minSdkVersion="19" android:targetSdkVersion="19" />
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
@@ -38,10 +39,40 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".AlarmAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:taskAffinity=""
+            android:theme="@style/TassveTheme" />
+
+        <activity
+            android:name=".TimerAlertActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTask"
+            android:screenOrientation="portrait"
+            android:showOnLockScreen="true"
+            android:taskAffinity=""
+            android:theme="@style/TassveTheme" />
+
         <receiver android:name=".AlarmReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="com.tassve.clock.ACTION_FIRE_ALARM" />
                 <action android:name="com.tassve.clock.ACTION_DISMISS_ALARM" />
+                <action android:name="com.tassve.clock.ACTION_SNOOZE_ALARM" />
+            </intent-filter>
+        </receiver>
+
+        <receiver android:name=".TimerReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="com.tassve.clock.ACTION_TIMER_EXPIRED" />
+                <action android:name="com.tassve.clock.ACTION_TIMER_STOP" />
+                <action android:name="com.tassve.clock.ACTION_TIMER_PLUS_ONE" />
+                <action android:name="com.tassve.clock.ACTION_TIMER_TOGGLE" />
             </intent-filter>
         </receiver>
 

@@ -96,6 +96,9 @@ PATHS = {
     "calculator": "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM6.25 7.72h5v1.5h-5v-1.5zM11.5 16h-2v2H8v-2H6v-1.5h2v-2h1.5v2h2V16zm6.5 1.25h-5v-1.5h5v1.5zm0-2.5h-5v-1.5h5v1.5zm.06-4.14-1.06 1.06-1.41-1.41-1.41 1.41-1.06-1.06 1.41-1.41-1.41-1.41 1.06-1.06 1.41 1.41 1.41-1.41 1.06 1.06-1.41 1.41 1.41 1.41z",
     "play": "M8 5v14l11-7z",
     "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
+    "stop": "M6 6h12v12H6z",
+    "snooze": "M7.88 3.39L6.6 1.86 2 5.71l1.29 1.53 4.59-3.85zM22 5.72l-4.6-3.86-1.29 1.53 4.6 3.86L22 5.72zM12 4c-4.97 0-9 4.03-9 9s4.02 9 9 9 9-4.03 9-9-4.03-9-9-9zm0 16c-3.87 0-7-3.13-7-7s3.13-7 7-7 7 3.13 7 7-3.13 7-7 7zm-3-9h3.63L9 15.2V17h6v-2h-3.63L15 10.8V9H9v2z",
+    "flag": "M14.4 6L14 4H5v17h2v-7h5.6l.4 2h7V6z",
     "refresh": "M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z",
 }
 
@@ -205,7 +208,17 @@ def build_clock(out):
         "ic_pause": "pause", "ic_refresh": "refresh", "ic_delete": "delete",
         "ic_backspace": "backspace", "ic_edit": "edit", "ic_close": "close",
         "ic_check": "check", "ic_chevron_down": "arrow_down",
+        "ic_stop": "stop", "ic_snooze": "snooze", "ic_flag": "flag",
     })
+    d = os.path.join(out, "drawable-nodpi")
+    for fname, pkey in [
+        ("stat_notify_alarm", "alarm"),
+        ("stat_notify_timer", "timer"),
+        ("ic_notif_stop", "close"),
+        ("ic_notif_snooze", "snooze"),
+        ("ic_notif_plus", "add"),
+    ]:
+        save_png(render_centered_glyph(pkey, 20, "#FFFFFF", 2), os.path.join(d, f"{fname}.png"))
     print("ASSETS_CLOCK_OK")
 
 def build_phone(out):

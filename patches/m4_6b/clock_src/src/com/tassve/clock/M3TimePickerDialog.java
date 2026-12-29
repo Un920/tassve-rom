@@ -1,5 +1,8 @@
 package com.tassve.clock;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Context;
 import android.graphics.Canvas;
@@ -29,8 +32,12 @@ import android.widget.TextView;
 import java.util.Locale;
 
 /**
- * Authentic Pixel Material 3 Alarm Time Picker + M3 Confirm Dialog (240x320 LDPI).
- * Zero Holo Date/TimePicker or AlertDialog fallbacks.
+ * Authentic Pixel Material 3 Alarm Time Picker matching MDC-Android ClockHandView & ClockFaceView:
+ *  - Shortest-path angular ValueAnimator for the clock hand (never spins 330 deg backward)
+ *  - Simultaneous inner/outer radius animation in 24h mode
+ *  - Selector tip circle pulse on touch press/release
+ *  - Smooth cross-fade + scale face swap between Hours and Minutes
+ *  - Unclipped 240x320 full-width M3 rounded dialog (zero Holo)
  */
 final class M3TimePickerDialog {
     interface OnSave { void onSave(int hour24, int minute, int daysMask, String label); }
@@ -73,7 +80,6 @@ final class M3TimePickerDialog {
         bg.setStroke(1, 0x26FFFFFF);
         card.setBackground(bg);
 
-        // Header row: title + optional Delete icon
         LinearLayout hdr = new LinearLayout(ctx);
         hdr.setOrientation(LinearLayout.HORIZONTAL);
         hdr.setGravity(Gravity.CENTER_VERTICAL);
@@ -97,7 +103,6 @@ final class M3TimePickerDialog {
         }
         card.addView(hdr);
 
-        // Dual HH : MM interactive pills + AM/PM tonal toggle
         LinearLayout timeRow = new LinearLayout(ctx);
         timeRow.setOrientation(LinearLayout.HORIZONTAL);
         timeRow.setGravity(Gravity.CENTER);
@@ -150,14 +155,14 @@ final class M3TimePickerDialog {
         }
         card.addView(timeRow, trLp);
 
-        // Interactive M3 Clock Dial
-        final M3ClockDialView dial = new M3ClockDialView(ctx, accent, accentOn, is24);
+        // Animated Material 3 Clock Dial
+        final float effectiveScale = animScale > 0f ? animScale : 0.65f;
+        final M3ClockDialView dial = new M3ClockDialView(ctx, accent, accentOn, is24, effectiveScale);
         LinearLayout.LayoutParams dialLp = new LinearLayout.LayoutParams(124, 124);
         dialLp.gravity = Gravity.CENTER_HORIZONTAL;
         dialLp.topMargin = 5;
         card.addView(dial, dialLp);
 
-        // Day-of-week circular chips
         LinearLayout daysRow = new LinearLayout(ctx);
         daysRow.setOrientation(LinearLayout.HORIZONTAL);
         daysRow.setGravity(Gravity.CENTER);
@@ -178,6 +183,9 @@ final class M3TimePickerDialog {
                     v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                     mask[0] ^= bit;
                     styleDays(dayBtns, mask[0], accent, accentOn);
+                    chip.setScaleX(0.84f); chip.setScaleY(0.84f);
+                    chip.animate().scaleX(1f).scaleY(1f).setDuration(140L)
+                            .setInterpolator(new DecelerateInterpolator(2.0f)).start();
                 }
             });
             LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(19, 19);
@@ -188,7 +196,6 @@ final class M3TimePickerDialog {
         styleDays(dayBtns, mask[0], accent, accentOn);
         card.addView(daysRow, drLp);
 
-        // Label input pill
         final EditText labelEt = new EditText(ctx);
         labelEt.setSingleLine(true);
         labelEt.setHint("Alarm label");
@@ -203,8 +210,7 @@ final class M3TimePickerDialog {
         etLp.topMargin = 5;
         card.addView(labelEt, etLp);
 
-        // Refresh UI lambda helper
-        final Runnable refresh = new Runnable() {
+        final Runnable refreshHeader = new Runnable() {
             @Override public void run() {
                 int dispH = is24 ? hour24[0] : ((hour24[0] % 12 == 0) ? 12 : (hour24[0] % 12));
                 hPill.setText(String.format(Locale.US, "%02d", dispH));
@@ -227,27 +233,36 @@ final class M3TimePickerDialog {
                     pmBtn.setBackground(pmBg);
                     pmBtn.setTextColor(!isAm ? accent : INK2);
                 }
-                dial.setState(hour24[0], minute[0], mMode);
             }
         };
 
         hPill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { pickMinute[0] = false; refresh.run(); }
+            @Override public void onClick(View v) {
+                if (!pickMinute[0]) return;
+                pickMinute[0] = false;
+                refreshHeader.run();
+                dial.setState(hour24[0], minute[0], false, true);
+            }
         });
         mPill.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { pickMinute[0] = true; refresh.run(); }
+            @Override public void onClick(View v) {
+                if (pickMinute[0]) return;
+                pickMinute[0] = true;
+                refreshHeader.run();
+                dial.setState(hour24[0], minute[0], true, true);
+            }
         });
         if (!is24) {
             amBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (hour24[0] >= 12) hour24[0] -= 12;
-                    refresh.run();
+                    refreshHeader.run();
                 }
             });
             pmBtn.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     if (hour24[0] < 12) hour24[0] += 12;
-                    refresh.run();
+                    refreshHeader.run();
                 }
             });
         }
@@ -258,14 +273,21 @@ final class M3TimePickerDialog {
                 minute[0] = min;
                 if (released && !pickMinute[0]) {
                     pickMinute[0] = true;
+                    refreshHeader.run();
+                    dial.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            dial.setState(hour24[0], minute[0], true, true);
+                        }
+                    }, 90L);
+                } else {
+                    refreshHeader.run();
                 }
-                refresh.run();
             }
         });
 
-        refresh.run();
+        refreshHeader.run();
+        dial.setState(hour24[0], minute[0], false, false);
 
-        // Right-aligned Cancel / OK action row
         LinearLayout btns = new LinearLayout(ctx);
         btns.setOrientation(LinearLayout.HORIZONTAL);
         btns.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
@@ -273,23 +295,21 @@ final class M3TimePickerDialog {
                 ViewGroup.LayoutParams.MATCH_PARENT, 26);
         blp.topMargin = 5;
 
-        TextView cancelBtn = actionBtn(ctx, "Cancel", norm, accent, new View.OnClickListener() {
+        btns.addView(actionBtn(ctx, "Cancel", norm, accent, new View.OnClickListener() {
             @Override public void onClick(View v) { d.dismiss(); }
-        });
-        btns.addView(cancelBtn);
+        }));
         btns.addView(new View(ctx), new LinearLayout.LayoutParams(4, 1));
-        TextView okBtn = actionBtn(ctx, "OK", bold, accent, new View.OnClickListener() {
+        btns.addView(actionBtn(ctx, "OK", bold, accent, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 String lbl = labelEt.getText().toString().trim();
                 if (lbl.length() == 0) lbl = "Alarm";
                 d.dismiss();
                 if (onSave != null) onSave.onSave(hour24[0], minute[0], mask[0], lbl);
             }
-        });
-        btns.addView(okBtn);
+        }));
         card.addView(btns, blp);
 
-        showAnimated(d, card, animScale);
+        showAnimated(d, card, effectiveScale);
     }
 
     static void showConfirm(Context ctx, String title, String message, String positive,
@@ -307,17 +327,13 @@ final class M3TimePickerDialog {
         card.setBackground(bg);
 
         TextView tvT = new TextView(ctx);
-        tvT.setText(title);
-        tvT.setTypeface(bold);
-        tvT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
-        tvT.setTextColor(INK);
+        tvT.setText(title); tvT.setTypeface(bold);
+        tvT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f); tvT.setTextColor(INK);
         card.addView(tvT);
 
         TextView tvM = new TextView(ctx);
-        tvM.setText(message);
-        tvM.setTypeface(norm);
-        tvM.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
-        tvM.setTextColor(INK2);
+        tvM.setText(message); tvM.setTypeface(norm);
+        tvM.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f); tvM.setTextColor(INK2);
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         ml.topMargin = 5;
@@ -336,7 +352,7 @@ final class M3TimePickerDialog {
             @Override public void onClick(View v) { d.dismiss(); if (cb != null) cb.onConfirm(); }
         }));
         card.addView(btns, bl);
-        showAnimated(d, card, animScale);
+        showAnimated(d, card, animScale > 0f ? animScale : 0.65f);
     }
 
     private static Dialog makeBaseDialog(Context ctx) {
@@ -365,14 +381,10 @@ final class M3TimePickerDialog {
         wrap.addView(card, wlp);
         d.setContentView(wrap);
         Window w = d.getWindow();
-        if (w != null) {
-            w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
+        if (w != null) w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
         d.show();
-        if (w != null) {
-            w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
-        }
-        long dur = Math.round(190L * animScale);
+        if (w != null) w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
+        long dur = Math.round(210L * animScale);
         if (dur > 0L) {
             card.setScaleX(0.90f);
             card.setScaleY(0.90f);
@@ -396,12 +408,9 @@ final class M3TimePickerDialog {
 
     private static TextView actionBtn(Context ctx, String txt, Typeface tf, int col, View.OnClickListener click) {
         TextView tv = new TextView(ctx);
-        tv.setText(txt);
-        tv.setTypeface(tf);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.2f);
-        tv.setTextColor(col);
-        tv.setGravity(Gravity.CENTER);
-        tv.setIncludeFontPadding(false);
+        tv.setText(txt); tv.setTypeface(tf);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.2f); tv.setTextColor(col);
+        tv.setGravity(Gravity.CENTER); tv.setIncludeFontPadding(false);
         tv.setPadding(10, 4, 10, 4);
         StateListDrawable s = new StateListDrawable();
         s.addState(new int[] { android.R.attr.state_pressed }, roundRect(PILL_PRS, 12f, 0, 0));
@@ -422,8 +431,7 @@ final class M3TimePickerDialog {
 
     private static GradientDrawable roundRect(int fill, float r, int stroke, int sw) {
         GradientDrawable g = new GradientDrawable();
-        g.setColor(fill);
-        g.setCornerRadius(r);
+        g.setColor(fill); g.setCornerRadius(r);
         if (sw > 0) g.setStroke(sw, stroke);
         return g;
     }
@@ -435,7 +443,9 @@ final class M3TimePickerDialog {
                 Math.round(Color.blue(a) * i + Color.blue(b) * w));
     }
 
-    /** Interactive touch/drag Material 3 analog clock dial (12h & 24h). */
+    /**
+     * Animated radial time picker mirroring MDC-Android ClockHandView & ClockFaceView.
+     */
     private static final class M3ClockDialView extends View {
         interface Listener { void onChange(int hour24, int minute, boolean released); }
 
@@ -443,26 +453,146 @@ final class M3TimePickerDialog {
         private final Paint mTxt = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final int mAccent, mAccentOn;
         private final boolean mIs24;
+        private final float mAnimScale;
+
         private int mHour24 = 7, mMin = 0;
         private boolean mMinMode = false;
+        private float mCurAngle = 210f;
+        private float mCurRadiusFrac = 1f; // 1 = outer ring, <1 = inner ring (24h)
+        private float mThumbRadius = 11f;
+        private float mFaceAlpha = 1f;
+        private float mFaceScale = 1f;
+        private boolean mFaceOut = false;
+        private boolean mDragging = false;
+        private ValueAnimator mHandAnim;
+        private ValueAnimator mFaceAnim;
+        private ValueAnimator mThumbAnim;
         private Listener mListener;
 
-        M3ClockDialView(Context c, int acc, int accOn, boolean is24) {
+        M3ClockDialView(Context c, int acc, int accOn, boolean is24, float animScale) {
             super(c);
             mAccent = acc;
             mAccentOn = accOn;
             mIs24 = is24;
+            mAnimScale = Math.max(0.25f, Math.min(2f, animScale));
             mTxt.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
             mTxt.setTextAlign(Paint.Align.CENTER);
         }
 
         void setListener(Listener l) { mListener = l; }
 
-        void setState(int h24, int min, boolean minMode) {
+        void setState(int h24, int min, boolean minMode, boolean animate) {
+            boolean modeChanged = (mMinMode != minMode);
             mHour24 = h24;
             mMin = min;
-            mMinMode = minMode;
-            invalidate();
+            float targetAngle = targetAngleFor(h24, min, minMode);
+            float targetRadFrac = (!minMode && mIs24 && (h24 == 0 || h24 > 12)) ? 0.67f : 1f;
+
+            if (!animate) {
+                cancelAnims();
+                mMinMode = minMode;
+                mCurAngle = targetAngle;
+                mCurRadiusFrac = targetRadFrac;
+                mFaceAlpha = 1f;
+                mFaceScale = 1f;
+                invalidate();
+                return;
+            }
+
+            if (modeChanged) {
+                animateFaceSwap(minMode);
+            }
+            animateHandTo(targetAngle, targetRadFrac);
+        }
+
+        private float targetAngleFor(int h24, int min, boolean minMode) {
+            return minMode ? (min * 6f) : ((h24 % 12) * 30f);
+        }
+
+        private void cancelAnims() {
+            if (mHandAnim != null) { mHandAnim.cancel(); mHandAnim = null; }
+            if (mFaceAnim != null) { mFaceAnim.cancel(); mFaceAnim = null; }
+            if (mThumbAnim != null) { mThumbAnim.cancel(); mThumbAnim = null; }
+        }
+
+        private void animateHandTo(float targetAngle, final float targetRadFrac) {
+            if (mHandAnim != null) { mHandAnim.cancel(); mHandAnim = null; }
+            final float startAngle = mCurAngle;
+            final float startRad = mCurRadiusFrac;
+            float diff = ((targetAngle - startAngle + 540f) % 360f) - 180f;
+            final float endAngle = startAngle + diff;
+            if (Math.abs(diff) < 0.5f && Math.abs(targetRadFrac - startRad) < 0.01f) {
+                mCurAngle = (targetAngle + 360f) % 360f;
+                mCurRadiusFrac = targetRadFrac;
+                invalidate();
+                return;
+            }
+            mHandAnim = ValueAnimator.ofFloat(0f, 1f);
+            mHandAnim.setDuration(Math.round(250L * mAnimScale));
+            mHandAnim.setInterpolator(new DecelerateInterpolator(2.2f));
+            mHandAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    float t = (Float) va.getAnimatedValue();
+                    mCurAngle = startAngle + (endAngle - startAngle) * t;
+                    mCurRadiusFrac = startRad + (targetRadFrac - startRad) * t;
+                    invalidate();
+                }
+            });
+            mHandAnim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    mCurAngle = ((endAngle % 360f) + 360f) % 360f;
+                    mCurRadiusFrac = targetRadFrac;
+                }
+            });
+            mHandAnim.start();
+        }
+
+        private void animateFaceSwap(final boolean newMinMode) {
+            if (mFaceAnim != null) { mFaceAnim.cancel(); mFaceAnim = null; }
+            mFaceOut = true;
+            mFaceAnim = ValueAnimator.ofFloat(0f, 1f);
+            mFaceAnim.setDuration(Math.round(240L * mAnimScale));
+            mFaceAnim.setInterpolator(new DecelerateInterpolator(1.8f));
+            mFaceAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    float t = (Float) va.getAnimatedValue();
+                    if (t < 0.45f) {
+                        float p = t / 0.45f;
+                        mFaceAlpha = 1f - p;
+                        mFaceScale = 1f - 0.10f * p;
+                    } else {
+                        if (mFaceOut) { mMinMode = newMinMode; mFaceOut = false; }
+                        float p = (t - 0.45f) / 0.55f;
+                        mFaceAlpha = p;
+                        mFaceScale = 0.90f + 0.10f * p;
+                    }
+                    invalidate();
+                }
+            });
+            mFaceAnim.addListener(new AnimatorListenerAdapter() {
+                @Override public void onAnimationEnd(Animator a) {
+                    mMinMode = newMinMode;
+                    mFaceAlpha = 1f;
+                    mFaceScale = 1f;
+                    invalidate();
+                }
+            });
+            mFaceAnim.start();
+        }
+
+        private void pulseThumb(float targetR) {
+            if (mThumbAnim != null) { mThumbAnim.cancel(); mThumbAnim = null; }
+            final float startR = mThumbRadius;
+            mThumbAnim = ValueAnimator.ofFloat(startR, targetR);
+            mThumbAnim.setDuration(110L);
+            mThumbAnim.setInterpolator(new DecelerateInterpolator(1.8f));
+            mThumbAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override public void onAnimationUpdate(ValueAnimator va) {
+                    mThumbRadius = (Float) va.getAnimatedValue();
+                    invalidate();
+                }
+            });
+            mThumbAnim.start();
         }
 
         @Override
@@ -471,46 +601,33 @@ final class M3TimePickerDialog {
             float cx = w * 0.5f, cy = h * 0.5f;
             float r = Math.min(cx, cy) - 2f;
 
-            // Circular dial surface
             mP.setStyle(Paint.Style.FILL);
             mP.setColor(DIAL_BG);
             c.drawCircle(cx, cy, r, mP);
 
             float outerR = r - 13f;
-            float innerR = r - 29f;
+            float innerR = outerR * 0.67f;
+            float selDist = outerR * mCurRadiusFrac;
 
-            float selAngleDeg;
-            float selDist;
-            if (mMinMode) {
-                selAngleDeg = mMin * 6f;
-                selDist = outerR;
-            } else if (mIs24) {
-                boolean inner = (mHour24 == 0 || mHour24 > 12);
-                selAngleDeg = (mHour24 % 12) * 30f;
-                selDist = inner ? innerR : outerR;
-            } else {
-                selAngleDeg = (mHour24 % 12) * 30f;
-                selDist = outerR;
-            }
-
-            double rad = Math.toRadians(selAngleDeg - 90.0);
+            double rad = Math.toRadians(mCurAngle - 90.0);
             float sx = cx + (float) Math.cos(rad) * selDist;
             float sy = cy + (float) Math.sin(rad) * selDist;
 
-            // Selector arm + center dot + thumb circle
+            // Animated hand arm + center pivot + thumb circle
             mP.setColor(mAccent);
-            mP.setStrokeWidth(1.8f);
+            mP.setStrokeWidth(2f);
             c.drawLine(cx, cy, sx, sy, mP);
             c.drawCircle(cx, cy, 3f, mP);
-            c.drawCircle(sx, sy, 11f, mP);
-
-            // Minute dot if not multiple of 5
+            c.drawCircle(sx, sy, mThumbRadius, mP);
             if (mMinMode && (mMin % 5 != 0)) {
                 mP.setColor(mAccentOn);
                 c.drawCircle(sx, sy, 2f, mP);
             }
 
-            // Dial labels
+            // Cross-fading + scaling dial face numbers
+            c.save();
+            c.scale(mFaceScale, mFaceScale, cx, cy);
+            int textAlpha = Math.max(0, Math.min(255, Math.round(255f * mFaceAlpha)));
             mTxt.setTextSize(8.8f);
             Paint.FontMetrics fm = mTxt.getFontMetrics();
             float textOff = -(fm.ascent + fm.descent) * 0.5f;
@@ -521,7 +638,8 @@ final class M3TimePickerDialog {
                     double a = Math.toRadians(i * 30.0 - 90.0);
                     float tx = cx + (float) Math.cos(a) * outerR;
                     float ty = cy + (float) Math.sin(a) * outerR + textOff;
-                    mTxt.setColor(val == mMin ? mAccentOn : INK);
+                    boolean hit = (val == mMin && Math.abs(mCurAngle - i * 30f) < 12f);
+                    mTxt.setColor(withAlpha(hit ? mAccentOn : INK, textAlpha));
                     c.drawText(String.format(Locale.US, "%02d", val), tx, ty, mTxt);
                 }
             } else {
@@ -531,7 +649,7 @@ final class M3TimePickerDialog {
                     float tx = cx + (float) Math.cos(a) * outerR;
                     float ty = cy + (float) Math.sin(a) * outerR + textOff;
                     boolean hit = mIs24 ? (mHour24 == val) : ((mHour24 % 12) == (i % 12));
-                    mTxt.setColor(hit ? mAccentOn : INK);
+                    mTxt.setColor(withAlpha(hit ? mAccentOn : INK, textAlpha));
                     c.drawText(String.valueOf(val), tx, ty, mTxt);
                 }
                 if (mIs24) {
@@ -543,11 +661,16 @@ final class M3TimePickerDialog {
                         double a = Math.toRadians(i * 30.0 - 90.0);
                         float tx = cx + (float) Math.cos(a) * innerR;
                         float ty = cy + (float) Math.sin(a) * innerR + off2;
-                        mTxt.setColor(mHour24 == val ? mAccentOn : INK2);
+                        mTxt.setColor(withAlpha(mHour24 == val ? mAccentOn : INK2, textAlpha));
                         c.drawText(String.format(Locale.US, "%02d", val), tx, ty, mTxt);
                     }
                 }
             }
+            c.restore();
+        }
+
+        private static int withAlpha(int color, int a) {
+            return (a << 24) | (color & 0x00FFFFFF);
         }
 
         @Override
@@ -561,21 +684,43 @@ final class M3TimePickerDialog {
                 double deg = Math.toDegrees(Math.atan2(dy, dx)) + 90.0;
                 if (deg < 0) deg += 360.0;
 
+                if (act == MotionEvent.ACTION_DOWN) {
+                    mDragging = true;
+                    pulseThumb(13.5f);
+                }
+
+                float snapAngle;
+                float snapRadFrac = 1f;
                 if (mMinMode) {
                     int m = Math.round((float) (deg / 6.0)) % 60;
                     mMin = m;
+                    snapAngle = m * 6f;
                 } else {
                     int idx = Math.round((float) (deg / 30.0)) % 12;
                     if (mIs24) {
                         float mid = (Math.min(cx, cy) - 21f);
                         boolean inner = dist < mid;
                         mHour24 = inner ? (idx == 0 ? 0 : idx + 12) : (idx == 0 ? 12 : idx);
+                        snapRadFrac = inner ? 0.67f : 1f;
                     } else {
                         boolean pm = mHour24 >= 12;
                         mHour24 = idx + (pm ? 12 : 0);
                     }
+                    snapAngle = idx * 30f;
                 }
-                invalidate();
+
+                if (act == MotionEvent.ACTION_DOWN) {
+                    animateHandTo(snapAngle, snapRadFrac);
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    if (mHandAnim != null) { mHandAnim.cancel(); mHandAnim = null; }
+                    mCurAngle = (float) deg;
+                    mCurRadiusFrac = snapRadFrac;
+                    invalidate();
+                } else {
+                    mDragging = false;
+                    pulseThumb(11f);
+                    animateHandTo(snapAngle, snapRadFrac);
+                }
                 if (mListener != null) mListener.onChange(mHour24, mMin, act == MotionEvent.ACTION_UP);
                 return true;
             }

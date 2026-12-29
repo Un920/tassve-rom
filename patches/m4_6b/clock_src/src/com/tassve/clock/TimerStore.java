@@ -1,0 +1,248 @@
+package com.tassve.clock;
+
+import android.app.AlarmManager;
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+
+import java.util.Locale;
+
+/**
+ * Persistent Timer state + exact AlarmManager scheduling + M3 ongoing notification.
+ * Survives app exit, tab switching, and screen-off sleep on Android 4.4 (API 19).
+ */
+final class TimerStore {
+    static final String ACTION_TIMER_EXPIRED = "com.tassve.clock.ACTION_TIMER_EXPIRED";
+    static final String ACTION_TIMER_STOP = "com.tassve.clock.ACTION_TIMER_STOP";
+    static final String ACTION_TIMER_PLUS_ONE = "com.tassve.clock.ACTION_TIMER_PLUS_ONE";
+    static final String ACTION_TIMER_TOGGLE = "com.tassve.clock.ACTION_TIMER_TOGGLE";
+    static final String ACTION_TIMER_CHANGED = "com.tassve.clock.ACTION_TIMER_CHANGED";
+    static final String ACTION_CLOSE_TIMER_ALERT = "com.tassve.clock.ACTION_CLOSE_TIMER_ALERT";
+    static final int NOTIF_ID = 4600;
+
+    private static final String PREFS = "tassve_timer";
+    private static final String K_ACTIVE = "active";
+    private static final String K_RUNNING = "running";
+    private static final String K_EXPIRED = "expired";
+    private static final String K_TOTAL_MS = "total_ms";
+    private static final String K_REMAIN_MS = "remain_ms";
+    private static final String K_END_WALL_MS = "end_wall_ms";
+    private static final String K_LABEL = "label";
+
+    static final class State {
+        boolean active;
+        boolean running;
+        boolean expired;
+        long totalMs;
+        long remainMs;
+        long endWallMs;
+        String label = "Timer";
+
+        long currentDeltaMs() {
+            if (expired || running) {
+                return endWallMs - System.currentTimeMillis();
+            }
+            return remainMs;
+        }
+    }
+
+    private TimerStore() {}
+
+    static State load(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        State s = new State();
+        s.active = sp.getBoolean(K_ACTIVE, false);
+        s.running = sp.getBoolean(K_RUNNING, false);
+        s.expired = sp.getBoolean(K_EXPIRED, false);
+        s.totalMs = sp.getLong(K_TOTAL_MS, 0L);
+        s.remainMs = sp.getLong(K_REMAIN_MS, 0L);
+        s.endWallMs = sp.getLong(K_END_WALL_MS, 0L);
+        s.label = sp.getString(K_LABEL, "Timer");
+        if (s.active && s.running && !s.expired && System.currentTimeMillis() >= s.endWallMs) {
+            s.expired = true;
+            s.running = false;
+        }
+        return s;
+    }
+
+    static void start(Context ctx, long durationMs, String label) {
+        if (durationMs <= 0L) return;
+        long endWall = System.currentTimeMillis() + durationMs;
+        saveRaw(ctx, true, true, false, durationMs, durationMs, endWall, label == null ? "Timer" : label);
+        scheduleExpiry(ctx, endWall);
+        showOngoingNotification(ctx);
+        notifyChanged(ctx);
+    }
+
+    static void pause(Context ctx) {
+        State s = load(ctx);
+        if (!s.active || !s.running) return;
+        long rem = Math.max(1000L, s.endWallMs - System.currentTimeMillis());
+        saveRaw(ctx, true, false, false, s.totalMs, rem, 0L, s.label);
+        cancelExpiry(ctx);
+        showOngoingNotification(ctx);
+        notifyChanged(ctx);
+    }
+
+    static void resume(Context ctx) {
+        State s = load(ctx);
+        if (!s.active || s.running) return;
+        long rem = s.remainMs > 0L ? s.remainMs : Math.max(1000L, s.totalMs);
+        long endWall = System.currentTimeMillis() + rem;
+        saveRaw(ctx, true, true, false, Math.max(s.totalMs, rem), rem, endWall, s.label);
+        scheduleExpiry(ctx, endWall);
+        showOngoingNotification(ctx);
+        notifyChanged(ctx);
+    }
+
+    static void plusOneMinute(Context ctx) {
+        State s = load(ctx);
+        if (!s.active) return;
+        if (s.expired) {
+            long endWall = System.currentTimeMillis() + 60000L;
+            saveRaw(ctx, true, true, false, 60000L, 60000L, endWall, s.label);
+            AlarmKlaxon.stop();
+            cancelNotif(ctx);
+            scheduleExpiry(ctx, endWall);
+            showOngoingNotification(ctx);
+            ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
+        } else if (s.running) {
+            long endWall = Math.max(System.currentTimeMillis(), s.endWallMs) + 60000L;
+            long total = s.totalMs + 60000L;
+            saveRaw(ctx, true, true, false, total, endWall - System.currentTimeMillis(), endWall, s.label);
+            scheduleExpiry(ctx, endWall);
+            showOngoingNotification(ctx);
+        } else {
+            long rem = s.remainMs + 60000L;
+            long total = Math.max(s.totalMs + 60000L, rem);
+            saveRaw(ctx, true, false, false, total, rem, 0L, s.label);
+            showOngoingNotification(ctx);
+        }
+        notifyChanged(ctx);
+    }
+
+    static void reset(Context ctx) {
+        State s = load(ctx);
+        if (!s.active) return;
+        AlarmKlaxon.stop();
+        cancelExpiry(ctx);
+        cancelNotif(ctx);
+        saveRaw(ctx, true, false, false, s.totalMs, s.totalMs, 0L, s.label);
+        ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
+        notifyChanged(ctx);
+    }
+
+    static void clear(Context ctx) {
+        AlarmKlaxon.stop();
+        cancelExpiry(ctx);
+        cancelNotif(ctx);
+        saveRaw(ctx, false, false, false, 0L, 0L, 0L, "Timer");
+        ctx.sendBroadcast(new Intent(ACTION_CLOSE_TIMER_ALERT));
+        notifyChanged(ctx);
+    }
+
+    static void markExpired(Context ctx) {
+        State s = load(ctx);
+        long endWall = s.endWallMs > 0L ? s.endWallMs : System.currentTimeMillis();
+        saveRaw(ctx, true, false, true, s.totalMs > 0L ? s.totalMs : 60000L, 0L, endWall, s.label);
+        notifyChanged(ctx);
+    }
+
+    static void rescheduleIfRunning(Context ctx) {
+        State s = load(ctx);
+        if (s.active && s.running && !s.expired) {
+            scheduleExpiry(ctx, s.endWallMs);
+        }
+    }
+
+    static void showOngoingNotification(Context ctx) {
+        State s = load(ctx);
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        if (!s.active || s.expired) { return; }
+
+        Intent open = new Intent(ctx, ClockActivity.class);
+        open.setAction("android.intent.action.SHOW_TIMERS");
+        open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        PendingIntent openPi = PendingIntent.getActivity(ctx, NOTIF_ID, open, PendingIntent.FLAG_UPDATE_CURRENT);
+
+        PendingIntent togglePi = broadcastPi(ctx, ACTION_TIMER_TOGGLE, NOTIF_ID + 1);
+        PendingIntent plusPi = broadcastPi(ctx, ACTION_TIMER_PLUS_ONE, NOTIF_ID + 2);
+        PendingIntent stopPi = broadcastPi(ctx, ACTION_TIMER_STOP, NOTIF_ID + 3);
+
+        Notification.Builder b = new Notification.Builder(ctx)
+                .setSmallIcon(R.drawable.stat_notify_timer)
+                .setContentTitle(s.running ? "Timer" : "Timer paused")
+                .setContentText(formatDuration(Math.max(0L, s.currentDeltaMs())))
+                .setOngoing(s.running)
+                .setPriority(Notification.PRIORITY_LOW)
+                .setContentIntent(openPi)
+                .addAction(s.running ? R.drawable.ic_pause : R.drawable.ic_play,
+                        s.running ? "Pause" : "Resume", togglePi)
+                .addAction(R.drawable.ic_notif_plus, "+1:00", plusPi)
+                .addAction(R.drawable.ic_notif_stop, "Delete", stopPi);
+
+        if (s.running && s.endWallMs > System.currentTimeMillis()) {
+            b.setWhen(s.endWallMs).setShowWhen(true).setUsesChronometer(false);
+        }
+        nm.notify(NOTIF_ID, b.build());
+    }
+
+    static void cancelNotif(Context ctx) {
+        NotificationManager nm = (NotificationManager) ctx.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null) nm.cancel(NOTIF_ID);
+    }
+
+    static String formatDuration(long ms) {
+        boolean neg = ms < 0L;
+        long abs = Math.abs(ms);
+        long sec = neg ? (abs / 1000L) : ((abs + 999L) / 1000L);
+        long h = sec / 3600L;
+        long m = (sec % 3600L) / 60L;
+        long s = sec % 60L;
+        String prefix = neg ? "-" : "";
+        if (h > 0L) return String.format(Locale.US, "%s%d:%02d:%02d", prefix, h, m, s);
+        return String.format(Locale.US, "%s%02d:%02d", prefix, m, s);
+    }
+
+    private static void saveRaw(Context ctx, boolean active, boolean running, boolean expired,
+                                long totalMs, long remainMs, long endWallMs, String label) {
+        ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                .putBoolean(K_ACTIVE, active)
+                .putBoolean(K_RUNNING, running)
+                .putBoolean(K_EXPIRED, expired)
+                .putLong(K_TOTAL_MS, totalMs)
+                .putLong(K_REMAIN_MS, remainMs)
+                .putLong(K_END_WALL_MS, endWallMs)
+                .putString(K_LABEL, label)
+                .commit();
+    }
+
+    private static void scheduleExpiry(Context ctx, long endWallMs) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = broadcastPi(ctx, ACTION_TIMER_EXPIRED, NOTIF_ID);
+        if (am != null) {
+            am.cancel(pi);
+            am.setExact(AlarmManager.RTC_WAKEUP, endWallMs, pi);
+        }
+    }
+
+    private static void cancelExpiry(Context ctx) {
+        AlarmManager am = (AlarmManager) ctx.getSystemService(Context.ALARM_SERVICE);
+        PendingIntent pi = broadcastPi(ctx, ACTION_TIMER_EXPIRED, NOTIF_ID);
+        if (am != null) am.cancel(pi);
+    }
+
+    private static PendingIntent broadcastPi(Context ctx, String action, int req) {
+        Intent i = new Intent(ctx, TimerReceiver.class);
+        i.setAction(action);
+        return PendingIntent.getBroadcast(ctx, req, i, PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    private static void notifyChanged(Context ctx) {
+        ctx.sendBroadcast(new Intent(ACTION_TIMER_CHANGED));
+    }
+}

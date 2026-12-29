@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, and **M4.7D** (Pixel M3 In-Call Screen in `Dialer.apk`, rebuilt `TassVEPhone`, `TassVEClock` with custom `00h 00m 00s` Timer keypad + M3 analog Alarm Time Picker, `TassVECalculator`, and Contacts/Messages motion parity; `45.6 s` cold boot, `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), [docs/m4_7c2_settings_rebuild.md](docs/m4_7c2_settings_rebuild.md), and [docs/m4_7d_essential_apps.md](docs/m4_7d_essential_apps.md)). Replay includes `.\patches\m4_7d\patch_dialer_incall.ps1 -SkipDeploy` + `.\patches\m4_6b\build_m4_6b_apk.ps1` + `.\patches\m4_7d\apply_m4_7d.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, and **M4.7D-2** (Pixel Clock Expressive replica: full-screen `AlarmAlertActivity` & `TimerAlertActivity` over lockscreen, monochrome M3 notifications with Snooze/Stop/+1:00, ringless Stopwatch + block lap cards, Quick Timers grid + persistent `AlarmManager` expiry, animated MDC-style radial TimePicker; `68.9 MB` idle ActiveUsed, `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/benchmarks.md](docs/benchmarks.md), and [docs/m4_7d_essential_apps.md](docs/m4_7d_essential_apps.md)). Replay includes `.\patches\m4_7d\patch_dialer_incall.ps1 -SkipDeploy` + `.\patches\m4_6b\build_m4_6b_apk.ps1` + `.\patches\m4_7d\apply_m4_7d.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 

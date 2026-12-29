@@ -13,7 +13,7 @@
 - **Milestone 4.7B (Pixel/Lawnicons App Icons, 1:1 Scalloped Analog Clock, Unlocked 5-Slot Centered Pure-Blur Dock, Frosted Drawer, 4-Handle Resize, Zero AlertDialog, Exported M3 Wallpaper Picker & SystemUI Tint Shade / Baked-Blur Recents): COMPLETE** (see [docs/m4_7b_launcher_overhaul.md](docs/m4_7b_launcher_overhaul.md)).
 - **Milestone 4.7C (Pixel Settings, Wallpaper & Style, M3 Animated Switches, Scroll-Reset Fix, Shared X-Axis Animations & Global M3 Dialog Overhaul): COMPLETE** (see [docs/m4_7c_settings_dialogs.md](docs/m4_7c_settings_dialogs.md)).
 - **Milestone 4.7C-2 (Ground-Up Pixel Material 3 Settings Rebuild — Zero Stock KitKat Fallbacks, 18 Native M3 Sub-Screens, Live Search, Intent Intercepts): COMPLETE** (see [docs/m4_7c2_settings_rebuild.md](docs/m4_7c2_settings_rebuild.md)).
-- **Milestone 4.7D (Ground-Up Pixel Material 3 In-Call Screen, Phone, Clock, Calculator & Contacts/Messages Motion Parity): COMPLETE** (see [docs/m4_7d_essential_apps.md](docs/m4_7d_essential_apps.md)).
+- **Milestone 4.7D (Ground-Up Pixel Material 3 In-Call Screen, Phone, Clock, Calculator & Contacts/Messages Motion Parity) + M4.7D-2 (Pixel Clock Expressive Replica, Full-Screen Alarm/Timer Alerts & Animated Radial Dial): COMPLETE** (see [docs/m4_7d_essential_apps.md](docs/m4_7d_essential_apps.md)).
 - **Next:** Milestone 5 (real GT-S5570I hardware / CM11 packaging).
 - **Milestone 5:** real GT-S5570I hardware / CM11 packaging, upcoming.
 - Emulator workbench lives in [tassve-emulator](https://github.com/Un920/tassve-emulator) (v1.0.0, complete).

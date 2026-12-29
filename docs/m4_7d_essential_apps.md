@@ -59,3 +59,20 @@ Overhauled the live Android In-Call Screen (`com.android.dialer/com.android.inca
   - `m4_7d_phone_dialpad.png`
   - `m4_7d_clock_alarm_picker.png`, `m4_7d_clock_timer_keypad.png`, `m4_7d_clock_timer_running.png`
   - `m4_7d_calc_long.png`
+
+## M4.7D-2 Follow-Up — Authentic Google Pixel Clock Replica (`TassVEClock.apk`, `71,926 B` / `70.2 KB`)
+
+Addressed all 4 real-device Clock defects by modeling `TassVEClock` directly on Google Pixel Clock (Material 3 / Expressive 8.1+) and MDC-Android `ClockHandView` / `ClockFaceView` patterns (plus AOSP DeskClock `AlarmManager` + `fullScreenIntent` flow):
+1. **Full-Screen Alarm Alert & M3 Notifications** (`AlarmAlertActivity.java`, `AlarmKlaxon.java`, `AlarmReceiver.java`) — alarms now wake the screen and launch `AlarmAlertActivity` (`FLAG_SHOW_WHEN_LOCKED | FLAG_DISMISS_KEYGUARD | FLAG_TURN_SCREEN_ON | FLAG_KEEP_SCREEN_ON`) directly over locked `Keyguard` or any foreground app, with pulsing halo, big digital clock, label, looping `STREAM_ALARM` audio + vibration, **`Snooze · 10m`** (reschedules via `AlarmManager.setExact`), and red **`Stop`** pill. Replaced legacy blue-square small icon & grey X dismiss action with crisp `resvg-py` monochrome `stat_notify_alarm`, `ic_notif_snooze`, and `ic_notif_stop`.
+2. **Ringless M3 Expressive Stopwatch** (`ClockActivity.java`) — removed the filling progress ring completely; replaced with Google Clock 8.1+ large digital readout card, stacked labeled buttons (`Start` / `Pause` / `Resume` / `Lap` / `Reset`), structured block lap cards (`#N`, `+delta`, `total`), and `66ms` ARMv6-friendly tick.
+3. **Quick Timers + Background Timer Expiry Alert** (`TimerStore.java`, `TimerReceiver.java`, `TimerAlertActivity.java`) — Timer tab now opens to a 3x2 **Quick timers** grid (`1m`, `5m`, `10m`, `15m`, `30m`, `1h`) with a `+` squircle FAB launching the `00h 00m 00s` custom keypad sheet. Active timers persist in `SharedPreferences`, schedule exact `AlarmManager.setExact(RTC_WAKEUP)` expiry, show an ongoing M3 notification (`Pause`/`Resume`, `+1:00`, `Delete`) when leaving the app, and launch full-screen `TimerAlertActivity` (negative overtime counter, pulsing coral halo, looping alarm sound/vibe, `+1:00` & `Stop` pills) even when locked or inside another app.
+4. **Animated Radial Time Picker** (`M3TimePickerDialog.java`) — added MDC-style shortest-path angular `ValueAnimator`, simultaneous 24h inner/outer radius interpolation, selector thumb pulse on press/release, and cross-fade + scale swap between Hour and Minute faces.
+
+- **M4.7D-2 Verification (`m4_7d2_pixel_clock_replica_20261229_165318`):**
+  - Cold boot: `62.4 s` | Idle ActiveUsed: **`68.9 MB`** (`201.1 MB` headroom) | Idle Total PSS: **`91.17 MB`** (`178.83 MB` headroom) | Stress ActiveUsed: `80.32 MB` | Stress PSS: `103.05 MB` | `LMK_KILLS=0`.
+  - Launch: `Settings: 1,444 ms`, `Phone: 1,714 ms`, `Calculator: 1,239 ms`, `Launcher: 0 ms`.
+  - Crashes: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0` (`8` pre-existing emulator hw log loops).
+  - Live lockscreen test: `BEFORE_ALARM=Keyguard` -> `OVER_LOCK_FOCUS=com.tassve.clock/.AlarmAlertActivity`.
+  - Backup of pre-M4.7D-2 Clock sources: `..\artifacts\backups_m4_7d2\`.
+  - Proof screenshots (`..\artifacts\screenshots\`): `m4_7d2_stopwatch.png`, `m4_7d2_timer_presets.png`, `m4_7d2_timer_running.png`, `m4_7d2_timer_alert.png`, `m4_7d2_alarm_alert.png`, `m4_7d2_alarm_notif.png`, `m4_7d2_alarm_picker_min.png`.
+  - Safety: `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
