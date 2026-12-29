@@ -243,6 +243,15 @@ public final class SettingsActivity extends Activity {
     }
 
     void navigateTo(int page, boolean forward) {
+        if (page == SearchIndex.PAGE_STYLE) {
+            hideKeyboard();
+            try {
+                Intent i = new Intent();
+                i.setClassName("com.tassve.style", "com.tassve.style.StyleActivity");
+                startActivity(i);
+                return;
+            } catch (Throwable ignored) {}
+        }
         if (page == mPage) return;
         hideKeyboard();
         if (forward) mBackStack.push(mPage);

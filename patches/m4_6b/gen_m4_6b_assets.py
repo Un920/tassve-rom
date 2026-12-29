@@ -147,8 +147,31 @@ def build_files(out):
     })
     print("ASSETS_FILES_OK")
 
+def render_centered_glyph(key, size=24, color="#FFFFFF", pad=2):
+    target = max(1, size - 2 * pad)
+    hi = render_glyph(key, 96, color, 0.02)
+    bb = hi.getbbox()
+    if not bb:
+        return Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    crop = hi.crop(bb)
+    cw, ch = crop.size
+    scale = target / float(max(cw, ch))
+    nw = max(1, round(cw * scale))
+    nh = max(1, round(ch * scale))
+    # Match parity with canvas size so (size - nw) / 2 is an exact integer (0.0px offset!)
+    if (size - nw) % 2 != 0:
+        nw = nw + 1 if nw + 1 <= size else nw - 1
+    if (size - nh) % 2 != 0:
+        nh = nh + 1 if nh + 1 <= size else nh - 1
+    scaled = crop.resize((nw, nh), Image.Resampling.LANCZOS)
+    canvas = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    canvas.alpha_composite(scaled, ((size - nw) // 2, (size - nh) // 2))
+    return canvas
+
 def build_settings(out):
-    emit_app_icons(out, "settings", "#59606F", {
+    d = os.path.join(out, "drawable-nodpi")
+    save_png(render_badge("settings", "#59606F", "#FFFFFF", 48), os.path.join(d, "ic_launcher.png"))
+    ui_icons = {
         "ic_search": "search", "ic_back": "back", "ic_chevron": "chevron_right",
         "ic_wifi": "wifi", "ic_wifi_lock": "wifi_lock", "ic_bt": "bluetooth",
         "ic_apps": "apps", "ic_notifications": "notifications",
@@ -164,7 +187,9 @@ def build_settings(out):
         "ic_check": "check", "ic_close": "close", "ic_delete": "delete",
         "ic_refresh": "refresh", "ic_up": "arrow_up", "ic_down": "arrow_down",
         "ic_info": "info", "ic_play": "play",
-    })
+    }
+    for fname, pkey in ui_icons.items():
+        save_png(render_centered_glyph(pkey, 28, "#FFFFFF", 3), os.path.join(d, f"{fname}.png"))
     print("ASSETS_SETTINGS_OK")
 
 def build_calc(out):

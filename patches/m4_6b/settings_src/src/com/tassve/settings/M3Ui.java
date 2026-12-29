@@ -187,7 +187,7 @@ final class M3Ui {
         M3Dialog.attachPressScale(r);
         r.setOnClickListener(click);
 
-        r.addView(makeBadge(ctx, iconRes, badgeCol, 27, 14), new LinearLayout.LayoutParams(27, 27));
+        r.addView(makeBadge(ctx, iconRes, badgeCol, 28, 14), new LinearLayout.LayoutParams(28, 28));
 
         LinearLayout tc = new LinearLayout(ctx);
         tc.setOrientation(LinearLayout.VERTICAL);
@@ -235,7 +235,7 @@ final class M3Ui {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);
             iv.setColorFilter(iconCol != 0 ? iconCol : INK2, PorterDuff.Mode.SRC_IN);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(15, 15);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(16, 16);
             ilp.rightMargin = 9;
             r.addView(iv, ilp);
         }
@@ -266,7 +266,7 @@ final class M3Ui {
             ImageView ch = new ImageView(ctx);
             ch.setImageResource(R.drawable.ic_chevron);
             ch.setColorFilter(HINT, PorterDuff.Mode.SRC_IN);
-            r.addView(ch, new LinearLayout.LayoutParams(11, 11));
+            r.addView(ch, new LinearLayout.LayoutParams(12, 12));
         }
         return r;
     }
@@ -291,7 +291,7 @@ final class M3Ui {
             ImageView iv = new ImageView(ctx);
             iv.setImageResource(iconRes);
             iv.setColorFilter(iconCol != 0 ? iconCol : INK2, PorterDuff.Mode.SRC_IN);
-            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(15, 15);
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(16, 16);
             ilp.rightMargin = 9;
             r.addView(iv, ilp);
         }
