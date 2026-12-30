@@ -69,7 +69,7 @@ public final class MessagesActivity extends Activity {
 
     private Typeface mBold, mNorm;
     private LinearLayout mHeaderBar, mListContent, mStartFab, mComposeBar, mComposePill;
-    private ImageView mBackBtn, mCallBtn, mSendBtn;
+    private ImageView mBackBtn, mAddContactBtn, mCallBtn, mSendBtn;
     private TextView mHeaderTitle, mFabText;
     private ImageView mFabIcon;
     private ScrollView mScroll;
@@ -168,6 +168,25 @@ public final class MessagesActivity extends Activity {
         mHeaderTitle.setSingleLine(true); mHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
         mHeaderBar.addView(mHeaderTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        mAddContactBtn = new ImageView(this);
+        mAddContactBtn.setImageResource(R.drawable.ic_person_add);
+        mAddContactBtn.setPadding(4, 4, 4, 4);
+        mAddContactBtn.setBackground(ovalSel(0x00000000, PILL));
+        attachPressScale(mAddContactBtn, 0.88f);
+        mAddContactBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (mActiveAddr != null) {
+                    try {
+                        Intent i = new Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI);
+                        i.setClassName("com.tassve.contacts", "com.tassve.contacts.ContactEditorActivity");
+                        i.putExtra(ContactsContract.Intents.Insert.PHONE, mActiveAddr);
+                        startActivity(i);
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+        mHeaderBar.addView(mAddContactBtn, new LinearLayout.LayoutParams(24, 24));
+
         mCallBtn = new ImageView(this);
         mCallBtn.setImageResource(R.drawable.ic_phone);
         mCallBtn.setPadding(4, 4, 4, 4);
@@ -252,6 +271,7 @@ public final class MessagesActivity extends Activity {
 
     private void render() {
         mBackBtn.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
+        mAddContactBtn.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
         mCallBtn.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
         mStartFab.setBackground(pillSel(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f), 13f));
         mFabIcon.setColorFilter(mAccentOn, PorterDuff.Mode.SRC_IN);
@@ -262,6 +282,7 @@ public final class MessagesActivity extends Activity {
 
         if (mActiveAddr == null) {
             mBackBtn.setVisibility(View.GONE);
+            mAddContactBtn.setVisibility(View.GONE);
             mCallBtn.setVisibility(View.GONE);
             mHeaderTitle.setText("Messages");
             mHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
@@ -271,9 +292,11 @@ public final class MessagesActivity extends Activity {
             mListContent.setPadding(8, 2, 8, 56);
             renderConversations();
         } else {
+            String resolved = resolveName(mActiveAddr);
             mBackBtn.setVisibility(View.VISIBLE);
+            mAddContactBtn.setVisibility(resolved.equals(mActiveAddr) ? View.VISIBLE : View.GONE);
             mCallBtn.setVisibility(View.VISIBLE);
-            mHeaderTitle.setText(resolveName(mActiveAddr));
+            mHeaderTitle.setText(resolved);
             mHeaderTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14.5f);
             mHeaderTitle.setPadding(6, 0, 4, 0);
             mComposeBar.setVisibility(View.VISIBLE);

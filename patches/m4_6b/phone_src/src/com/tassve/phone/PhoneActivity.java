@@ -105,7 +105,7 @@ public final class PhoneActivity extends Activity {
     private LinearLayout mMainCol, mSearchPill, mContentWrap, mNavRow;
     private FrameLayout mNavWrap, mDrawerOverlay, mAddContactFab;
     private View mNavIndicator, mDrawerScrim;
-    private LinearLayout mDrawerPanel, mKeypadSheet, mMatchRow;
+    private LinearLayout mDrawerPanel, mKeypadSheet, mMatchRow, mCreateContactRow;
     private ScrollView mListScroll;
     private HorizontalScrollView mDigitsScroll;
     private EditText mSearchInput;
@@ -123,9 +123,10 @@ public final class PhoneActivity extends Activity {
     private final SimpleDateFormat mDateShort = new SimpleDateFormat("MMM d", Locale.US);
 
     private static final class ContactRow {
+        final long id;
         final String name, number;
         final boolean starred;
-        ContactRow(String n, String p, boolean s) { name = n; number = p; starred = s; }
+        ContactRow(long i, String n, String p, boolean s) { id = i; name = n; number = p; starred = s; }
     }
 
     private static final class CallGroup {
@@ -428,9 +429,62 @@ public final class PhoneActivity extends Activity {
         mic.setImageResource(R.drawable.ic_phone);
         mic.setColorFilter(CALL_GREEN, PorterDuff.Mode.SRC_IN);
         mMatchRow.addView(mic, new LinearLayout.LayoutParams(13, 13));
+        FrameLayout matchSlot = new FrameLayout(this);
+        matchSlot.addView(mMatchRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Create new contact / Add to contact pill bar (shown when dialed number is unknown)
+        mCreateContactRow = new LinearLayout(this);
+        mCreateContactRow.setOrientation(LinearLayout.HORIZONTAL);
+        mCreateContactRow.setGravity(Gravity.CENTER_VERTICAL);
+        mCreateContactRow.setVisibility(View.INVISIBLE);
+
+        LinearLayout createNewBtn = new LinearLayout(this);
+        createNewBtn.setOrientation(LinearLayout.HORIZONTAL);
+        createNewBtn.setGravity(Gravity.CENTER);
+        createNewBtn.setBackground(pillSel(CARD, CARD_PRS, 13f));
+        createNewBtn.setPadding(8, 0, 8, 0);
+        ImageView pAddIc = new ImageView(this);
+        pAddIc.setImageResource(R.drawable.ic_person_add);
+        pAddIc.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
+        createNewBtn.addView(pAddIc, new LinearLayout.LayoutParams(12, 12));
+        TextView pAddTv = new TextView(this);
+        pAddTv.setText(" Create new contact");
+        pAddTv.setTypeface(mBold);
+        pAddTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
+        pAddTv.setTextColor(INK);
+        pAddTv.setIncludeFontPadding(false);
+        pAddTv.setSingleLine(true);
+        createNewBtn.addView(pAddTv);
+        createNewBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openAddContact(mDigits.toString().trim()); }
+        });
+        mCreateContactRow.addView(createNewBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        TextView addExistingBtn = new TextView(this);
+        addExistingBtn.setText("Add to existing");
+        addExistingBtn.setTypeface(mBold);
+        addExistingBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.4f);
+        addExistingBtn.setTextColor(INK2);
+        addExistingBtn.setGravity(Gravity.CENTER);
+        addExistingBtn.setBackground(pillSel(CARD, CARD_PRS, 13f));
+        addExistingBtn.setPadding(8, 0, 8, 0);
+        addExistingBtn.setIncludeFontPadding(false);
+        addExistingBtn.setSingleLine(true);
+        addExistingBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showAddToExistingPicker(mDigits.toString().trim()); }
+        });
+        LinearLayout.LayoutParams aeLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        aeLp.leftMargin = 4;
+        mCreateContactRow.addView(addExistingBtn, aeLp);
+
+        matchSlot.addView(mCreateContactRow, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
         LinearLayout.LayoutParams mrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 26);
         mrLp.setMargins(10, 0, 10, 4);
-        outer.addView(mMatchRow, mrLp);
+        outer.addView(matchSlot, mrLp);
 
         // Rounded M3 Dialpad Surface Sheet
         LinearLayout sheet = new LinearLayout(this);
@@ -813,7 +867,7 @@ public final class PhoneActivity extends Activity {
                 for (CallGroup g : mCallGroups) {
                     if (seen.contains(g.number)) continue;
                     seen.add(g.number);
-                    favs.add(new ContactRow(g.display(), g.number, false));
+                    favs.add(new ContactRow(-1L, g.display(), g.number, false));
                     if (favs.size() >= 6) break;
                 }
             } else {
@@ -989,6 +1043,11 @@ public final class PhoneActivity extends Activity {
                     toast("Copied");
                 }
             }), chipLp(true));
+            if (g.name == null || g.name.length() == 0) {
+                acts.addView(makeActionChip(R.drawable.ic_person_add, "Save", PILL, mAccent, new Runnable() {
+                    @Override public void run() { showSaveNumberSheet(g.number); }
+                }), chipLp(true));
+            }
             card.addView(acts);
         }
 
@@ -1156,11 +1215,16 @@ public final class PhoneActivity extends Activity {
                     mMatchName.setText(cr.name);
                     mMatchNum.setText(cr.number);
                     mMatchRow.setVisibility(View.VISIBLE);
+                    if (mCreateContactRow != null) mCreateContactRow.setVisibility(View.INVISIBLE);
                     return;
                 }
             }
+            mMatchRow.setVisibility(View.INVISIBLE);
+            if (mCreateContactRow != null) mCreateContactRow.setVisibility(View.VISIBLE);
+            return;
         }
         mMatchRow.setVisibility(View.INVISIBLE);
+        if (mCreateContactRow != null) mCreateContactRow.setVisibility(View.INVISIBLE);
     }
 
     private void placeCall(String num) {
@@ -1176,9 +1240,131 @@ public final class PhoneActivity extends Activity {
     private void openAddContact(String num) {
         try {
             Intent i = new Intent(Intent.ACTION_INSERT, ContactsContract.Contacts.CONTENT_URI);
+            i.setClassName("com.tassve.contacts", "com.tassve.contacts.ContactEditorActivity");
             if (num != null && num.length() > 0) i.putExtra(ContactsContract.Intents.Insert.PHONE, num);
             startActivity(i);
+            overridePendingTransition(android.R.anim.fade_in, 0);
         } catch (Throwable ignored) { toast("Contacts unavailable"); }
+    }
+
+    private void openEditContactWithPhone(long contactId, String num) {
+        try {
+            Uri uri = android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, contactId);
+            Intent i = new Intent(Intent.ACTION_EDIT, uri);
+            i.setClassName("com.tassve.contacts", "com.tassve.contacts.ContactEditorActivity");
+            if (num != null && num.length() > 0) i.putExtra(ContactsContract.Intents.Insert.PHONE, num);
+            startActivity(i);
+            overridePendingTransition(android.R.anim.fade_in, 0);
+        } catch (Throwable ignored) { toast("Contacts unavailable"); }
+    }
+
+    private void showSaveNumberSheet(final String num) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
+        box.setPadding(12, 12, 12, 10);
+
+        TextView title = new TextView(this);
+        title.setText(num);
+        title.setTypeface(mBold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        title.setTextColor(INK);
+        title.setPadding(6, 0, 6, 8);
+        box.addView(title);
+
+        TextView cNew = new TextView(this);
+        cNew.setText("Create new contact");
+        cNew.setTypeface(mNorm);
+        cNew.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+        cNew.setTextColor(INK);
+        cNew.setPadding(10, 8, 10, 8);
+        cNew.setBackground(pillSel(0x00000000, PILL_PRS, 10f));
+        cNew.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); openAddContact(num); }
+        });
+        box.addView(cNew);
+
+        TextView cAdd = new TextView(this);
+        cAdd.setText("Add to existing contact");
+        cAdd.setTypeface(mNorm);
+        cAdd.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+        cAdd.setTextColor(INK);
+        cAdd.setPadding(10, 8, 10, 8);
+        cAdd.setBackground(pillSel(0x00000000, PILL_PRS, 10f));
+        cAdd.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); showAddToExistingPicker(num); }
+        });
+        box.addView(cAdd);
+
+        d.setContentView(box, new ViewGroup.LayoutParams(198, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.show();
+    }
+
+    private void showAddToExistingPicker(final String num) {
+        if (mAllContacts.isEmpty()) { openAddContact(num); return; }
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
+        box.setPadding(12, 12, 12, 10);
+
+        TextView title = new TextView(this);
+        title.setText("Add to contact");
+        title.setTypeface(mBold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        title.setTextColor(INK);
+        title.setPadding(4, 0, 4, 6);
+        box.addView(title);
+
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        List<Long> seen = new ArrayList<Long>();
+        for (final ContactRow cr : mAllContacts) {
+            if (cr.id <= 0L || seen.contains(cr.id)) continue;
+            seen.add(cr.id);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(pillSel(PILL, PILL_PRS, 9f));
+            row.setPadding(8, 6, 8, 6);
+            row.addView(makeAvatar(cr.name, 20), new LinearLayout.LayoutParams(20, 20));
+            TextView nm = new TextView(this);
+            nm.setText("  " + cr.name);
+            nm.setTextColor(INK);
+            nm.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+            nm.setSingleLine(true);
+            nm.setEllipsize(TextUtils.TruncateAt.END);
+            row.addView(nm);
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { d.dismiss(); openEditContactWithPhone(cr.id, num); }
+            });
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = 4;
+            list.addView(row, rlp);
+        }
+        sv.addView(list);
+        box.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, Math.min(140, Math.max(36, seen.size() * 34))));
+
+        TextView cancel = new TextView(this);
+        cancel.setText("Cancel");
+        cancel.setTypeface(mBold);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        cancel.setTextColor(mAccent);
+        cancel.setGravity(Gravity.RIGHT);
+        cancel.setPadding(8, 8, 6, 2);
+        cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        box.addView(cancel);
+
+        d.setContentView(box, new ViewGroup.LayoutParams(204, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.show();
     }
 
     private void loadContactsCache() {
@@ -1186,14 +1372,16 @@ public final class PhoneActivity extends Activity {
         Cursor c = null;
         try {
             c = getContentResolver().query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                    new String[] { ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+                    new String[] { ContactsContract.CommonDataKinds.Phone.CONTACT_ID,
+                            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
                             ContactsContract.CommonDataKinds.Phone.NUMBER,
                             ContactsContract.CommonDataKinds.Phone.STARRED },
                     null, null, ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME + " ASC");
             if (c != null) {
                 while (c.moveToNext()) {
-                    String n = c.getString(0), p = c.getString(1);
-                    if (n != null && p != null) mAllContacts.add(new ContactRow(n, p, c.getInt(2) != 0));
+                    long id = c.getLong(0);
+                    String n = c.getString(1), p = c.getString(2);
+                    if (n != null && p != null) mAllContacts.add(new ContactRow(id, n, p, c.getInt(3) != 0));
                 }
             }
         } catch (Throwable ignored) {} finally { if (c != null) c.close(); }

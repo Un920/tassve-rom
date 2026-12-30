@@ -97,3 +97,31 @@ Pure API 19 Java overlay (`com.tassve.incall.*`: [TassveInCallUI.java](../patche
 - **Benchmark (`m4_7d4_popup_speeddial_a11y_20261230_114841`):** Cold boot `60.4 s`, Idle ActiveUsed **`70.11 MB`** (`199.89 MB` headroom), Idle Total PSS **`94.16 MB`** (`175.84 MB` headroom), Stress ActiveUsed **`80.53 MB`**, Stress PSS **`103.28 MB`**, `LMK_KILLS=0`, crashes `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0` (`8` pre-existing emulator hw log loops), `CACERTS=174`, `TLS12_DEFAULT=True`.
 - **Proof screenshots** (`..\artifacts\screenshots\`): `m4_7d4_speed_dial_dialog.png` (showing `Keypad | Recents | Contacts` + native M3 Speed dial dialog), `m4_7d4_incoming_popup.png` (floating Pixel heads-up popup right over `Call settings`).
 - **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+
+## 7. Unified Pixel Material 3 Contact Creator & Editor (`TassVEContacts` + `TassVEPhone` + `TassVEMessages`)
+
+Eliminated both duplicate contact creators (stock KitKat `com.android.contacts/.activities.ContactEditorActivity` fallback from Phone, and old 3-field `AlertDialog` popup in `TassVEContacts`) with a single full-screen Pixel M3 `ContactEditorActivity` built from scratch:
+
+1. **Full-Screen `ContactEditorActivity.java` (`TassVEContacts.apk`, `55,359 B` / `54.1 KB`, DEX `71,744 B`, SHA-256 `95B20AC257AC`)**:
+   - Pure API 19 Java + Google Sans Flex + Material Symbols Rounded icons (`gen_m4_6b_assets.py`), live `ACTION_THEME_CHANGED` accents, press-scale + fade transitions, and pure-`Canvas` `M3RoundedBg` / `ContactPhotoView` (`BitmapShader` circular cropping).
+   - Sticky top bar: Close (`X`, dirty-checked M3 `"Discard changes?"` dialog), `"Create contact"` / `"Edit contact"`, and filled accent `"Save"` pill.
+   - Centered circular avatar (live monogram update on typing First name!) + `"Add picture"` / `"Change photo"` / `"Remove"` pills using `ACTION_GET_CONTENT` (`image/*`, compatible with Gallery & `TassVEFiles`), center-cropped to `256x256` JPEG in `Photo.PHOTO`.
+   - Rounded M3 outlined input fields (`9px` / `12dp` LDPI corners, live accent focus border + floating mini caption, calm unfocused launch state) covering:
+     - First name, Last name + expandable Prefix / Middle / Suffix / Nickname.
+     - Company & Title (`Organization`).
+     - Repeatable Phone rows with M3 rounded label picker dialog (`Mobile` / `Home` / `Work` / `Main` / `Other`, crisp chevron drawable — zero tofu glyphs) + `"+ Add phone"` pill.
+     - Repeatable Email rows with M3 label picker (`Home` / `Work` / `Other`) + `"+ Add email"` pill.
+     - Collapsible `"More fields"` (auto-expanded when populated): Address (`StructuredPostal`), Birthday / Significant date (`Event` + type pill + `DatePickerDialog`), and Notes (`Note`).
+   - Full `ContactsContract` read/write: in-place `Data` updates on `RawContacts` in Edit mode (preserving `CONTACT_ID`, `STARRED`, and Speed Dial links) and atomic `applyBatch` inserts in Create mode. Honors incoming `Insert.PHONE`, `SECONDARY_PHONE`, `TERTIARY_PHONE`, `NAME`, `EMAIL`, `COMPANY`, `JOB_TITLE`, `POSTAL`, `NOTES` extras.
+2. **Enhanced `ContactsActivity.java` Detail View**: Deleted `showEditDialog()` & `insertContact()` completely; `"+"` FAB and `"Edit"` pill launch `ContactEditorActivity`. Detail view renders circular photo/monogram, Company/Title/Nickname subtitle, all Phone & Email rows with labels, Address, Birthday/Event, Notes, and M3 `"Delete contact?"` dialog. Handles `ACTION_VIEW` on item contact URIs.
+3. **System-Wide Deduplication (`AndroidManifest.xml`, `apply_contact_editor.ps1`)**:
+   - Exported `ContactEditorActivity` at `priority="200"` for `ACTION_INSERT`, `ACTION_INSERT_OR_EDIT`, and `ACTION_EDIT` on `Contacts`, `RawContacts`, and `person` dir/item MIME types. Added `READ_EXTERNAL_STORAGE` for picked photos.
+   - Disabled 8 stock `com.android.contacts` editor/launcher activities (`PeopleActivity`, `ContactEditorActivity`, `ContactEditorAccountsChangedActivity`, `ContactDetailActivity`, `ConfirmAddDetailActivity`, `ShowOrCreateActivity`, `ContactSelectionActivity`, `QuickContactActivity`) while keeping `ContactsProvider.apk` 100% intact.
+   - Wired `TassVEPhone` (`71,995 B` / `70.3 KB`, SHA-256 `C846F65A81D2`): added `"Create new contact"` + `"Add to existing"` pill bar above Keypad for unknown dialed numbers, `"Save"` chip on expanded unknown Recents rows, native M3 contact picker for `"Add to existing"` launching `ACTION_EDIT` + `Insert.PHONE`.
+   - Wired `TassVEMessages` (`29,887 B` / `29.2 KB`, SHA-256 `8896529C729F`): added `ic_person_add` header action on unknown SMS threads launching `ContactEditorActivity` with `Insert.PHONE`.
+4. **Live Verification & Safety**:
+   - Implicit `ACTION_INSERT` (`vnd.android.cursor.dir/contact`) resolves strictly to `com.tassve.contacts/.ContactEditorActivity` (zero fallback to stock KitKat).
+   - End-to-end tested & screenshot-verified in `..\artifacts\screenshots\`: `m4_7d2_contact_editor_phone_keypad.png`, `m4_7d2_contact_editor_from_phone.png`, `m4_7d2_contact_editor_from_phone_scrolled.png`, `m4_7d2_contact_editor_two_phones.png`, `m4_7d2_contact_editor_label_picker.png`, `m4_7d2_contact_editor_more_fields.png`, `m4_7d2_contact_editor_filled.png`, `m4_7d2_contact_editor_contacts_list.png`, `m4_7d2_contact_editor_detail.png`, `m4_7d2_contact_editor_detail_scrolled.png`, `m4_7d2_contact_editor_from_contacts.png`, `m4_7d2_contact_editor_edit.png`, `m4_7d2_contact_editor_edit_scrolled.png`, `m4_7d2_contact_editor_in_phone.png`.
+   - Crashes: `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0` (note: broad `lowmemorykiller|Killing .*adj` logcat grep counted `10` lines during heavy interactive `uiautomator`/`am force-stop` testing; no foreground crash observed).
+   - Safety: `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+   - Deploy script: [apply_contact_editor.ps1](../patches/m4_7d2/apply_contact_editor.ps1). Pre-change APK backups in `..\artifacts\backups_m4_7d2\contact_editor\`.

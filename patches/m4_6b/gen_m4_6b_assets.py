@@ -93,6 +93,13 @@ PATHS = {
     "call_missed": "M19.59 7L12 14.59 6.41 9H11V7H3v8h2v-4.59l7 7 9-9z",
     "message": "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-2 12H6v-2h12v2zm0-3H6V9h12v2zm0-3H6V6h12v2z",
     "chat_add": "M20 2H4c-1.1 0-2 .9-2 2v18l4-4h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-3 9h-4v4h-2v-4H7V9h4V5h2v4h4v2z",
+    "photo_camera": "M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4zM9 2L7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z",
+    "mail": "M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z",
+    "business": "M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z",
+    "location": "M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 0 1 0-5 2.5 2.5 0 0 1 0 5z",
+    "event": "M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19a2 2 0 0 0 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z",
+    "notes": "M3 18h12v-2H3v2zM3 6v2h18V6H3zm0 7h18v-2H3v2z",
+    "remove": "M19 13H5v-2h14v2z",
     "calculator": "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM6.25 7.72h5v1.5h-5v-1.5zM11.5 16h-2v2H8v-2H6v-1.5h2v-2h1.5v2h2V16zm6.5 1.25h-5v-1.5h5v1.5zm0-2.5h-5v-1.5h5v1.5zm.06-4.14-1.06 1.06-1.41-1.41-1.41 1.41-1.06-1.06 1.41-1.41-1.41-1.41 1.06-1.06 1.41 1.41 1.41-1.41 1.06 1.06-1.41 1.41 1.41 1.41z",
     "play": "M8 5v14l11-7z",
     "pause": "M6 19h4V5H6v14zm8-14v14h4V5h-4z",
@@ -237,6 +244,11 @@ def build_contacts(out):
         "ic_edit": "edit", "ic_delete": "delete", "ic_phone": "phone",
         "ic_message": "message", "ic_star": "star", "ic_person": "person",
         "ic_check": "check", "ic_close": "close",
+        "ic_photo_camera": "photo_camera", "ic_mail": "mail",
+        "ic_business": "business", "ic_location": "location",
+        "ic_event": "event", "ic_notes": "notes",
+        "ic_expand_more": "arrow_down", "ic_expand_less": "arrow_up",
+        "ic_remove": "remove",
     })
     print("ASSETS_CONTACTS_OK")
 
@@ -244,7 +256,7 @@ def build_messages(out):
     emit_app_icons(out, "message", "#1D8A99", {
         "ic_search": "search", "ic_back": "back", "ic_send": "send",
         "ic_chat_add": "chat_add", "ic_phone": "phone", "ic_delete": "delete",
-        "ic_person": "person", "ic_close": "close",
+        "ic_person": "person", "ic_person_add": "person_add", "ic_close": "close",
     })
     print("ASSETS_MESSAGES_OK")
 
