@@ -74,3 +74,26 @@ Pure API 19 Java overlay (`com.tassve.incall.*`: [TassveInCallUI.java](../patche
 - **Proof screenshots** (`..\artifacts\screenshots\`): `m4_7d3_phone_home.png`, `m4_7d3_phone_keypad.png`, `m4_7d3_phone_settings_2.png`, `m4_7d3_incall_mute_spk.png`, `m4_7d3_incall_more_bt.png`, `m4_7d3_incall_more_bt_name.png`, `m4_7d3_incoming.png`, `m4_7d3_missed_statusbar.png`.
 - **Backup & Rollback:** `..\artifacts\backups_m4_7d3\` (5 files + `manifest.json`), [rollback_m4_7d3.ps1](../patches/m4_7d3/rollback_m4_7d3.ps1), [apply_m4_7d3.ps1](../patches/m4_7d3/apply_m4_7d3.ps1).
 - **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).
+
+## 6. M4.7D-4 Follow-Up — Voicemail Unset, Speed Dial (2–9), Tab Order, Accessibility & Pixel Heads-Up Incoming Call Popup
+
+1. **Unsettable Voicemail Number (`PhonePrefs.java`, `PhoneSettingsActivity.java`)**: Removed forced `"*86"` fallback on empty strings; added red `Unset` pill button in the Voicemail number dialog and empty-save support. Shows `"Not set (hold 1 to call)"` when empty; holding `1` when unset toasts `"No voicemail number set"`.
+2. **Removed `Call voicemail` button (`PhoneSettingsActivity.java`)**: Removed row from the Voicemail group (`Voicemail notifications` closes the card cleanly).
+3. **Speed Dial on long-press `2`–`9` (`PhoneActivity.java`, `PhonePrefs.java`, `PhoneSettingsActivity.java`)**:
+   - Long-pressing any unassigned digit `2`–`9` opens a native M3 `"Assign speed dial #N"` dialog to pick any contact or enter a custom number (`m4_7d4_speed_dial_dialog.png`).
+   - Assigned keys show a subtle accent dot and dial immediately on long-press (`"Calling <Name>"`).
+   - Manage/clear assignments in `Call settings` -> **Speed dial (2–9)**.
+4. **Tab order left-to-right: `Keypad | Recents | Contacts` (`PhoneActivity.java`)**: Reordered bottom nav (`TAB_KEYPAD = 0`, `TAB_HOME/Recents = 1` default landing, `TAB_CONTACTS = 2`).
+5. **Accessibility call controls (`PhoneSettingsActivity.java`, `TassveInCallUI.java`, `CallChromeBridge.java`, `patch_incall_smali.py`)**:
+   - **Volume button answers**: `tassve_vol_answer` hooked into `InCallActivity.onKeyDown()` (`KEYCODE_VOLUME_UP` / `KEYCODE_VOLUME_DOWN` answers ringing call).
+   - **Power button ends/declines call**: `tassve_power_decline` hooked into `InCallActivity.onKeyDown()` (`KEYCODE_POWER` declines ringing call) AND synced to real KitKat `Settings.Secure.incall_power_button_behavior` (`2` hangup / `1` screen off) via `SystemUI`'s `CallChromeBridge` (`WRITE_SECURE_SETTINGS`).
+6. **Pixel Material 3 Heads-Up Incoming Call Popup (`TassveIncomingPopup.java`, `TassvePopupBridge.java`)**:
+   - KitKat lacks native heads-up incoming call banners; added a SystemUI `TYPE_SYSTEM_ERROR` floating banner (`#211F28`, `16px` radius, hairline border, pulsing unclipped avatar halo, `ContactsContract.PhoneLookup` caller name, `"Incoming call"` accent subtitle, solid red `Decline` pill `#D93025` & green `Answer` pill `#1E8E3E` with solid Material handset paths).
+   - Smooth M3 slide-down/fade entrance, swipe-up to dismiss, tap body to expand full-screen `InCallActivity`.
+   - `StatusBarNotifier.configureFullScreenIntent()` defers full-screen hijack when screen is ON & unlocked so the popup floats cleanly over the user's current app (`m4_7d4_incoming_popup.png`). When screen is off/locked, KitKat launches the full-screen Pixel Incoming Call screen as usual.
+   - `Decline` and `Answer` trigger `CallCommandClient.rejectCall()` / `answerCall()` + `InCallActivity` launch directly.
+
+- **Built APKs:** `TassVEPhone.apk` (`71,995 B` / `70.3 KB`, SHA-256 `8DD0A9F3799B`), `Dialer_m4_7d2.apk` (`1,682,797 B`, `arsc_mod4=0`, SHA-256 `341A07A8BE44`), `SystemUI_m4_7d3.apk` (`1,337,602 B`, `arsc_mod4=0`, SHA-256 `98E846E5B9CA`).
+- **Benchmark (`m4_7d4_popup_speeddial_a11y_20261230_114841`):** Cold boot `60.4 s`, Idle ActiveUsed **`70.11 MB`** (`199.89 MB` headroom), Idle Total PSS **`94.16 MB`** (`175.84 MB` headroom), Stress ActiveUsed **`80.53 MB`**, Stress PSS **`103.28 MB`**, `LMK_KILLS=0`, crashes `fatal=0`, `anr=0`, `native=0`, `strict=0`, `systemui=0` (`8` pre-existing emulator hw log loops), `CACERTS=174`, `TLS12_DEFAULT=True`.
+- **Proof screenshots** (`..\artifacts\screenshots\`): `m4_7d4_speed_dial_dialog.png` (showing `Keypad | Recents | Contacts` + native M3 Speed dial dialog), `m4_7d4_incoming_popup.png` (floating Pixel heads-up popup right over `Call settings`).
+- **Safety:** `ORPHAN_EMU=NONE`, stock `system.img` SHA-256 unchanged (`792C3D008F8BDD94718516FC283394BF856F436B6DFBD7174B49D71CFCDE5158`).

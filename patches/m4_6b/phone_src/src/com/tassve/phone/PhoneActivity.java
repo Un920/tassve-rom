@@ -83,9 +83,10 @@ public final class PhoneActivity extends Activity {
     private static final int MISSED_RED = 0xFFF28B82;
     private static final int[] AVATAR_PAL = { 0xFF8AB4F8, 0xFF7DD9B2, 0xFFFFB4AB, 0xFFF5C36B, 0xFFF2B8D4, 0xFFD0BCFF };
 
-    private static final int TAB_HOME = 0;
-    private static final int TAB_CONTACTS = 1;
-    private static final int TAB_KEYPAD = 2;
+    // Requested order left -> right: Keypad (0) | Recents (1, default) | Contacts (2)
+    private static final int TAB_KEYPAD = 0;
+    private static final int TAB_HOME = 1;
+    private static final int TAB_CONTACTS = 2;
 
     private int mAccent = 0xFFD0BCFF;
     private int mAccentOn = 0xFF381E72;
@@ -324,7 +325,7 @@ public final class PhoneActivity extends Activity {
 
         mMainCol.addView(bodyFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Short M3 Bottom Navigation Bar (uniform 3 tabs: Home | Contacts | Keypad; voicemail on hold-1)
+        // Short M3 Bottom Navigation Bar (uniform 3 tabs: Keypad | Recents | Contacts; voicemail on hold-1)
         mNavWrap = new FrameLayout(this);
         mNavWrap.setBackgroundColor(NAV_BG);
 
@@ -336,8 +337,8 @@ public final class PhoneActivity extends Activity {
         mNavRow = new LinearLayout(this);
         mNavRow.setOrientation(LinearLayout.HORIZONTAL);
         mNavRow.setPadding(6, 3, 6, 3);
-        String[] navLabels = { "Home", "Contacts", "Keypad" };
-        int[] navIcons = { R.drawable.ic_home, R.drawable.ic_contacts, R.drawable.ic_keypad };
+        String[] navLabels = { "Keypad", "Recents", "Contacts" };
+        int[] navIcons = { R.drawable.ic_keypad, R.drawable.ic_home, R.drawable.ic_contacts };
         for (int i = 0; i < 3; i++) {
             final int idx = i;
             LinearLayout tab = new LinearLayout(this);
@@ -504,6 +505,10 @@ public final class PhoneActivity extends Activity {
                         @Override public boolean onLongClick(View v) {
                             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                             String vm = PhonePrefs.voicemailNumber(PhoneActivity.this);
+                            if (vm.length() == 0) {
+                                toast("No voicemail number set");
+                                return true;
+                            }
                             toast("Calling voicemail (" + vm + ")");
                             placeCall(vm);
                             return true;
@@ -514,6 +519,16 @@ public final class PhoneActivity extends Activity {
                         @Override public boolean onLongClick(View v) {
                             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
                             if (mDigits.length() < 32) { mDigits.append("+"); updateDigits(true); }
+                            return true;
+                        }
+                    });
+                } else if (d.length() == 1 && d.charAt(0) >= '2' && d.charAt(0) <= '9') {
+                    final int digit = d.charAt(0) - '0';
+                    k.setSpeedDialDigit(digit);
+                    k.setOnLongClickListener(new View.OnLongClickListener() {
+                        @Override public boolean onLongClick(View v) {
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            handleSpeedDialLongPress(digit);
                             return true;
                         }
                     });
@@ -1294,6 +1309,7 @@ public final class PhoneActivity extends Activity {
         private android.graphics.Bitmap mSubBmp;
         private final Paint mIcP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final android.graphics.Rect mIcDst = new android.graphics.Rect();
+        private int mSpeedDigit = 0;
         private int mAccentCol = 0xFFD0BCFF;
         private float mPress = 0f;
         private ValueAnimator mAnim;
@@ -1317,6 +1333,8 @@ public final class PhoneActivity extends Activity {
             mSubBmp = android.graphics.BitmapFactory.decodeResource(getResources(), resId);
             invalidate();
         }
+
+        void setSpeedDialDigit(int d) { mSpeedDigit = d; invalidate(); }
 
         void setAccent(int col) { mAccentCol = col; invalidate(); }
 
@@ -1365,6 +1383,10 @@ public final class PhoneActivity extends Activity {
             } else {
                 Paint.FontMetrics fm = mDigitP.getFontMetrics();
                 canvas.drawText(mDigit, cx, h * 0.5f - (fm.ascent + fm.descent) * 0.5f, mDigitP);
+            }
+            if (mSpeedDigit >= 2 && PhonePrefs.speedDialNumber(getContext(), mSpeedDigit).length() > 0) {
+                mBg.setColor(mAccentCol);
+                canvas.drawCircle(w - 10f, 8f, 2.2f, mBg);
             }
         }
     }
@@ -1416,6 +1438,125 @@ public final class PhoneActivity extends Activity {
     private static String getStr(ContentResolver cr, String k, String def) {
         try { String v = Settings.System.getString(cr, k); return (v == null || v.trim().length() == 0) ? def : v.trim(); }
         catch (Throwable ignored) { return def; }
+    }
+
+    private void handleSpeedDialLongPress(final int digit) {
+        String num = PhonePrefs.speedDialNumber(this, digit);
+        if (num.length() > 0) {
+            String nm = PhonePrefs.speedDialName(this, digit);
+            toast("Calling " + (nm.length() > 0 ? nm : num));
+            placeCall(num);
+            return;
+        }
+        showAssignSpeedDialDialog(digit);
+    }
+
+    private void showAssignSpeedDialDialog(final int digit) {
+        final Dialog d = new Dialog(this);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
+        box.setPadding(13, 12, 13, 10);
+
+        TextView title = new TextView(this);
+        title.setText("Assign speed dial #" + digit);
+        title.setTypeface(mBold);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        title.setTextColor(INK);
+        box.addView(title);
+
+        TextView sub = new TextView(this);
+        sub.setText("Pick a contact or enter a number");
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+        sub.setTextColor(INK2);
+        sub.setPadding(0, 2, 0, 7);
+        box.addView(sub);
+
+        final EditText et = new EditText(this);
+        et.setHint("Phone number");
+        et.setHintTextColor(HINT);
+        et.setTextColor(INK);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        et.setBackground(new M3RoundedBg(PILL, 10f));
+        et.setPadding(9, 6, 9, 6);
+        et.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+        box.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        if (!mAllContacts.isEmpty()) {
+            ScrollView sv = new ScrollView(this);
+            LinearLayout list = new LinearLayout(this);
+            list.setOrientation(LinearLayout.VERTICAL);
+            list.setPadding(0, 6, 0, 2);
+            for (final ContactRow cr : mAllContacts) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setBackground(new M3RoundedBg(PILL, 9f));
+                row.setPadding(9, 6, 9, 6);
+                row.addView(makeAvatar(cr.name, 20), new LinearLayout.LayoutParams(20, 20));
+                TextView nm = new TextView(this);
+                nm.setText("  " + cr.name + " \u00b7 " + cr.number);
+                nm.setTextColor(INK);
+                nm.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
+                nm.setSingleLine(true);
+                nm.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(nm);
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        PhonePrefs.setSpeedDial(PhoneActivity.this, digit, cr.name, cr.number);
+                        for (DialKeyView k : mDialKeys) k.invalidate();
+                        toast("Speed dial #" + digit + " = " + cr.name);
+                        d.dismiss();
+                    }
+                });
+                LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rlp.bottomMargin = 4;
+                list.addView(row, rlp);
+            }
+            sv.addView(list);
+            box.addView(sv, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.min(100, mAllContacts.size() * 34)));
+        }
+
+        LinearLayout btns = new LinearLayout(this);
+        btns.setGravity(Gravity.RIGHT);
+        btns.setPadding(0, 8, 0, 0);
+        TextView cancel = new TextView(this);
+        cancel.setText("Cancel");
+        cancel.setTypeface(mBold);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        cancel.setTextColor(mAccent);
+        cancel.setPadding(8, 5, 8, 5);
+        cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        btns.addView(cancel);
+
+        TextView save = new TextView(this);
+        save.setText("Assign");
+        save.setTypeface(mBold);
+        save.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        save.setTextColor(mAccentOn);
+        save.setBackground(new M3RoundedBg(mAccent, 12f));
+        save.setPadding(12, 5, 12, 5);
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String num = et.getText().toString().trim();
+                if (num.length() == 0) { toast("Pick a contact or enter number"); return; }
+                PhonePrefs.setSpeedDial(PhoneActivity.this, digit, num, num);
+                for (DialKeyView k : mDialKeys) k.invalidate();
+                toast("Speed dial #" + digit + " saved");
+                d.dismiss();
+            }
+        });
+        LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        slp.leftMargin = 6;
+        btns.addView(save, slp);
+        box.addView(btns);
+        d.setContentView(box, new ViewGroup.LayoutParams(208, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.show();
     }
 
     private void toast(String s) { Toast.makeText(this, s, Toast.LENGTH_SHORT).show(); }

@@ -37,12 +37,22 @@ public final class CallChromeBridge {
         sInit = true;
         try {
             final Context app = ctx.getApplicationContext();
+            TassveIncomingPopup.init(app);
             refreshBtName(app);
             IntentFilter f = new IntentFilter();
             f.addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED);
             f.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+            f.addAction("com.tassve.ACTION_SET_CALL_A11Y");
             app.registerReceiver(new BroadcastReceiver() {
                 @Override public void onReceive(Context c, Intent i) {
+                    if ("com.tassve.ACTION_SET_CALL_A11Y".equals(i.getAction())) {
+                        boolean hang = i.getBooleanExtra("power_hangup", false);
+                        try {
+                            // 2 = INCALL_POWER_BUTTON_BEHAVIOR_HANGUP, 1 = SCREEN_OFF
+                            Settings.Secure.putInt(app.getContentResolver(), "incall_power_button_behavior", hang ? 2 : 1);
+                        } catch (Throwable ignored) {}
+                        return;
+                    }
                     if (BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED.equals(i.getAction())) {
                         int st = i.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED);
                         if (st == BluetoothProfile.STATE_CONNECTED) {

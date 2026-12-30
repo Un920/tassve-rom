@@ -26,9 +26,9 @@ if (-not (Test-Path $SmaliDir)) { throw "Missing disassembled sysui_smali: $Smal
 Write-Host "=== [SystemUI] 1. Compile CallChromeBridge ==="
 if (Test-Path $JavaBuild) { Remove-Item -Recurse -Force $JavaBuild }
 New-Item -ItemType Directory -Force -Path "$JavaBuild\classes", "$JavaBuild\dex", "$JavaBuild\smali" | Out-Null
-$jFile = Join-Path $ScriptDir 'sysui_src\com\android\systemui\tassve\CallChromeBridge.java'
+$jFiles = Get-ChildItem (Join-Path $ScriptDir 'sysui_src\com\android\systemui\tassve') -Filter '*.java' | Select-Object -ExpandProperty FullName
 $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
-$jOut = (& javac --release 8 -encoding UTF-8 -classpath $AndroidJar -d "$JavaBuild\classes" $jFile 2>&1 | Out-String)
+$jOut = (& javac --release 8 -encoding UTF-8 -classpath $AndroidJar -d "$JavaBuild\classes" @jFiles 2>&1 | Out-String)
 $jRc = $LASTEXITCODE; $ErrorActionPreference = $prev
 if ($jRc -ne 0) { Write-Host $jOut; throw "javac CallChromeBridge failed ($jRc)" }
 
@@ -44,6 +44,7 @@ if ($LASTEXITCODE -ne 0) { throw "baksmali CallChromeBridge failed" }
 $dstBridge = Join-Path $SmaliDir 'com\android\systemui\tassve'
 New-Item -ItemType Directory -Force -Path $dstBridge | Out-Null
 Copy-Item "$JavaBuild\smali\com\android\systemui\tassve\CallChromeBridge*.smali" $dstBridge -Force
+Copy-Item "$JavaBuild\smali\com\android\systemui\tassve\TassveIncomingPopup*.smali" $dstBridge -Force
 
 # 2. Patch PhoneStatusBar.smali: hide mute/speakerphone icons + init BT bridge
 Write-Host "=== [SystemUI] 2. Patch PhoneStatusBar.smali ==="

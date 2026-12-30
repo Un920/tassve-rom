@@ -176,8 +176,10 @@ public final class PhoneSettingsActivity extends Activity {
                 });
         addNavRow("Quick dial source", PhonePrefs.quickDialModeLabel(PhonePrefs.quickDialMode(this)), false, false,
                 new Runnable() { @Override public void run() { showQuickDialModeDialog(); } });
-        addNavRow("Manage pinned contacts", countStarredLabel(), false, true,
+        addNavRow("Manage pinned contacts", countStarredLabel(), false, false,
                 new Runnable() { @Override public void run() { showManageFavoritesDialog(); } });
+        addNavRow("Speed dial (2\u20139)", countSpeedDialLabel(), false, true,
+                new Runnable() { @Override public void run() { showSpeedDialManagerDialog(); } });
 
         // 2. Sounds & Vibration
         mList.addView(makeHeader("Sounds & vibration"));
@@ -192,16 +194,35 @@ public final class PhoneSettingsActivity extends Activity {
         addNavRow("Phone ringtone", currentRingtoneName(), false, true,
                 new Runnable() { @Override public void run() { launchRingtonePicker(); } });
 
-        // 3. Voicemail (accessed via long-press 1 on Keypad)
+        // 3. Voicemail (accessed via long-press 1 on Keypad; can be unset)
         mList.addView(makeHeader("Voicemail"));
-        addNavRow("Voicemail number", PhonePrefs.voicemailNumber(this) + " (hold 1 to call)", true, false,
+        String vmNum = PhonePrefs.voicemailNumber(this);
+        addNavRow("Voicemail number", vmNum.length() > 0 ? (vmNum + " (hold 1 to call)") : "Not set (hold 1 to call)", true, false,
                 new Runnable() { @Override public void run() { showVoicemailNumberDialog(); } });
-        addSwitchRow("Voicemail notifications", "Show alert for new messages", PhonePrefs.voicemailNotif(this), false, false,
+        addSwitchRow("Voicemail notifications", "Show alert for new messages", PhonePrefs.voicemailNotif(this), false, true,
                 new ToggleListener() {
                     @Override public void onToggle(boolean on) { PhonePrefs.setVoicemailNotif(PhoneSettingsActivity.this, on); }
                 });
-        addNavRow("Call voicemail", "Dial " + PhonePrefs.voicemailNumber(this), false, true,
-                new Runnable() { @Override public void run() { dialNumber(PhonePrefs.voicemailNumber(PhoneSettingsActivity.this)); } });
+
+        // 4. Accessibility (hardware key call controls)
+        mList.addView(makeHeader("Accessibility"));
+        addSwitchRow("Volume button answers", "Press Volume Up/Down to answer ringing call",
+                getSysInt(PhonePrefs.SYS_VOL_ANSWER, 0) != 0, true, false,
+                new ToggleListener() {
+                    @Override public void onToggle(boolean on) {
+                        putSysInt(PhonePrefs.SYS_VOL_ANSWER, on ? 1 : 0);
+                    }
+                });
+        addSwitchRow("Power button ends call", "Decline ringing or end active call with Power",
+                getSysInt(PhonePrefs.SYS_POWER_DECLINE, 0) != 0, false, true,
+                new ToggleListener() {
+                    @Override public void onToggle(boolean on) {
+                        putSysInt(PhonePrefs.SYS_POWER_DECLINE, on ? 1 : 0);
+                        Intent i = new Intent("com.tassve.ACTION_SET_CALL_A11Y");
+                        i.putExtra("power_hangup", on);
+                        sendBroadcast(i);
+                    }
+                });
 
         // 4. Calls & Quick responses
         mList.addView(makeHeader("Calls & history"));
@@ -432,6 +453,8 @@ public final class PhoneSettingsActivity extends Activity {
         body.setOrientation(LinearLayout.VERTICAL);
         final EditText et = new EditText(this);
         et.setText(PhonePrefs.voicemailNumber(this));
+        et.setHint("Leave empty to unset");
+        et.setHintTextColor(HINT);
         et.setInputType(InputType.TYPE_CLASS_PHONE);
         et.setTextColor(INK);
         et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
@@ -439,14 +462,117 @@ public final class PhoneSettingsActivity extends Activity {
         et.setPadding(10, 8, 10, 8);
         body.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final Dialog d = makeM3Dialog("Voicemail number", body);
-        addSaveCancel(body, d, "Save", new Runnable() {
-            @Override public void run() {
-                PhonePrefs.setVoicemailNumber(PhoneSettingsActivity.this, et.getText().toString());
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        row.setPadding(0, 8, 0, 0);
+        TextView clearBtn = new TextView(this);
+        clearBtn.setText("Unset");
+        clearBtn.setTypeface(mBold);
+        clearBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        clearBtn.setTextColor(0xFFF28B82);
+        clearBtn.setPadding(8, 6, 10, 6);
+        clearBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                PhonePrefs.setVoicemailNumber(PhoneSettingsActivity.this, "");
+                d.dismiss();
                 rebuild();
-                toast("Voicemail updated");
+                toast("Voicemail cleared");
             }
         });
+        row.addView(clearBtn);
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView cancel = new TextView(this);
+        cancel.setText("Cancel");
+        cancel.setTypeface(mBold);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        cancel.setTextColor(mAccent);
+        cancel.setPadding(8, 6, 8, 6);
+        cancel.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { d.dismiss(); } });
+        row.addView(cancel);
+        TextView ok = new TextView(this);
+        ok.setText("Save");
+        ok.setTypeface(mBold);
+        ok.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+        ok.setTextColor(mAccentOn);
+        ok.setBackground(new M3RoundedBg(mAccent, 12f));
+        ok.setPadding(12, 6, 12, 6);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                String val = et.getText().toString().trim();
+                PhonePrefs.setVoicemailNumber(PhoneSettingsActivity.this, val);
+                d.dismiss();
+                rebuild();
+                toast(val.length() > 0 ? "Voicemail updated" : "Voicemail cleared");
+            }
+        });
+        LinearLayout.LayoutParams olp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        olp.leftMargin = 6;
+        row.addView(ok, olp);
+        body.addView(row);
         d.show();
+    }
+
+    private String countSpeedDialLabel() {
+        int n = 0;
+        for (int i = 2; i <= 9; i++) if (PhonePrefs.speedDialNumber(this, i).length() > 0) n++;
+        return n == 0 ? "Hold 2\u20139 on keypad to assign" : (n + " key" + (n == 1 ? "" : "s") + " assigned");
+    }
+
+    private void showSpeedDialManagerDialog() {
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        ScrollView sv = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        final Dialog[] ref = new Dialog[1];
+        for (int d = 2; d <= 9; d++) {
+            final int digit = d;
+            final String num = PhonePrefs.speedDialNumber(this, d);
+            final String nm = PhonePrefs.speedDialName(this, d);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(new M3RoundedBg(PILL, 10f));
+            row.setPadding(10, 6, 8, 6);
+            TextView key = new TextView(this);
+            key.setText(String.valueOf(d));
+            key.setTypeface(mBold);
+            key.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+            key.setTextColor(mAccent);
+            row.addView(key, new LinearLayout.LayoutParams(18, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView info = new TextView(this);
+            info.setText(num.length() > 0 ? (nm.length() > 0 ? nm : num) : "Unassigned");
+            info.setTextColor(num.length() > 0 ? INK : HINT);
+            info.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.8f);
+            info.setSingleLine(true);
+            row.addView(info, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (num.length() > 0) {
+                TextView clr = new TextView(this);
+                clr.setText("Clear");
+                clr.setTextColor(0xFFF28B82);
+                clr.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+                clr.setPadding(6, 3, 4, 3);
+                clr.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        PhonePrefs.clearSpeedDial(PhoneSettingsActivity.this, digit);
+                        ref[0].dismiss();
+                        rebuild();
+                        showSpeedDialManagerDialog();
+                    }
+                });
+                row.addView(clr);
+            }
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = 4;
+            list.addView(row, lp);
+        }
+        sv.addView(list);
+        body.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 148));
+        ref[0] = makeM3Dialog("Speed dial (2\u20139)", body);
+        addCloseBtn(body, ref[0], "Done");
+        ref[0].show();
     }
 
     private void showQuickRepliesDialog() {

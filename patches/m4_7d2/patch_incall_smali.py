@@ -77,6 +77,15 @@ def patch_incall_activity(txt):
         txt, "onDestroy()V",
         "    invoke-static {p0}, Lcom/tassve/incall/TassveInCallUI;->onDestroy(Landroid/app/Activity;)V",
     )
+    txt = insert_after_method_prologue(
+        txt, "onKeyDown(ILandroid/view/KeyEvent;)Z",
+        "    invoke-static {p0, p1}, Lcom/tassve/incall/TassveInCallUI;->onKeyDown(Landroid/app/Activity;I)Z\n"
+        "    move-result v0\n"
+        "    if-eqz v0, :tassve_key_cont\n"
+        "    const/4 v0, 0x1\n"
+        "    return v0\n"
+        "    :tassve_key_cont",
+    )
     return txt
 
 
@@ -145,11 +154,29 @@ def patch_callbutton(txt):
     return txt
 
 
+# 5. StatusBarNotifier: defer fullScreenIntent while unlocked so SystemUI shows Pixel heads-up popup
+def patch_statusbar_notifier(txt):
+    marker = "    invoke-virtual {p1, p2, v1}, Landroid/app/Notification$Builder;->setFullScreenIntent(Landroid/app/PendingIntent;Z)Landroid/app/Notification$Builder;"
+    if "TassvePopupBridge;->handleFullScreenIntent" in txt:
+        return txt
+    assert marker in txt, "setFullScreenIntent marker missing"
+    hook = (
+        "    iget-object v2, p0, Lcom/android/incallui/StatusBarNotifier;->mContext:Landroid/content/Context;\n"
+        "    invoke-static {v2, p3}, Lcom/tassve/incall/TassvePopupBridge;->handleFullScreenIntent(Landroid/content/Context;Lcom/android/services/telephony/common/Call;)Z\n"
+        "    move-result v2\n"
+        "    if-nez v2, :tassve_skip_fsi\n"
+        + marker + "\n"
+        "    :tassve_skip_fsi"
+    )
+    return txt.replace(marker, hook, 1)
+
+
 def main():
     patch_file("InCallActivity.smali", patch_incall_activity)
     patch_file("AnswerFragment.smali", patch_answer)
     patch_file("CallCardFragment.smali", patch_callcard)
     patch_file("CallButtonFragment.smali", patch_callbutton)
+    patch_file("StatusBarNotifier.smali", patch_statusbar_notifier)
     print("INCALL_SMALI_PATCH_OK")
 
 

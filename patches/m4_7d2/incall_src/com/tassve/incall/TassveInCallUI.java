@@ -152,6 +152,27 @@ public final class TassveInCallUI {
         }
     }
 
+    /** Accessibility hardware key handler (Volume Up/Down answers, Power declines/ends ringing call). */
+    public static boolean onKeyDown(Activity act, int keyCode) {
+        TassveInCallUI ui = sInst.get();
+        if (ui == null || ui.mAct != act || !ui.mIncoming || ui.mAnswerFrag == null) return false;
+        try {
+            ContentResolver cr = act.getContentResolver();
+            if (keyCode == 24 || keyCode == 25) { // KEYCODE_VOLUME_UP / KEYCODE_VOLUME_DOWN
+                if (Settings.System.getInt(cr, "tassve_vol_answer", 0) != 0) {
+                    ui.mAnswerFrag.onAnswer();
+                    return true;
+                }
+            } else if (keyCode == 26) { // KEYCODE_POWER
+                if (Settings.System.getInt(cr, "tassve_power_decline", 0) != 0) {
+                    ui.mAnswerFrag.onDecline();
+                    return true;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
     public static void onPrimaryName(String name) {
         TassveInCallUI ui = sInst.get();
         if (ui != null) ui.updateName(name);

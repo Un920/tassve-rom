@@ -13,6 +13,12 @@ final class PhonePrefs {
     static final String KEY_VM_NUMBER = "voicemail_number";
     static final String KEY_VM_NOTIF = "voicemail_notif";
     static final String KEY_QR_PREFIX = "quick_reply_";
+    static final String KEY_SD_NUM = "speed_dial_num_";
+    static final String KEY_SD_NAME = "speed_dial_name_";
+
+    // System settings keys shared with Dialer.apk & SystemUI.apk
+    static final String SYS_VOL_ANSWER = "tassve_vol_answer";
+    static final String SYS_POWER_DECLINE = "tassve_power_decline";
 
     static final String[] DEFAULT_REPLIES = {
         "Can't talk now. What's up?",
@@ -36,16 +42,36 @@ final class PhonePrefs {
     static boolean groupCalls(Context c) { return sp(c).getBoolean(KEY_GROUP_CALLS, true); }
     static void setGroupCalls(Context c, boolean v) { sp(c).edit().putBoolean(KEY_GROUP_CALLS, v).apply(); }
 
+    /** Allows empty string so user can fully unset voicemail number. */
     static String voicemailNumber(Context c) {
-        String s = sp(c).getString(KEY_VM_NUMBER, "*86");
-        return (s == null || s.trim().length() == 0) ? "*86" : s.trim();
+        if (!sp(c).contains(KEY_VM_NUMBER)) return "*86";
+        String s = sp(c).getString(KEY_VM_NUMBER, "");
+        return s == null ? "" : s.trim();
     }
     static void setVoicemailNumber(Context c, String n) {
-        sp(c).edit().putString(KEY_VM_NUMBER, n != null ? n.trim() : "*86").apply();
+        sp(c).edit().putString(KEY_VM_NUMBER, n != null ? n.trim() : "").apply();
     }
 
     static boolean voicemailNotif(Context c) { return sp(c).getBoolean(KEY_VM_NOTIF, true); }
     static void setVoicemailNotif(Context c, boolean v) { sp(c).edit().putBoolean(KEY_VM_NOTIF, v).apply(); }
+
+    static String speedDialNumber(Context c, int digit) {
+        String s = sp(c).getString(KEY_SD_NUM + digit, "");
+        return s == null ? "" : s.trim();
+    }
+    static String speedDialName(Context c, int digit) {
+        String s = sp(c).getString(KEY_SD_NAME + digit, "");
+        return s == null ? "" : s.trim();
+    }
+    static void setSpeedDial(Context c, int digit, String name, String number) {
+        sp(c).edit()
+                .putString(KEY_SD_NAME + digit, name != null ? name.trim() : "")
+                .putString(KEY_SD_NUM + digit, number != null ? number.trim() : "")
+                .apply();
+    }
+    static void clearSpeedDial(Context c, int digit) {
+        sp(c).edit().remove(KEY_SD_NAME + digit).remove(KEY_SD_NUM + digit).apply();
+    }
 
     static String quickReply(Context c, int idx) {
         String s = sp(c).getString(KEY_QR_PREFIX + idx, DEFAULT_REPLIES[idx]);
