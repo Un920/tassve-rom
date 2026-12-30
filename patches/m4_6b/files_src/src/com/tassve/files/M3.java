@@ -23,6 +23,7 @@ final class M3 {
 
     int accent = 0xFFD0BCFF;
     int accentOn = 0xFF381E72;
+    float animScale = 0.5f;
 
     void load(Context ctx, Intent extra) {
         ContentResolver cr = ctx.getContentResolver();
@@ -36,9 +37,36 @@ final class M3 {
         }
         accent = parse(a, 0xFFD0BCFF);
         accentOn = parse(o, 0xFF381E72);
+        try {
+            animScale = Math.max(0f, Math.min(2f, Settings.Global.getFloat(cr, "animator_duration_scale")));
+        } catch (Throwable ignored) {
+            animScale = 0.5f;
+        }
     }
 
+    long animMs(long base) { return Math.round(base * animScale); }
+
     int container() { return mix(CARD, accent, 0.24f); }
+
+    static void attachPressScale(final android.view.View v, final float s, final long dDown, final long dUp) {
+        v.setOnTouchListener(new android.view.View.OnTouchListener() {
+            @Override public boolean onTouch(android.view.View view, android.view.MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == android.view.MotionEvent.ACTION_DOWN) {
+                    if (dDown > 0L) view.animate().scaleX(s).scaleY(s).setDuration(dDown).start();
+                } else if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
+                    if (dUp > 0L) {
+                        view.animate().scaleX(1f).scaleY(1f).setDuration(dUp)
+                                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.8f)).start();
+                    } else {
+                        view.setScaleX(1f);
+                        view.setScaleY(1f);
+                    }
+                }
+                return false;
+            }
+        });
+    }
 
     static int statusBarPx(Context ctx) {
         int id = ctx.getResources().getIdentifier("status_bar_height", "dimen", "android");

@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2** (Pixel Clock Expressive replica + **APK-inspected 1:1 Google Phone v250 `TassVEPhone.apk` `70.3 KB` & `Dialer.apk` In-Call/Incoming UI** + **unified full-screen Pixel M3 `ContactEditorActivity` in `TassVEContacts.apk` `54.1 KB`** with legacy `com.android.contacts` editor/launcher activities disabled and Phone/Messages wired to it; `0` crashes), and **M4.7D-3** (live M3 Timer notification, wheel picker, in-place alarm expand, screen-off wakeup) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/m4_7d_essential_apps.md](docs/m4_7d_essential_apps.md), and [docs/m4_7d2_pixel_phone.md](docs/m4_7d2_pixel_phone.md)). Replay includes `.\patches\m4_7d2\build_phone.ps1`, `.\patches\m4_7d2\patch_dialer_m4_7d2.ps1`, `.\patches\m4_7d2\apply_m4_7d2.ps1`, `.\patches\m4_7d2\apply_contact_editor.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, and **M4.7E** (removed stock `/system/app/DocumentsUI.apk` + built APK-inspected 1:1 Pixel File Picker mode `FilePickerActivity` & `PickerFileProvider` inside `TassVEFiles.apk` `67.0 KB`, wired `TassVEContacts` & `TassVELauncher` Wallpaper Picker; `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md), [docs/m4_7d2_pixel_phone.md](docs/m4_7d2_pixel_phone.md), and [docs/m4_7e_pixel_file_picker.md](docs/m4_7e_pixel_file_picker.md)). Replay includes `.\patches\m4_7e\apply_m4_7e.ps1` (rollback: `.\patches\m4_7e\rollback_m4_7e.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 

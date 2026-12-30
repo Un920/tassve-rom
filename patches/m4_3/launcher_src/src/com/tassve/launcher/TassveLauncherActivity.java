@@ -1232,11 +1232,13 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         try {
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
             pick.setType("image/*");
-            pick.setComponent(new ComponentName("com.tassve.files", "com.tassve.files.FilesActivity"));
+            pick.addCategory(Intent.CATEGORY_OPENABLE);
+            pick.setComponent(new ComponentName("com.tassve.files", "com.tassve.files.FilePickerActivity"));
             startActivityForResult(pick, REQ_PICK_GALLERY);
         } catch (Exception e) {
             try {
                 Intent fallback = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+                fallback.addCategory(Intent.CATEGORY_OPENABLE);
                 startActivityForResult(fallback, REQ_PICK_GALLERY);
             } catch (Exception ignored) {
                 Toast.makeText(this, "TassVE Files not available", Toast.LENGTH_SHORT).show();

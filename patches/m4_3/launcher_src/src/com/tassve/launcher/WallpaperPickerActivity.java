@@ -69,11 +69,14 @@ public final class WallpaperPickerActivity extends Activity {
                 try {
                     Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
                     pick.setType("image/*");
-                    pick.setComponent(new ComponentName("com.tassve.files", "com.tassve.files.FilesActivity"));
+                    pick.addCategory(Intent.CATEGORY_OPENABLE);
+                    pick.setComponent(new ComponentName("com.tassve.files", "com.tassve.files.FilePickerActivity"));
                     startActivityForResult(pick, REQ_PICK_FILES);
                 } catch (Exception e) {
                     try {
-                        startActivityForResult(new Intent(Intent.ACTION_GET_CONTENT).setType("image/*"), REQ_PICK_FILES);
+                        Intent fb = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*");
+                        fb.addCategory(Intent.CATEGORY_OPENABLE);
+                        startActivityForResult(fb, REQ_PICK_FILES);
                     } catch (Exception ignored) {
                         Toast.makeText(WallpaperPickerActivity.this, "TassVE Files not available", Toast.LENGTH_SHORT).show();
                     }

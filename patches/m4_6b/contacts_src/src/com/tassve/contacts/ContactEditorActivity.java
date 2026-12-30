@@ -1137,7 +1137,7 @@ public final class ContactEditorActivity extends Activity {
             Intent pick = new Intent(Intent.ACTION_GET_CONTENT);
             pick.setType("image/*");
             pick.addCategory(Intent.CATEGORY_OPENABLE);
-            startActivityForResult(Intent.createChooser(pick, "Add picture"), REQ_PICK_PHOTO);
+            startActivityForResult(pick, REQ_PICK_PHOTO);
         } catch (Throwable e) {
             toast("No photo picker found");
         }

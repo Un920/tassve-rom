@@ -155,6 +155,10 @@ def build_files(out):
         "ic_storage": "storage", "ic_delete": "delete", "ic_edit": "edit",
         "ic_copy": "copy", "ic_share": "share", "ic_info": "info", "ic_close": "close",
     })
+    picker_py = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "m4_7e", "gen_picker_assets.py"))
+    if os.path.exists(picker_py):
+        import subprocess
+        subprocess.check_call([sys.executable, picker_py, out])
     print("ASSETS_FILES_OK")
 
 def render_centered_glyph(key, size=24, color="#FFFFFF", pad=2):
