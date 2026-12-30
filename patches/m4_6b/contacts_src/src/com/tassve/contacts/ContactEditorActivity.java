@@ -117,7 +117,7 @@ public final class ContactEditorActivity extends Activity {
     private ScrollView mScroll;
     private View mTopDivider;
     private ImageView mCloseBtn, mNameChevron, mMoreChevron;
-    private TextView mTitleView, mSavePill, mPhotoBtn, mRemovePhotoBtn;
+    private TextView mTitleView, mSavePill, mPhotoBtn, mRemovePhotoBtn, mStorageChip;
     private ContactPhotoView mAvatarView;
     private LinearLayout mExtraNameBox, mMoreFieldsBox, mPhonesContainer, mEmailsContainer;
     private LinearLayout mAddPhonePill, mAddEmailPill, mMoreToggleRow;
@@ -125,6 +125,7 @@ public final class ContactEditorActivity extends Activity {
     private LinearLayout mEventLabelPill;
 
     private OutlinedField mFirstField, mLastField, mPrefixField, mMiddleField, mSuffixField, mNickField;
+    private OutlinedField mPhoneticFirstField, mPhoneticLastField;
     private OutlinedField mCompanyField, mTitleField;
     private OutlinedField mAddressField, mEventField, mNotesField;
 
@@ -422,6 +423,22 @@ public final class ContactEditorActivity extends Activity {
         rpl.leftMargin = 5;
         photoBtns.addView(mRemovePhotoBtn, rpl);
         photoHeader.addView(photoBtns, pblp);
+
+        mStorageChip = new TextView(this);
+        mStorageChip.setText("Saving to: " + ContactsPrefs.defaultStorageLabel(ContactsPrefs.defaultStorage(this)));
+        mStorageChip.setTypeface(mBold);
+        mStorageChip.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f);
+        mStorageChip.setTextColor(INK2);
+        mStorageChip.setPadding(9, 3, 9, 3);
+        mStorageChip.setBackground(pillSel(CARD, PILL_PRS, 10f));
+        mStorageChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { showStorageChoiceDialog(); }
+        });
+        LinearLayout.LayoutParams sclp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sclp.topMargin = 5;
+        photoHeader.addView(mStorageChip, sclp);
+
         form.addView(photoHeader);
 
         // 2. Name Section (First / Last + expandable Prefix / Middle / Suffix / Nickname)
@@ -451,6 +468,16 @@ public final class ContactEditorActivity extends Activity {
                 InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS | InputType.TYPE_TEXT_VARIATION_PERSON_NAME, false);
         addSpaced(nameSec, mLastField.wrap, 6);
 
+        mPhoneticFirstField = new OutlinedField("Phonetic first",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, false);
+        mPhoneticLastField = new OutlinedField("Phonetic last",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, false);
+        boolean alwaysPhonetic = ContactsPrefs.phoneticMode(this) == ContactsPrefs.PHONETIC_ALWAYS;
+        if (alwaysPhonetic) {
+            addSpaced(nameSec, mPhoneticFirstField.wrap, 6);
+            addSpaced(nameSec, mPhoneticLastField.wrap, 6);
+        }
+
         mExtraNameBox = new LinearLayout(this);
         mExtraNameBox.setOrientation(LinearLayout.VERTICAL);
         mExtraNameBox.setVisibility(View.GONE);
@@ -462,6 +489,10 @@ public final class ContactEditorActivity extends Activity {
         addSpaced(mExtraNameBox, mMiddleField.wrap, 6);
         addSpaced(mExtraNameBox, mSuffixField.wrap, 6);
         addSpaced(mExtraNameBox, mNickField.wrap, 6);
+        if (!alwaysPhonetic) {
+            addSpaced(mExtraNameBox, mPhoneticFirstField.wrap, 6);
+            addSpaced(mExtraNameBox, mPhoneticLastField.wrap, 6);
+        }
         nameSec.addView(mExtraNameBox);
         form.addView(wrapSectionRow(nameSec, 0));
 
@@ -921,7 +952,7 @@ public final class ContactEditorActivity extends Activity {
         boolean hasMore = false;
         try {
             c = cr.query(Data.CONTENT_URI, new String[] {
-                    Data.MIMETYPE, Data.DATA1, Data.DATA2, Data.DATA3, Data.DATA4, Data.DATA5, Data.DATA6, Data.DATA15
+                    Data.MIMETYPE, Data.DATA1, Data.DATA2, Data.DATA3, Data.DATA4, Data.DATA5, Data.DATA6, Data.DATA7, Data.DATA9, Data.DATA15
             }, sel, args, Data._ID + " ASC");
             if (c != null) {
                 while (c.moveToNext()) {
@@ -932,6 +963,8 @@ public final class ContactEditorActivity extends Activity {
                         String prefix = safe(c.getString(4));
                         String middle = safe(c.getString(5));
                         String suffix = safe(c.getString(6));
+                        String phFirst = safe(c.getString(7));
+                        String phLast = safe(c.getString(8));
                         if (given.length() == 0 && family.length() == 0 && notEmpty(c.getString(1))) {
                             String[] parts = c.getString(1).trim().split("\\s+", 2);
                             given = parts[0];
@@ -942,7 +975,10 @@ public final class ContactEditorActivity extends Activity {
                         mPrefixField.setText(prefix);
                         mMiddleField.setText(middle);
                         mSuffixField.setText(suffix);
-                        if (prefix.length() > 0 || middle.length() > 0 || suffix.length() > 0) hasExtraName = true;
+                        mPhoneticFirstField.setText(phFirst);
+                        mPhoneticLastField.setText(phLast);
+                        if (prefix.length() > 0 || middle.length() > 0 || suffix.length() > 0
+                                || phFirst.length() > 0 || phLast.length() > 0) hasExtraName = true;
                     } else if (Nickname.CONTENT_ITEM_TYPE.equals(mime)) {
                         String nick = safe(c.getString(1));
                         if (nick.length() > 0) { mNickField.setText(nick); hasExtraName = true; }
@@ -970,7 +1006,7 @@ public final class ContactEditorActivity extends Activity {
                         String nt = safe(c.getString(1));
                         if (nt.length() > 0) { mNotesField.setText(nt); hasMore = true; }
                     } else if (Photo.CONTENT_ITEM_TYPE.equals(mime)) {
-                        byte[] blob = c.getBlob(7);
+                        byte[] blob = c.getBlob(9);
                         if (blob != null && blob.length > 0) {
                             mPhotoBytes = blob;
                             mPhotoBmp = BitmapFactory.decodeByteArray(blob, 0, blob.length);
@@ -990,6 +1026,8 @@ public final class ContactEditorActivity extends Activity {
         String prefix = mPrefixField.text();
         String middle = mMiddleField.text();
         String suffix = mSuffixField.text();
+        String phFirst = mPhoneticFirstField.text();
+        String phLast = mPhoneticLastField.text();
         String nick = mNickField.text();
         String company = mCompanyField.text();
         String title = mTitleField.text();
@@ -1041,13 +1079,16 @@ public final class ContactEditorActivity extends Activity {
                     .build());
         }
 
-        if (prefix.length() > 0 || first.length() > 0 || middle.length() > 0 || last.length() > 0 || suffix.length() > 0) {
+        if (prefix.length() > 0 || first.length() > 0 || middle.length() > 0 || last.length() > 0 || suffix.length() > 0
+                || phFirst.length() > 0 || phLast.length() > 0) {
             ContentProviderOperation.Builder b = newDataInsert(editingRaw, rawIdx, StructuredName.CONTENT_ITEM_TYPE);
             if (prefix.length() > 0) b.withValue(StructuredName.PREFIX, prefix);
             if (first.length() > 0) b.withValue(StructuredName.GIVEN_NAME, first);
             if (middle.length() > 0) b.withValue(StructuredName.MIDDLE_NAME, middle);
             if (last.length() > 0) b.withValue(StructuredName.FAMILY_NAME, last);
             if (suffix.length() > 0) b.withValue(StructuredName.SUFFIX, suffix);
+            if (phFirst.length() > 0) b.withValue(StructuredName.PHONETIC_GIVEN_NAME, phFirst);
+            if (phLast.length() > 0) b.withValue(StructuredName.PHONETIC_FAMILY_NAME, phLast);
             ops.add(b.build());
         }
         if (nick.length() > 0) {
@@ -1141,6 +1182,43 @@ public final class ContactEditorActivity extends Activity {
         } catch (Throwable e) {
             toast("No photo picker found");
         }
+    }
+
+    private void showStorageChoiceDialog() {
+        final Dialog d = newM3Dialog();
+        LinearLayout box = newDialogBox();
+        box.addView(makeDialogTitle("Save contact to"));
+        boolean simOk = ContactsPrefs.isSimAvailable(this);
+        String[] opts = { "Phone", simOk ? "SIM card" : "SIM card (not inserted)" };
+        int cur = ContactsPrefs.defaultStorage(this);
+        for (int i = 0; i < opts.length; i++) {
+            final int idx = i;
+            boolean sel = (i == cur);
+            TextView tv = new TextView(this);
+            tv.setText(opts[i]);
+            tv.setTypeface(sel ? mBold : mNorm);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.4f);
+            tv.setTextColor(sel ? mAccent : INK);
+            tv.setPadding(10, 7, 10, 7);
+            tv.setBackground(pillSel(sel ? mix(DIALOG_BG, mAccent, 0.22f) : 0x00000000, PILL_PRS, 10f));
+            tv.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (idx == ContactsPrefs.STORAGE_SIM && !ContactsPrefs.isSimAvailable(ContactEditorActivity.this)) {
+                        toast("No SIM card ready — using Phone");
+                        ContactsPrefs.setDefaultStorage(ContactEditorActivity.this, ContactsPrefs.STORAGE_PHONE);
+                    } else {
+                        ContactsPrefs.setDefaultStorage(ContactEditorActivity.this, idx);
+                    }
+                    if (mStorageChip != null) {
+                        mStorageChip.setText("Saving to: " + ContactsPrefs.defaultStorageLabel(ContactsPrefs.defaultStorage(ContactEditorActivity.this)));
+                    }
+                    d.dismiss();
+                }
+            });
+            box.addView(tv);
+        }
+        d.setContentView(box, new ViewGroup.LayoutParams(192, ViewGroup.LayoutParams.WRAP_CONTENT));
+        d.show();
     }
 
     private void showPhotoActions() {

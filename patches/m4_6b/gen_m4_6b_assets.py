@@ -243,17 +243,14 @@ def build_phone(out):
     print("ASSETS_PHONE_OK")
 
 def build_contacts(out):
-    emit_app_icons(out, "person", "#3B6EC9", {
-        "ic_search": "search", "ic_back": "back", "ic_add": "add",
-        "ic_edit": "edit", "ic_delete": "delete", "ic_phone": "phone",
-        "ic_message": "message", "ic_star": "star", "ic_person": "person",
-        "ic_check": "check", "ic_close": "close",
-        "ic_photo_camera": "photo_camera", "ic_mail": "mail",
-        "ic_business": "business", "ic_location": "location",
-        "ic_event": "event", "ic_notes": "notes",
-        "ic_expand_more": "arrow_down", "ic_expand_less": "arrow_up",
-        "ic_remove": "remove",
-    })
+    d = os.path.join(out, "drawable-nodpi")
+    save_png(render_badge("person", "#3B6EC9", "#FFFFFF", 48), os.path.join(d, "ic_launcher.png"))
+    contacts_py = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "m4_7f", "gen_contacts_assets.py"))
+    if os.path.exists(contacts_py):
+        import subprocess
+        subprocess.check_call([sys.executable, contacts_py, out])
+    else:
+        raise FileNotFoundError(f"Missing M4.7F contacts asset generator: {contacts_py}")
     print("ASSETS_CONTACTS_OK")
 
 def build_messages(out):

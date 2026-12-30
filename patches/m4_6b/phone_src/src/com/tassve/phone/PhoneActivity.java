@@ -1083,7 +1083,14 @@ public final class PhoneActivity extends Activity {
                 card.setBackground(new M3RoundedBg(CARD, first ? 14f : 3f, first ? 14f : 3f, last ? 14f : 3f, last ? 14f : 3f));
                 card.setPadding(8, 6, 6, 6);
                 card.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) { placeCall(cr.number); }
+                    @Override public void onClick(View v) {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_VIEW,
+                                    android.content.ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, cr.id));
+                            i.setClassName("com.tassve.contacts", "com.tassve.contacts.ContactsActivity");
+                            startActivity(i);
+                        } catch (Throwable ignored) { placeCall(cr.number); }
+                    }
                 });
                 card.addView(makeAvatar(cr.name, 26), new LinearLayout.LayoutParams(26, 26));
                 LinearLayout tc = new LinearLayout(this);
@@ -1117,6 +1124,9 @@ public final class PhoneActivity extends Activity {
                 ph.setImageResource(R.drawable.ic_phone);
                 ph.setColorFilter(CALL_GREEN, PorterDuff.Mode.SRC_IN);
                 ph.setPadding(6, 6, 6, 6);
+                ph.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { placeCall(cr.number); }
+                });
                 card.addView(ph, new LinearLayout.LayoutParams(24, 24));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
