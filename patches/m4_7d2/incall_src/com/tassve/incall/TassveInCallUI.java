@@ -36,6 +36,7 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.android.incallui.AnswerFragment;
+import com.android.incallui.CallCommandClient;
 
 import java.lang.ref.WeakReference;
 import java.util.Locale;
@@ -95,6 +96,11 @@ public final class TassveInCallUI {
     private boolean mMuted = false;
     private boolean mHeld = false;
     private boolean mSpeaker = false;
+    private boolean mBtActive = false;
+    private String mBtDeviceName = "";
+    private TextView mMoreHoldLbl, mMoreBtTitle, mMoreBtSub;
+    private ImageView mMoreBtIcon, mMoreHoldIcon;
+    private LinearLayout mMoreBtRow, mMoreHoldRow;
     private String mCurrentName = "";
     private String mCurrentNum = "";
     private ValueAnimator mPulseAnim;
@@ -244,12 +250,12 @@ public final class TassveInCallUI {
         LinearLayout col = new LinearLayout(mAct);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER_HORIZONTAL);
-        col.setPadding(12, statusBarPx() + 8, 12, 14);
+        col.setPadding(12, statusBarPx() + 5, 12, 10);
 
-        // Top call status & timer pill (no dated "Call from" clutter!)
+        // 1. Top call status (Google Phone v250 layout/0x7f0e013b order: status -> name -> number -> timer -> avatar!)
         mStatusView = new TextView(mAct);
         mStatusView.setTypeface(mNorm);
-        mStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
+        mStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
         mStatusView.setTextColor(INK2);
         mStatusView.setGravity(Gravity.CENTER);
         mStatusView.setSingleLine(true);
@@ -257,13 +263,39 @@ public final class TassveInCallUI {
         col.addView(mStatusView, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
+        // 2. Prominent caller name ABOVE avatar
+        mNameView = new TextView(mAct);
+        mNameView.setTypeface(mBold);
+        mNameView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18.5f);
+        mNameView.setTextColor(INK);
+        mNameView.setGravity(Gravity.CENTER);
+        mNameView.setSingleLine(true);
+        mNameView.setEllipsize(TextUtils.TruncateAt.END);
+        mNameView.setPadding(6, 1, 6, 1);
+        LinearLayout.LayoutParams nmLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        nmLp.topMargin = 2;
+        col.addView(mNameView, nmLp);
+
+        // 3. Clean secondary phone number ABOVE avatar
+        mNumberView = new TextView(mAct);
+        mNumberView.setTypeface(mNorm);
+        mNumberView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
+        mNumberView.setTextColor(INK2);
+        mNumberView.setGravity(Gravity.CENTER);
+        mNumberView.setSingleLine(true);
+        LinearLayout.LayoutParams numLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        numLp.topMargin = 1;
+        col.addView(mNumberView, numLp);
+
+        // 4. Live call timer pill ABOVE avatar
         mTimerPill = new TextView(mAct);
         mTimerPill.setTypeface(mBold);
-        mTimerPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        mTimerPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
         mTimerPill.setGravity(Gravity.CENTER);
         mTimerPill.setSingleLine(true);
-        mTimerPill.setIncludeFontPadding(false);
-        mTimerPill.setPadding(10, 3, 10, 3);
+        mTimerPill.setPadding(10, 2, 10, 2);
         mTimerPill.setVisibility(View.GONE);
         LinearLayout.LayoutParams tpLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -272,13 +304,13 @@ public final class TassveInCallUI {
 
         col.addView(new View(mAct), new LinearLayout.LayoutParams(1, 0, 1f));
 
-        // Centered caller monogram / photo avatar with subtle glow halo
+        // 5. Centered caller monogram / photo avatar with unclipped concentric glow halo
         FrameLayout avatarWrap = new FrameLayout(mAct);
         avatarWrap.setClipChildren(false);
         mHaloOuter = new View(mAct);
-        avatarWrap.addView(mHaloOuter, new FrameLayout.LayoutParams(90, 90, Gravity.CENTER));
+        avatarWrap.addView(mHaloOuter, new FrameLayout.LayoutParams(78, 78, Gravity.CENTER));
         mHaloInner = new View(mAct);
-        avatarWrap.addView(mHaloInner, new FrameLayout.LayoutParams(76, 76, Gravity.CENTER));
+        avatarWrap.addView(mHaloInner, new FrameLayout.LayoutParams(66, 66, Gravity.CENTER));
 
         mAvatarCircle = new FrameLayout(mAct);
         mAvatarPhoto = new ImageView(mAct);
@@ -290,37 +322,11 @@ public final class TassveInCallUI {
         mAvatarGlyph = new ImageView(mAct);
         mAvatarGlyph.setImageBitmap(mBmpPerson);
         mAvatarGlyph.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
-        mAvatarCircle.addView(mAvatarGlyph, new FrameLayout.LayoutParams(34, 34, Gravity.CENTER));
-        avatarWrap.addView(mAvatarCircle, new FrameLayout.LayoutParams(64, 64, Gravity.CENTER));
-        col.addView(avatarWrap, new LinearLayout.LayoutParams(112, 112));
+        mAvatarCircle.addView(mAvatarGlyph, new FrameLayout.LayoutParams(30, 30, Gravity.CENTER));
+        avatarWrap.addView(mAvatarCircle, new FrameLayout.LayoutParams(54, 54, Gravity.CENTER));
+        col.addView(avatarWrap, new LinearLayout.LayoutParams(92, 86));
 
-        // Prominent caller name + clean number
-        mNameView = new TextView(mAct);
-        mNameView.setTypeface(mBold);
-        mNameView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f);
-        mNameView.setTextColor(INK);
-        mNameView.setGravity(Gravity.CENTER);
-        mNameView.setSingleLine(true);
-        mNameView.setEllipsize(TextUtils.TruncateAt.END);
-        mNameView.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams nmLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nmLp.topMargin = 6;
-        col.addView(mNameView, nmLp);
-
-        mNumberView = new TextView(mAct);
-        mNumberView.setTypeface(mNorm);
-        mNumberView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
-        mNumberView.setTextColor(INK2);
-        mNumberView.setGravity(Gravity.CENTER);
-        mNumberView.setSingleLine(true);
-        mNumberView.setIncludeFontPadding(false);
-        LinearLayout.LayoutParams numLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        numLp.topMargin = 3;
-        col.addView(mNumberView, numLp);
-
-        col.addView(new View(mAct), new LinearLayout.LayoutParams(1, 0, 1.15f));
+        col.addView(new View(mAct), new LinearLayout.LayoutParams(1, 0, 1.0f));
 
         // --- Active In-Call Controls: 4 shape-morphing pills + larger red End Call pill ---
         mActiveControls = new LinearLayout(mAct);
@@ -368,9 +374,9 @@ public final class TassveInCallUI {
         mActiveControls.addView(pillRow, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Larger rounded red End Call pill (#D93025 from Google Phone v250 0x7f060098)
+        // Larger rounded red End Call pill (#D93025 from Google Phone v250 0x7f060098) — unclipped!
         mBtnEnd = new TassveMorphPill(mAct);
-        mBtnEnd.setBitmaps(mBmpEnd, mBmpEnd, 21);
+        mBtnEnd.setBitmaps(mBmpEnd, mBmpEnd, 20);
         mBtnEnd.setMorphEnabled(false);
         mBtnEnd.setColors(END_RED, END_RED, 0xFFFFFFFF, 0xFFFFFFFF);
         mBtnEnd.setOnClickListener(new View.OnClickListener() {
@@ -379,8 +385,8 @@ public final class TassveInCallUI {
                 clickOrig("endButton");
             }
         });
-        LinearLayout.LayoutParams endLp = new LinearLayout.LayoutParams(98, 40);
-        endLp.topMargin = 14;
+        LinearLayout.LayoutParams endLp = new LinearLayout.LayoutParams(94, 36);
+        endLp.topMargin = 10;
         mActiveControls.addView(mBtnEnd, endLp);
 
         col.addView(mActiveControls, new LinearLayout.LayoutParams(
@@ -462,7 +468,7 @@ public final class TassveInCallUI {
         LinearLayout w = new LinearLayout(mAct);
         w.setOrientation(LinearLayout.VERTICAL);
         w.setGravity(Gravity.CENTER_HORIZONTAL);
-        w.addView(pill, new LinearLayout.LayoutParams(44, 38));
+        w.addView(pill, new LinearLayout.LayoutParams(42, 35));
         TextView tv = new TextView(mAct);
         tv.setText(label);
         tv.setTypeface(mNorm);
@@ -610,43 +616,127 @@ public final class TassveInCallUI {
         hlp.bottomMargin = 8;
         mMoreSheet.addView(handle, hlp);
 
-        addMoreRow(mBmpHold, "Hold / Resume", "holdButton");
-        addMoreRow(mBmpAdd, "Add call", "addButton");
-        addMoreRow(mBmpSwap, "Swap calls", "swapButton");
-        addMoreRow(mBmpMerge, "Merge calls", "mergeButton");
+        // Hold / Resume (only non-audio option requested)
+        mMoreHoldRow = new LinearLayout(mAct);
+        mMoreHoldRow.setOrientation(LinearLayout.HORIZONTAL);
+        mMoreHoldRow.setGravity(Gravity.CENTER_VERTICAL);
+        mMoreHoldRow.setBackground(roundRect(PILL, 13f, 0, 0));
+        mMoreHoldRow.setPadding(12, 10, 12, 10);
+        mMoreHoldIcon = new ImageView(mAct);
+        mMoreHoldIcon.setImageBitmap(mBmpHold);
+        mMoreHoldIcon.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
+        mMoreHoldRow.addView(mMoreHoldIcon, new LinearLayout.LayoutParams(16, 16));
+        mMoreHoldLbl = new TextView(mAct);
+        mMoreHoldLbl.setText("Hold");
+        mMoreHoldLbl.setTypeface(mBold);
+        mMoreHoldLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        mMoreHoldLbl.setTextColor(INK);
+        mMoreHoldLbl.setPadding(10, 0, 0, 0);
+        mMoreHoldRow.addView(mMoreHoldLbl);
+        mMoreHoldRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                setMoreOpen(false, true);
+                clickOrig("holdButton");
+            }
+        });
+        LinearLayout.LayoutParams hrlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hrlp.bottomMargin = 6;
+        mMoreSheet.addView(mMoreHoldRow, hrlp);
+
+        // Full Bluetooth HFP call audio toggle displaying connected device name under title
+        mMoreBtRow = new LinearLayout(mAct);
+        mMoreBtRow.setOrientation(LinearLayout.HORIZONTAL);
+        mMoreBtRow.setGravity(Gravity.CENTER_VERTICAL);
+        mMoreBtRow.setBackground(roundRect(PILL, 13f, 0, 0));
+        mMoreBtRow.setPadding(12, 9, 12, 9);
+        mMoreBtIcon = new ImageView(mAct);
+        mMoreBtIcon.setImageBitmap(mBmpBt);
+        mMoreBtIcon.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
+        mMoreBtRow.addView(mMoreBtIcon, new LinearLayout.LayoutParams(16, 16));
+        LinearLayout btCol = new LinearLayout(mAct);
+        btCol.setOrientation(LinearLayout.VERTICAL);
+        btCol.setPadding(10, 0, 0, 0);
+        mMoreBtTitle = new TextView(mAct);
+        mMoreBtTitle.setText("Bluetooth");
+        mMoreBtTitle.setTypeface(mBold);
+        mMoreBtTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        mMoreBtTitle.setTextColor(INK);
+        btCol.addView(mMoreBtTitle);
+        mMoreBtSub = new TextView(mAct);
+        mMoreBtSub.setText("Not connected");
+        mMoreBtSub.setTypeface(mNorm);
+        mMoreBtSub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+        mMoreBtSub.setTextColor(INK2);
+        mMoreBtSub.setSingleLine(true);
+        mMoreBtSub.setEllipsize(TextUtils.TruncateAt.END);
+        btCol.addView(mMoreBtSub);
+        mMoreBtRow.addView(btCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        mMoreBtRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                toggleBluetoothAudio();
+                setMoreOpen(false, true);
+            }
+        });
+        mMoreSheet.addView(mMoreBtRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         ov.addView(mMoreSheet, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM));
         return ov;
     }
 
-    private void addMoreRow(Bitmap icon, String label, final String origId) {
-        LinearLayout row = new LinearLayout(mAct);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(roundRect(PILL, 13f, 0, 0));
-        row.setPadding(12, 9, 12, 9);
-        ImageView iv = new ImageView(mAct);
-        iv.setImageBitmap(icon);
-        iv.setColorFilter(INK, PorterDuff.Mode.SRC_IN);
-        row.addView(iv, new LinearLayout.LayoutParams(16, 16));
-        TextView tv = new TextView(mAct);
-        tv.setText(label);
-        tv.setTypeface(mBold);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f);
-        tv.setTextColor(INK);
-        tv.setPadding(10, 0, 0, 0);
-        row.addView(tv);
-        row.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                setMoreOpen(false, true);
-                clickOrig(origId);
+    private void refreshBtDeviceInfo() {
+        String name = getStr(mAct.getContentResolver(), "tassve_bt_hfp_name", "");
+        if (name.length() == 0) {
+            try {
+                AudioManager am = (AudioManager) mAct.getSystemService(Context.AUDIO_SERVICE);
+                if (am != null && am.isBluetoothScoOn()) name = "Bluetooth headset";
+            } catch (Throwable ignored) {}
+        }
+        mBtDeviceName = name;
+        if (mMoreBtSub != null) {
+            if (name.length() > 0) {
+                mMoreBtSub.setText(mBtActive ? (name + " \u00b7 Active") : name);
+            } else {
+                mMoreBtSub.setText("Not connected");
             }
-        });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.bottomMargin = 5;
-        mMoreSheet.addView(row, lp);
+        }
+        if (mMoreBtRow != null) {
+            mMoreBtRow.setBackground(roundRect(mBtActive ? mAccent : PILL, 13f, 0, 0));
+            int fg = mBtActive ? mAccentOn : INK;
+            int subFg = mBtActive ? mAccentOn : INK2;
+            mMoreBtTitle.setTextColor(fg);
+            mMoreBtSub.setTextColor(subFg);
+            mMoreBtIcon.setColorFilter(fg, PorterDuff.Mode.SRC_IN);
+        }
+        if (mMoreHoldRow != null) {
+            mMoreHoldRow.setBackground(roundRect(mHeld ? mAccent : PILL, 13f, 0, 0));
+            int fg = mHeld ? mAccentOn : INK;
+            mMoreHoldLbl.setText(mHeld ? "Resume" : "Hold");
+            mMoreHoldLbl.setTextColor(fg);
+            mMoreHoldIcon.setColorFilter(fg, PorterDuff.Mode.SRC_IN);
+        }
+    }
+
+    private void toggleBluetoothAudio() {
+        try {
+            // AudioMode.BLUETOOTH = 2, AudioMode.EARPIECE = 1 (verified from AudioMode.smali)
+            int targetMode = mBtActive ? 1 : 2;
+            CallCommandClient cc = CallCommandClient.getInstance();
+            if (cc != null) cc.setAudioMode(targetMode);
+            AudioManager am = (AudioManager) mAct.getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                if (!mBtActive) {
+                    am.setSpeakerphoneOn(false);
+                    am.startBluetoothSco();
+                    am.setBluetoothScoOn(true);
+                } else {
+                    am.setBluetoothScoOn(false);
+                    am.stopBluetoothSco();
+                }
+            }
+        } catch (Throwable ignored) {}
     }
 
     // --- State updates ---
@@ -706,7 +796,8 @@ public final class TassveInCallUI {
     private void setMoreOpen(boolean open, boolean animate) {
         if (mMoreOpen == open && mMoreOverlay.getVisibility() == (open ? View.VISIBLE : View.GONE)) return;
         mMoreOpen = open;
-        mBtnMore.setChecked(open, animate);
+        if (open) refreshBtDeviceInfo();
+        mBtnMore.setChecked(open || mHeld || mBtActive, animate);
         long dur = animate ? animMs(190L) : 0L;
         if (dur <= 0L) {
             mMoreOverlay.setVisibility(open ? View.VISIBLE : View.GONE);
@@ -786,27 +877,34 @@ public final class TassveInCallUI {
 
     private void updateHold(boolean held) {
         mHeld = held;
-        mBtnMore.setChecked(held || mMoreOpen, true);
+        mBtnMore.setChecked(held || mBtActive || mMoreOpen, true);
         if (held) mStatusView.setText("On hold");
+        refreshBtDeviceInfo();
     }
 
     private void updateAudio(int mode) {
-        // AudioMode.SPEAKER == 8 on KitKat AOSP
+        // AudioMode.SPEAKER == 8, AudioMode.BLUETOOTH == 2 on KitKat AOSP
         boolean spk = (mode & 8) != 0;
+        boolean bt = (mode & 2) != 0;
         mSpeaker = spk;
+        mBtActive = bt;
         mBtnSpeaker.setChecked(spk, true);
+        mBtnMore.setChecked(mHeld || bt || mMoreOpen, true);
         if (mLblSpeaker != null) mLblSpeaker.setTextColor(spk ? mAccent : INK2);
+        refreshBtDeviceInfo();
     }
 
     private void syncAudioFromManager() {
         try {
             AudioManager am = (AudioManager) mAct.getSystemService(Context.AUDIO_SERVICE);
             if (am != null) {
-                boolean spk = am.isSpeakerphoneOn();
-                mSpeaker = spk;
-                mBtnSpeaker.setChecked(spk, false);
+                mSpeaker = am.isSpeakerphoneOn();
+                mBtActive = am.isBluetoothScoOn();
+                mBtnSpeaker.setChecked(mSpeaker, false);
+                mBtnMore.setChecked(mHeld || mBtActive || mMoreOpen, false);
             }
         } catch (Throwable ignored) {}
+        refreshBtDeviceInfo();
     }
 
     private void startRingingPulse() {

@@ -86,7 +86,6 @@ public final class PhoneActivity extends Activity {
     private static final int TAB_HOME = 0;
     private static final int TAB_CONTACTS = 1;
     private static final int TAB_KEYPAD = 2;
-    private static final int TAB_VOICEMAIL = 3;
 
     private int mAccent = 0xFFD0BCFF;
     private int mAccentOn = 0xFF381E72;
@@ -112,8 +111,8 @@ public final class PhoneActivity extends Activity {
     private ImageView mMenuBtn, mSearchClear, mVoiceBtn, mBsBtn, mCallBtnIcon;
     private TextView mDigitsView, mMatchName, mMatchNum, mCallBtnTxt, mDrawerHeader;
     private LinearLayout mCallBtn;
-    private final ImageView[] mNavIcon = new ImageView[4];
-    private final TextView[] mNavLbl = new TextView[4];
+    private final ImageView[] mNavIcon = new ImageView[3];
+    private final TextView[] mNavLbl = new TextView[3];
     private final List<DialKeyView> mDialKeys = new ArrayList<DialKeyView>();
     private final List<TextView> mSectionHeaders = new ArrayList<TextView>();
     private int mNavTabW = 0;
@@ -254,7 +253,7 @@ public final class PhoneActivity extends Activity {
                 boolean has = mQuery.length() > 0;
                 mSearchClear.setVisibility(has ? View.VISIBLE : View.GONE);
                 mVoiceBtn.setVisibility(has ? View.GONE : View.VISIBLE);
-                if (has && (mTab == TAB_KEYPAD || mTab == TAB_VOICEMAIL)) {
+                if (has && mTab == TAB_KEYPAD) {
                     mTab = TAB_HOME;
                     applyNavColors();
                     syncNavIndicator(true);
@@ -325,21 +324,21 @@ public final class PhoneActivity extends Activity {
 
         mMainCol.addView(bodyFrame, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Short M3 Bottom Navigation Bar (4 tabs: menu/0x7f100009)
+        // Short M3 Bottom Navigation Bar (uniform 3 tabs: Home | Contacts | Keypad; voicemail on hold-1)
         mNavWrap = new FrameLayout(this);
         mNavWrap.setBackgroundColor(NAV_BG);
 
         mNavIndicator = new View(this);
-        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(36, 17, Gravity.TOP | Gravity.LEFT);
+        FrameLayout.LayoutParams indLp = new FrameLayout.LayoutParams(44, 17, Gravity.TOP | Gravity.LEFT);
         indLp.topMargin = 4;
         mNavWrap.addView(mNavIndicator, indLp);
 
         mNavRow = new LinearLayout(this);
         mNavRow.setOrientation(LinearLayout.HORIZONTAL);
-        mNavRow.setPadding(4, 3, 4, 3);
-        String[] navLabels = { "Home", "Contacts", "Keypad", "Voicemail" };
-        int[] navIcons = { R.drawable.ic_home, R.drawable.ic_contacts, R.drawable.ic_keypad, R.drawable.ic_voicemail };
-        for (int i = 0; i < 4; i++) {
+        mNavRow.setPadding(6, 3, 6, 3);
+        String[] navLabels = { "Home", "Contacts", "Keypad" };
+        int[] navIcons = { R.drawable.ic_home, R.drawable.ic_contacts, R.drawable.ic_keypad };
+        for (int i = 0; i < 3; i++) {
             final int idx = i;
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
@@ -351,11 +350,11 @@ public final class PhoneActivity extends Activity {
             ImageView iv = new ImageView(this);
             iv.setImageResource(navIcons[i]);
             icSlot.addView(iv, new FrameLayout.LayoutParams(13, 13, Gravity.CENTER));
-            tab.addView(icSlot, new LinearLayout.LayoutParams(36, 18));
+            tab.addView(icSlot, new LinearLayout.LayoutParams(44, 18));
 
             TextView tv = new TextView(this);
             tv.setText(navLabels[i]);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 7.6f);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.0f);
             tv.setIncludeFontPadding(false);
             tv.setSingleLine(true);
             LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
@@ -371,7 +370,7 @@ public final class PhoneActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mNavWrap.post(new Runnable() {
             @Override public void run() {
-                mNavTabW = (mNavWrap.getWidth() - 8) / 4;
+                mNavTabW = (mNavWrap.getWidth() - 12) / 3;
                 syncNavIndicator(false);
             }
         });
@@ -499,7 +498,18 @@ public final class PhoneActivity extends Activity {
                         if (mDigits.length() < 32) { mDigits.append(d); updateDigits(true); }
                     }
                 });
-                if ("0".equals(d)) {
+                if ("1".equals(d)) {
+                    k.setSubIcon(R.drawable.ic_voicemail);
+                    k.setOnLongClickListener(new View.OnLongClickListener() {
+                        @Override public boolean onLongClick(View v) {
+                            v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                            String vm = PhonePrefs.voicemailNumber(PhoneActivity.this);
+                            toast("Calling voicemail (" + vm + ")");
+                            placeCall(vm);
+                            return true;
+                        }
+                    });
+                } else if ("0".equals(d)) {
                     k.setOnLongClickListener(new View.OnLongClickListener() {
                         @Override public boolean onLongClick(View v) {
                             v.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
@@ -586,8 +596,8 @@ public final class PhoneActivity extends Activity {
         addDrawerItem(R.drawable.ic_settings, "Settings", new Runnable() {
             @Override public void run() {
                 setDrawerOpen(false, true);
-                try { startActivity(new Intent(Settings.ACTION_SETTINGS)); }
-                catch (Throwable ignored) { toast("Settings unavailable"); }
+                startActivity(new Intent(PhoneActivity.this, PhoneSettingsActivity.class));
+                overridePendingTransition(android.R.anim.slide_in_left, 0);
             }
         });
         View div = new View(this);
@@ -763,8 +773,7 @@ public final class PhoneActivity extends Activity {
         mContentWrap.removeAllViews();
 
         if (mTab == TAB_HOME) renderHomeTab();
-        else if (mTab == TAB_CONTACTS) renderContactsTab();
-        else renderVoicemailTab();
+        else renderContactsTab();
 
         if (dur > 0L && mPrevContentTab != mTab) {
             mContentWrap.animate().cancel();
@@ -778,17 +787,29 @@ public final class PhoneActivity extends Activity {
     }
 
     private void renderHomeTab() {
-        // 1. Favorites horizontal carousel (hidden while searching)
-        if (mQuery.length() == 0) {
+        // 1. Favorites / Quick dial horizontal carousel (configurable in PhoneSettingsActivity)
+        if (mQuery.length() == 0 && PhonePrefs.showQuickDial(this)) {
+            int qdMode = PhonePrefs.quickDialMode(this);
             List<ContactRow> favs = new ArrayList<ContactRow>();
-            for (ContactRow cr : mAllContacts) if (cr.starred) favs.add(cr);
-            boolean usingTop = false;
-            if (favs.isEmpty() && !mAllContacts.isEmpty()) {
-                usingTop = true;
-                for (int i = 0; i < Math.min(4, mAllContacts.size()); i++) favs.add(mAllContacts.get(i));
+            String qdTitle = "Favorites";
+            if (qdMode == 2) {
+                qdTitle = "Quick dial";
+                List<String> seen = new ArrayList<String>();
+                for (CallGroup g : mCallGroups) {
+                    if (seen.contains(g.number)) continue;
+                    seen.add(g.number);
+                    favs.add(new ContactRow(g.display(), g.number, false));
+                    if (favs.size() >= 6) break;
+                }
+            } else {
+                for (ContactRow cr : mAllContacts) if (cr.starred) favs.add(cr);
+                if (qdMode == 1 && favs.isEmpty() && !mAllContacts.isEmpty()) {
+                    qdTitle = "Quick dial";
+                    for (int i = 0; i < Math.min(6, mAllContacts.size()); i++) favs.add(mAllContacts.get(i));
+                }
             }
             if (!favs.isEmpty()) {
-                TextView fh = makeSectionHeader(usingTop ? "Quick dial" : "Favorites");
+                TextView fh = makeSectionHeader(qdTitle);
                 mContentWrap.addView(fh);
                 HorizontalScrollView hsv = new HorizontalScrollView(this);
                 hsv.setHorizontalScrollBarEnabled(false);
@@ -1032,51 +1053,6 @@ public final class PhoneActivity extends Activity {
         }
     }
 
-    private void renderVoicemailTab() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(16, 48, 16, 32);
-
-        FrameLayout badge = new FrameLayout(this);
-        badge.setBackground(new M3RoundedBg(mix(CARD, mAccent, 0.18f), 22f));
-        ImageView iv = new ImageView(this);
-        iv.setImageResource(R.drawable.ic_voicemail);
-        iv.setColorFilter(mAccent, PorterDuff.Mode.SRC_IN);
-        badge.addView(iv, new FrameLayout.LayoutParams(22, 22, Gravity.CENTER));
-        box.addView(badge, new LinearLayout.LayoutParams(44, 44));
-
-        TextView t = new TextView(this);
-        t.setText("No voicemails");
-        t.setTypeface(mBold);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12.5f);
-        t.setTextColor(INK);
-        t.setPadding(0, 12, 0, 3);
-        box.addView(t);
-
-        TextView sub = new TextView(this);
-        sub.setText("New messages will appear here");
-        sub.setTypeface(mNorm);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
-        sub.setTextColor(INK2);
-        sub.setPadding(0, 0, 0, 14);
-        box.addView(sub);
-
-        TextView callVm = new TextView(this);
-        callVm.setText("Call voicemail");
-        callVm.setTypeface(mBold);
-        callVm.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
-        callVm.setTextColor(mAccentOn);
-        callVm.setBackground(new M3RoundedBg(mAccent, 14f));
-        callVm.setPadding(14, 7, 14, 7);
-        callVm.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { placeCall("*86"); }
-        });
-        box.addView(callVm);
-
-        mContentWrap.addView(box);
-    }
-
     private LinearLayout makeActionChip(int iconRes, String lbl, int bg, int fg, final Runnable act) {
         LinearLayout chip = new LinearLayout(this);
         chip.setOrientation(LinearLayout.HORIZONTAL);
@@ -1229,7 +1205,7 @@ public final class PhoneActivity extends Activity {
                     int type = c.getInt(2);
                     long dt = c.getLong(3);
                     String bucket = dayBucket(dt, now, yest);
-                    if (lastNum != null && lastNum.equals(num) && lastBucket.equals(bucket)) {
+                    if (PhonePrefs.groupCalls(this) && lastNum != null && lastNum.equals(num) && lastBucket.equals(bucket)) {
                         lastCount++;
                     } else {
                         if (lastNum != null) {
@@ -1277,7 +1253,7 @@ public final class PhoneActivity extends Activity {
     }
 
     private void applyNavColors() {
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 3; i++) {
             boolean sel = (i == mTab);
             mNavIcon[i].setColorFilter(sel ? mAccent : INK2, PorterDuff.Mode.SRC_IN);
             mNavLbl[i].setTextColor(sel ? mAccent : INK2);
@@ -1287,7 +1263,7 @@ public final class PhoneActivity extends Activity {
 
     private void syncNavIndicator(boolean animate) {
         if (mNavTabW <= 0) return;
-        float tx = 4f + mTab * mNavTabW + (mNavTabW - 36f) * 0.5f;
+        float tx = 6f + mTab * mNavTabW + (mNavTabW - 44f) * 0.5f;
         long dur = animate ? animMs(200L) : 0L;
         if (dur <= 0L) {
             mNavIndicator.setTranslationX(tx);
@@ -1315,6 +1291,9 @@ public final class PhoneActivity extends Activity {
         private final Paint mSubP = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF mRect = new RectF();
         private final String mDigit, mSub;
+        private android.graphics.Bitmap mSubBmp;
+        private final Paint mIcP = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final android.graphics.Rect mIcDst = new android.graphics.Rect();
         private int mAccentCol = 0xFFD0BCFF;
         private float mPress = 0f;
         private ValueAnimator mAnim;
@@ -1331,6 +1310,12 @@ public final class PhoneActivity extends Activity {
             mSubP.setTypeface(mNorm);
             mSubP.setTextSize(6.4f);
             mSubP.setTextAlign(Paint.Align.CENTER);
+            mIcP.setColorFilter(new android.graphics.PorterDuffColorFilter(HINT, PorterDuff.Mode.SRC_IN));
+        }
+
+        void setSubIcon(int resId) {
+            mSubBmp = android.graphics.BitmapFactory.decodeResource(getResources(), resId);
+            invalidate();
         }
 
         void setAccent(int col) { mAccentCol = col; invalidate(); }
@@ -1368,7 +1353,13 @@ public final class PhoneActivity extends Activity {
             mRect.set(inset, inset, w - inset, h - inset);
             canvas.drawRoundRect(mRect, r, r, mBg);
             float cx = w * 0.5f;
-            if (mSub.length() > 0) {
+            if (mSubBmp != null) {
+                canvas.drawText(mDigit, cx, h * 0.52f, mDigitP);
+                int iw = 10, ih = 10;
+                int il = Math.round(cx - iw * 0.5f), it = Math.round(h * 0.62f);
+                mIcDst.set(il, it, il + iw, it + ih);
+                canvas.drawBitmap(mSubBmp, null, mIcDst, mIcP);
+            } else if (mSub.length() > 0) {
                 canvas.drawText(mDigit, cx, h * 0.52f, mDigitP);
                 canvas.drawText(mSub, cx, h * 0.80f, mSubP);
             } else {
