@@ -81,6 +81,7 @@ final class MediaDisplayPages {
         addVolSlider(act, volCard, am, "Media", AudioManager.STREAM_MUSIC, R.drawable.ic_volume, false);
         addVolSlider(act, volCard, am, "Call", AudioManager.STREAM_VOICE_CALL, R.drawable.ic_volume, false);
         addVolSlider(act, volCard, am, "Ring", AudioManager.STREAM_RING, R.drawable.ic_ringtone, false);
+        addVolSlider(act, volCard, am, "Notification", AudioManager.STREAM_NOTIFICATION, R.drawable.ic_notifications, false);
         addVolSlider(act, volCard, am, "Alarm", AudioManager.STREAM_ALARM, R.drawable.ic_clock, true);
         LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         vLp.bottomMargin = 10;
@@ -107,6 +108,15 @@ final class MediaDisplayPages {
             }
         });
         tones.add(notifRow);
+        final View alarmRow = M3Ui.makeRow(act, "Default alarm sound",
+                currentToneName(act, RingtoneManager.TYPE_ALARM),
+                R.drawable.ic_clock, 0xFFC6A0F6, act.mBold, act.mNorm, true, null);
+        alarmRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showTonePicker(act, RingtoneManager.TYPE_ALARM, "Default alarm sound", (TextView) alarmRow.getTag());
+            }
+        });
+        tones.add(alarmRow);
         M3Ui.addGroup(content, tones);
 
         // 4. System sound & vibration switches
@@ -266,8 +276,16 @@ final class MediaDisplayPages {
                 R.drawable.ic_rotate, 0xFF89DCEB, rot, act.mStore, act.mBold, act.mNorm,
                 new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
-                        act.mStore.putSysInt(Settings.System.ACCELEROMETER_ROTATION, on ? 1 : 0);
+                        act.mStore.setAutoRotate(on);
                         s.setText(on ? "On" : "Locked portrait");
+                    }
+                }));
+        boolean wakePlug = SettingsStore.getGlobalInt(act.getContentResolver(), "wake_when_plugged_or_unplugged", 1) != 0;
+        opts.add(M3Ui.makeToggleRow(act, "Wake on plug", "Turn screen on when charger connects",
+                R.drawable.ic_battery_chg, 0xFF89DCEB, wakePlug, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.putGlobalInt("wake_when_plugged_or_unplugged", on ? 1 : 0);
                     }
                 }));
         final View toRow = M3Ui.makeRow(act, "Screen timeout", fmtTimeout(timeout),
@@ -389,6 +407,15 @@ final class MediaDisplayPages {
             }
         });
         g.add(ownRow);
+        boolean patVis = SettingsStore.getSecureInt(act.getContentResolver(), "lock_pattern_visible_pattern", 1) != 0;
+        g.add(M3Ui.makeToggleRow(act, "Make pattern visible", "Show line when drawing unlock pattern",
+                R.drawable.ic_pattern, 0xFF89DCEB, patVis, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.putSecureInt("lock_pattern_visible_pattern", on ? 1 : 0);
+                        act.mStore.putSysInt("lock_pattern_visible_pattern", on ? 1 : 0);
+                    }
+                }));
         M3Ui.addGroup(content, g);
 
         // Wallpaper dim/tint slider

@@ -25,6 +25,17 @@ public final class PixelBatteryRenderer {
     private static final RectF sFillRect = new RectF();
     private static final Path sClipPath = new Path();
     private static final Paint.FontMetrics sFm = new Paint.FontMetrics();
+    private static boolean sShowPct = true;
+    private static boolean sShowPctInit = false;
+
+    public static void refreshShowPct(android.content.Context ctx) {
+        if (ctx == null) return;
+        try {
+            sShowPct = android.provider.Settings.System.getInt(
+                    ctx.getContentResolver(), "tassve_show_battery_pct", 1) != 0;
+            sShowPctInit = true;
+        } catch (Throwable ignored) {}
+    }
 
     static {
         sTrackPaint.setStyle(Paint.Style.FILL);
@@ -91,7 +102,9 @@ public final class PixelBatteryRenderer {
             canvas.restore();
         }
 
-        // 3. Centered bold percentage with dual-pass contrast clipping
+        // 3. Centered bold percentage with dual-pass contrast clipping (respects tassve_show_battery_pct)
+        if (!sShowPctInit) refreshShowPct(view.getContext());
+        if (!sShowPct) return;
         String label = String.valueOf(pct);
         float textSize = Math.max(6.8f, pillH * (pct >= 100 ? 0.66f : 0.76f));
         sTextDark.setTextSize(textSize);

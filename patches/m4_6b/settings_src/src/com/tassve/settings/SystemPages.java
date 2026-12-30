@@ -41,31 +41,45 @@ final class SystemPages {
     private static int sBuildTaps = 0;
 
     static void renderSecurity(final SettingsActivity act, LinearLayout content) {
-        int lockDisabled = SettingsStore.getSecureInt(act.getContentResolver(), "lockscreen.disabled", 0);
-        int passType = SettingsStore.getSecureInt(act.getContentResolver(), "lockscreen.password_type", 0);
-        String lockStatus = lockDisabled != 0 ? "None"
-                : (passType == 65536 ? "Pattern"
-                : (passType == 131072 ? "PIN"
-                : (passType >= 262144 ? "Password" : "Swipe")));
+        String lockStatus = SecuritySystemExtras.currentLockStatus(act);
 
         M3Ui.Group sec = new M3Ui.Group(act);
-        final View lockRow = M3Ui.makeRow(act, "Screen lock", lockStatus,
-                R.drawable.ic_lock, 0xFFF28B82, act.mBold, act.mNorm, true, null);
-        lockRow.setOnClickListener(new View.OnClickListener() {
+        sec.add(M3Ui.makeRow(act, "Screen lock", lockStatus,
+                R.drawable.ic_lock, 0xFFF28B82, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_SCREEN_LOCK, true); }
+                }));
+
+        final int[] autoLocks = { 0, 5000, 15000, 30000, 60000, 120000, 300000, 600000 };
+        final String[] autoLbls = { "Immediately", "5 seconds", "15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes", "10 minutes" };
+        int curAl = SettingsStore.getSecureInt(act.getContentResolver(), "lock_screen_lock_after_timeout", 5000);
+        int alIdx = 1;
+        for (int i = 0; i < autoLocks.length; i++) if (autoLocks[i] == curAl) alIdx = i;
+        final View alRow = M3Ui.makeRow(act, "Auto-lock timeout", autoLbls[alIdx],
+                R.drawable.ic_timer, 0xFFF28B82, act.mBold, act.mNorm, true, null);
+        final int fAlIdx = alIdx;
+        alRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                final String[] opts = { "None (unlock straight to Home)", "Swipe" };
-                int cur = SettingsStore.getSecureInt(act.getContentResolver(), "lockscreen.disabled", 0) != 0 ? 0 : 1;
-                M3Dialog.showSingleChoice(act, "Screen lock", opts, cur, act.mStore.accent,
+                M3Dialog.showSingleChoice(act, "Lock after screen timeout", autoLbls, fAlIdx, act.mStore.accent,
                         new M3Dialog.OnIndex() {
                             @Override public void onSelect(int w) {
-                                act.mStore.putSecureInt("lockscreen.disabled", w == 0 ? 1 : 0);
-                                ((TextView) lockRow.getTag()).setText(w == 0 ? "None" : "Swipe");
-                                act.toast(w == 0 ? "Screen lock disabled" : "Swipe lock enabled");
+                                act.mStore.putSecureInt("lock_screen_lock_after_timeout", autoLocks[w]);
+                                ((TextView) alRow.getTag()).setText(autoLbls[w]);
+                                act.toast("Auto-lock: " + autoLbls[w]);
                             }
                         });
             }
         });
-        sec.add(lockRow);
+        sec.add(alRow);
+
+        boolean pwrLock = SettingsStore.getSecureInt(act.getContentResolver(), "lockscreen.power_button_instantly_locks", 1) != 0;
+        sec.add(M3Ui.makeToggleRow(act, "Power button instantly locks",
+                "Lock device immediately on screen off", pwrLock, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.putSecureInt("lockscreen.power_button_instantly_locks", on ? 1 : 0);
+                    }
+                }));
 
         boolean unk = SettingsStore.getGlobalInt(act.getContentResolver(),
                 Settings.Global.INSTALL_NON_MARKET_APPS, 0) != 0;
@@ -237,7 +251,32 @@ final class SystemPages {
                         act.mStore.putSysInt(Settings.System.TEXT_AUTO_REPLACE, on ? 1 : 0);
                     }
                 }));
+        kb.add(M3Ui.makeRow(act, "Personal dictionary", "Add or remove custom words",
+                R.drawable.ic_keyboard, act.mStore.accent, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_DICTIONARY, true); }
+                }));
+        boolean spellOn = SettingsStore.getSecureInt(act.getContentResolver(), "spell_checker_enabled", 1) != 0;
+        kb.add(M3Ui.makeToggleRow(act, "Spell checker", "Underline misspelled words",
+                spellOn, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.putSecureInt("spell_checker_enabled", on ? 1 : 0);
+                    }
+                }));
         M3Ui.addGroup(content, kb);
+
+        // Pointer speed slider
+        M3Ui.addSectionHeader(act, content, "Pointer speed", act.mStore.accent, act.mBold);
+        LinearLayout ptrCard = (LinearLayout) M3Ui.makeCustomCard(act, 12, 10, M3Ui.R_OUTER);
+        int ptrCur = SettingsStore.getInt(act.getContentResolver(), "pointer_speed", 0);
+        M3SeekPill ptrPill = new M3SeekPill(act, -7, 7, ptrCur, new M3SeekPill.OnChange() {
+            @Override public void onValue(int val, boolean done) {
+                if (done) act.mStore.putSysInt("pointer_speed", val);
+            }
+        });
+        ptrPill.setColors(act.mStore.accent, M3Ui.PILL, act.mStore.accentOn);
+        ptrCard.addView(ptrPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 26));
+        content.addView(ptrCard);
     }
 
     static void renderDateTime(final SettingsActivity act, LinearLayout content) {
@@ -315,28 +354,11 @@ final class SystemPages {
         });
         man.add(timeRow);
 
-        final String[] tzs = {
-                "UTC", "America/New_York", "America/Chicago", "America/Los_Angeles",
-                "America/Sao_Paulo", "Europe/London", "Europe/Paris", "Europe/Berlin",
-                "Europe/Istanbul", "Europe/Moscow", "Asia/Dubai", "Asia/Kolkata",
-                "Asia/Shanghai", "Asia/Tokyo", "Australia/Sydney"
-        };
         String curTz = TimeZone.getDefault().getID();
         final View tzRow = M3Ui.makeRow(act, "Select time zone", curTz, 0, 0, act.mBold, act.mNorm, true, null);
         tzRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                int sel = 0;
-                String ct = TimeZone.getDefault().getID();
-                for (int i = 0; i < tzs.length; i++) if (tzs[i].equals(ct)) sel = i;
-                M3Dialog.showSingleChoice(act, "Time zone", tzs, sel, act.mStore.accent,
-                        new M3Dialog.OnIndex() {
-                            @Override public void onSelect(int w) {
-                                try {
-                                    ((AlarmManager) act.getSystemService(SettingsActivity.ALARM_SERVICE)).setTimeZone(tzs[w]);
-                                    ((TextView) tzRow.getTag()).setText(tzs[w]);
-                                } catch (Throwable ignored) { act.toast("Needs SET_TIME_ZONE permission"); }
-                            }
-                        });
+                SecuritySystemExtras.showFullTimezoneDialog(act, (TextView) tzRow.getTag());
             }
         });
         man.add(tzRow);
@@ -432,6 +454,11 @@ final class SystemPages {
             }
         });
         apps.add(limRow);
+        apps.add(M3Ui.makeRow(act, "Running services", "On-demand memory & service list",
+                R.drawable.ic_memory, act.mStore.accent, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_RUNNING_SERVICES, true); }
+                }));
         M3Ui.addGroup(content, apps);
     }
 
@@ -558,7 +585,33 @@ final class SystemPages {
         // Device details
         M3Ui.addSectionHeader(act, content, "Device & OS", act.mStore.accent, act.mBold);
         M3Ui.Group dev = new M3Ui.Group(act);
-        dev.add(M3Ui.makeInfoRow(act, "Device name", "Galaxy Mini Plus (GT-S5570I)", act.mBold, act.mNorm));
+        final String curDevName = SettingsStore.getStr(act.getContentResolver(),
+                SettingsStore.KEY_DEVICE_NAME, "Galaxy Mini Plus (GT-S5570I)");
+        final View nameRow = M3Ui.makeRow(act, "Device name", curDevName,
+                R.drawable.ic_about, act.mStore.accent, act.mBold, act.mNorm, true, null);
+        nameRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                M3Dialog.showTextInput(act, "Device name", "Shown on Bluetooth & hotspot",
+                        curDevName, false, "Save", act.mStore.accent, new M3Dialog.OnText() {
+                            @Override public void onSubmit(String nm) {
+                                String t = nm.trim();
+                                if (t.length() == 0) return;
+                                act.mStore.setStr(SettingsStore.KEY_DEVICE_NAME, t);
+                                act.mStore.putGlobalInt("device_name_set", 1);
+                                try {
+                                    Settings.Global.putString(act.getContentResolver(), "device_name", t);
+                                } catch (Throwable ignored) {}
+                                try {
+                                    BluetoothAdapter bt = BluetoothAdapter.getDefaultAdapter();
+                                    if (bt != null) bt.setName(t);
+                                } catch (Throwable ignored) {}
+                                ((TextView) nameRow.getTag()).setText(t);
+                                act.toast("Device name updated");
+                            }
+                        });
+            }
+        });
+        dev.add(nameRow);
         dev.add(M3Ui.makeInfoRow(act, "Android version", "4.4.4 TassVE Mini Pixel", act.mBold, act.mNorm));
         dev.add(M3Ui.makeInfoRow(act, "Platform", "Broadcom BCM21553 · ARMv6 + VFP", act.mBold, act.mNorm));
         dev.add(M3Ui.makeInfoRow(act, "RAM profile", DevicePages.readRamSummary(), act.mBold, act.mNorm));

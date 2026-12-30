@@ -829,6 +829,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     // Live state updates (theme, battery, notifications, QS tiles)
     // ------------------------------------------------------------------
     public void onThemeChanged() {
+        PixelBatteryRenderer.refreshShowPct(mCtx);
+        try {
+            int bId = mCtx.getResources().getIdentifier("battery", "id", mCtx.getPackageName());
+            if (bId != 0 && mStatusBarView != null) {
+                View bv = mStatusBarView.findViewById(bId);
+                if (bv != null) bv.invalidate();
+            }
+        } catch (Throwable ignored) {}
         applyThemeInternal();
     }
 
@@ -840,6 +848,19 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if (lvl >= 0 && scale > 0) mBatteryPct = Math.round(lvl * 100f / scale);
         mBatteryCharging = (st == BatteryManager.BATTERY_STATUS_CHARGING
                 || st == BatteryManager.BATTERY_STATUS_FULL);
+        // Battery Saver schedule (zero polling — runs only on sticky ACTION_BATTERY_CHANGED)
+        try {
+            int sched = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver_sched", 0);
+            int curSaver = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver", 0);
+            boolean autoOff = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver_auto_off", 1) != 0;
+            if (sched > 0 && !mBatteryCharging && mBatteryPct <= sched && curSaver == 0) {
+                Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 1);
+                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.0");
+            } else if (autoOff && mBatteryCharging && mBatteryPct >= 90 && curSaver != 0) {
+                Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 0);
+                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.5");
+            }
+        } catch (Throwable ignored) {}
         updateHeaderDateAndStatus();
         refreshTilesInternal();
     }
@@ -1080,7 +1101,15 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             }
         } else if ("rotate".equals(id)) {
             int cur = Settings.System.getInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, 0);
-            try { Settings.System.putInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, cur == 0 ? 1 : 0); } catch (Throwable ignored) {}
+            boolean next = (cur == 0);
+            try { Settings.System.putInt(mCtx.getContentResolver(), Settings.System.ACCELEROMETER_ROTATION, next ? 1 : 0); } catch (Throwable ignored) {}
+            try {
+                Class<?> sm = Class.forName("android.os.ServiceManager");
+                Object b = sm.getMethod("getService", String.class).invoke(null, "window");
+                Object wm = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, b);
+                if (next) wm.getClass().getMethod("thawRotation").invoke(wm);
+                else wm.getClass().getMethod("freezeRotation", int.class).invoke(wm, -1);
+            } catch (Throwable ignored) {}
         } else if ("bt".equals(id)) {
             showBluetoothQuickDialog();
             return;

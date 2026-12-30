@@ -19,7 +19,7 @@ $GenAssetsPy = Join-Path $ScriptDir 'gen_m4_6b_assets.py'
 
 $meta = @{
     files    = @{ apk = 'TassVEFiles.apk';      maxBytes = 102400; alias = 'tassve_files';    cn = 'TassVE Files' }
-    settings = @{ apk = 'TassVESettings.apk';   maxBytes = 122880; alias = 'tassve_settings'; cn = 'TassVE Settings' }
+    settings = @{ apk = 'TassVESettings.apk';   maxBytes = 262144; alias = 'tassve_settings'; cn = 'TassVE Settings' }
     calc     = @{ apk = 'TassVECalculator.apk'; maxBytes = 102400; alias = 'tassve_calc';     cn = 'TassVE Calculator' }
     clock    = @{ apk = 'TassVEClock.apk';      maxBytes = 122880; alias = 'tassve_clock';    cn = 'TassVE Clock' }
     phone    = @{ apk = 'TassVEPhone.apk';      maxBytes = 122880; alias = 'tassve_phone';    cn = 'TassVE Phone' }

@@ -26,6 +26,11 @@ final class SettingsStore {
     static final String KEY_SB_HIDE = "tassve_sb_hide";
     static final String KEY_ANIM = "tassve_anim_scale";
     static final String KEY_BATTERY_SAVER = "tassve_battery_saver";
+    static final String KEY_SHOW_BATT_PCT = "tassve_show_battery_pct";
+    static final String KEY_BATT_SCHED = "tassve_battery_saver_sched";
+    static final String KEY_BATT_AUTO_OFF = "tassve_battery_saver_auto_off";
+    static final String KEY_DEVICE_NAME = "tassve_device_name";
+    static final String KEY_POWER_DECLINE = "tassve_power_decline";
     static final String KEY_NOTIF_PEEK = "tassve_notif_peek";
     static final String KEY_NOTIF_LOCK = "tassve_notif_lockscreen";
     static final String KEY_NOTIF_LED = "tassve_notif_led";
@@ -184,6 +189,36 @@ final class SettingsStore {
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    boolean setAutoRotate(boolean on) {
+        putSysInt(Settings.System.ACCELEROMETER_ROTATION, on ? 1 : 0);
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
+            if (binder == null) return false;
+            Class<?> stub = Class.forName("android.view.IWindowManager$Stub");
+            Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+            if (wm == null) return false;
+            if (on) {
+                wm.getClass().getMethod("thawRotation").invoke(wm);
+            } else {
+                wm.getClass().getMethod("freezeRotation", int.class).invoke(wm, -1);
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    void setPowerEndsCall(boolean on) {
+        putSysInt(KEY_POWER_DECLINE, on ? 1 : 0);
+        putSecureInt("incall_power_button_behavior", on ? 2 : 1);
+        try {
+            Intent i = new Intent("com.tassve.ACTION_SET_CALL_A11Y");
+            i.putExtra("power_hangup", on);
+            mCtx.sendBroadcast(i);
+        } catch (Throwable ignored) {}
     }
 
     boolean applyFontScale(float scale) {

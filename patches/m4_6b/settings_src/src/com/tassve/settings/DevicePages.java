@@ -328,6 +328,27 @@ final class DevicePages {
         M3Ui.Group stor = new M3Ui.Group(act);
         stor.add(M3Ui.makeInfoRow(act, "App size", fmtBytes(apkBytes), act.mBold, act.mNorm));
         stor.add(M3Ui.makeInfoRow(act, "Data & cache", dataBytes > 0 ? fmtBytes(dataBytes) : "Protected", act.mBold, act.mNorm));
+        if (!isSys) {
+            final boolean onSd = (ai.flags & ApplicationInfo.FLAG_EXTERNAL_STORAGE) != 0;
+            stor.add(M3Ui.makeRow(act, onSd ? "Move to internal storage" : "Move to SD card",
+                    onSd ? "Currently on external storage" : "Free space on /data",
+                    R.drawable.ic_sdcard, act.mStore.accent, act.mBold, act.mNorm, false,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            movePkgStorage(pm, pkg, !onSd, act);
+                        }
+                    }));
+        }
+        boolean notifEn = ExtraDevicePages.isAppNotifEnabled(pkg, ai.uid);
+        stor.add(M3Ui.makeToggleRow(act, "Notifications", notifEn ? "Allowed" : "Muted",
+                R.drawable.ic_notifications, 0xFFF2B8D4, notifEn, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        boolean ok = ExtraDevicePages.setAppNotifEnabled(pkg, ai.uid, on);
+                        if (ok) sub.setText(on ? "Allowed" : "Muted");
+                        else { sw.setChecked(!on, true); act.toast("Permission denied"); }
+                    }
+                }));
         stor.add(M3Ui.makeRow(act, "Clear cache", "Delete temporary files", R.drawable.ic_delete,
                 act.mStore.accent, act.mBold, act.mNorm, false, new View.OnClickListener() {
                     @Override public void onClick(View v) {
@@ -373,6 +394,15 @@ final class DevicePages {
         boolean peek = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_PEEK, 1) != 0;
         boolean lock = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_LOCK, 1) != 0;
         boolean led = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_LED, 1) != 0;
+
+        // App Notifications + Behavior
+        M3Ui.Group appNG = new M3Ui.Group(act);
+        appNG.add(M3Ui.makeRow(act, "App notifications", "Allow or mute alerts per app",
+                R.drawable.ic_notifications, 0xFFF2B8D4, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_APP_NOTIFS, true); }
+                }));
+        M3Ui.addGroup(content, appNG);
 
         M3Ui.addSectionHeader(act, content, "Behavior", act.mStore.accent, act.mBold);
         M3Ui.Group beh = new M3Ui.Group(act);
@@ -541,9 +571,25 @@ final class DevicePages {
         hlp.bottomMargin = 10;
         content.addView(hero, hlp);
 
-        // Battery Saver
+        // Battery Saver & Status bar percentage & Schedule
         boolean saver = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_BATTERY_SAVER, 0) != 0;
+        boolean showPct = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_SHOW_BATT_PCT, 1) != 0;
+        final int[] schedVals = { 0, 10, 15, 20, 25, 30 };
+        final String[] schedLbls = { "Off", "At 10%", "At 15%", "At 20%", "At 25%", "At 30%" };
+        int curSched = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_BATT_SCHED, 0);
+        int sIdx = 0;
+        for (int i = 0; i < schedVals.length; i++) if (schedVals[i] == curSched) sIdx = i;
+        boolean autoOff = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_BATT_AUTO_OFF, 1) != 0;
+
         M3Ui.Group saverG = new M3Ui.Group(act);
+        saverG.add(M3Ui.makeToggleRow(act, "Battery percentage", "Show % inside status bar battery pill",
+                R.drawable.ic_battery, 0xFFA6DA95, showPct, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.setInt(SettingsStore.KEY_SHOW_BATT_PCT, on ? 1 : 0);
+                        act.toast(on ? "Battery % shown" : "Battery % hidden");
+                    }
+                }));
         saverG.add(M3Ui.makeToggleRow(act, "Battery saver", saver ? "Active · animations 0x" : "Limits animations to save power",
                 R.drawable.ic_battery_chg, 0xFFA6DA95, saver, act.mStore, act.mBold, act.mNorm,
                 new M3Ui.OnToggle() {
@@ -553,7 +599,39 @@ final class DevicePages {
                         s.setText(on ? "Active · animations 0x" : "Limits animations to save power");
                     }
                 }));
+        final View schRow = M3Ui.makeRow(act, "Battery saver schedule", schedLbls[sIdx],
+                R.drawable.ic_timer, 0xFFA6DA95, act.mBold, act.mNorm, true, null);
+        final int fSIdx = sIdx;
+        schRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                M3Dialog.showSingleChoice(act, "Turn on automatically", schedLbls, fSIdx, act.mStore.accent,
+                        new M3Dialog.OnIndex() {
+                            @Override public void onSelect(int w) {
+                                act.mStore.setInt(SettingsStore.KEY_BATT_SCHED, schedVals[w]);
+                                ((TextView) schRow.getTag()).setText(schedLbls[w]);
+                                act.toast("Schedule: " + schedLbls[w]);
+                            }
+                        });
+            }
+        });
+        saverG.add(schRow);
+        saverG.add(M3Ui.makeToggleRow(act, "Turn off when charged", "Disable saver above 90% on charger",
+                autoOff, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.setInt(SettingsStore.KEY_BATT_AUTO_OFF, on ? 1 : 0);
+                    }
+                }));
         M3Ui.addGroup(content, saverG);
+
+        // On-demand battery & uptime breakdown (zero background polling)
+        long upMin = android.os.SystemClock.uptimeMillis() / 60000L;
+        long elMin = android.os.SystemClock.elapsedRealtime() / 60000L;
+        long sleepMin = Math.max(0L, elMin - upMin);
+        M3Ui.addSectionHeader(act, content, "Usage breakdown (since boot)", act.mStore.accent, act.mBold);
+        M3Ui.Group useG = new M3Ui.Group(act);
+        useG.add(M3Ui.makeInfoRow(act, "Awake time", upMin + " min active", act.mBold, act.mNorm));
+        useG.add(M3Ui.makeInfoRow(act, "Deep sleep", sleepMin + " min suspended", act.mBold, act.mNorm));
+        M3Ui.addGroup(content, useG);
 
         // Live metrics
         M3Ui.addSectionHeader(act, content, "Battery health & metrics", act.mStore.accent, act.mBold);
@@ -636,6 +714,61 @@ final class DevicePages {
                         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
                         hlp.bottomMargin = 10;
                         host.addView(hero, hlp);
+
+                        // Open in Files / Free up space shortcut
+                        TextView openFiles = M3Ui.makePillBtn(act, "Open in Files · Free up space", true,
+                                act.mStore.accent, act.mStore.accentOn, act.mBold, new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        try {
+                                            Intent fi = new Intent();
+                                            fi.setClassName("com.tassve.files", "com.tassve.files.FilesActivity");
+                                            act.startActivity(fi);
+                                        } catch (Throwable e) { act.toast("Files app unavailable"); }
+                                    }
+                                });
+                        LinearLayout.LayoutParams ofLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30);
+                        ofLp.bottomMargin = 10;
+                        host.addView(openFiles, ofLp);
+
+                        // Category breakdown (MediaStore)
+                        long[] cats = ExtraDevicePages.queryMediaCategories(act);
+                        String[] catNames = { "Images", "Videos", "Audio", "Downloads" };
+                        int[] catCols = { 0xFF8AB4F8, 0xFFC6A0F6, 0xFFF2B8D4, 0xFF7DD9B2 };
+                        M3Ui.addSectionHeader(act, host, "Categories", act.mStore.accent, act.mBold);
+                        M3Ui.Group catG = new M3Ui.Group(act);
+                        for (int ci = 0; ci < 4; ci++) {
+                            catG.add(M3Ui.makeRow(act, catNames[ci], fmtBytes(cats[ci]),
+                                    R.drawable.ic_storage, catCols[ci], act.mBold, act.mNorm, false, null));
+                        }
+                        M3Ui.addGroup(host, catG);
+
+                        // SD Card Mount / Unmount / Format
+                        final String sdPath = Environment.getExternalStorageDirectory().getAbsolutePath();
+                        String sdState = Environment.getExternalStorageState();
+                        boolean mounted = Environment.MEDIA_MOUNTED.equals(sdState);
+                        M3Ui.addSectionHeader(act, host, "SD card", act.mStore.accent, act.mBold);
+                        M3Ui.Group sdG = new M3Ui.Group(act);
+                        sdG.add(M3Ui.makeRow(act, mounted ? "Unmount SD card" : "Mount SD card",
+                                "State: " + sdState, R.drawable.ic_sdcard, 0xFFF5C36B, act.mBold, act.mNorm, false,
+                                new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        ExtraDevicePages.mountVolume(sdPath, !Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState()), false, act);
+                                    }
+                                }));
+                        sdG.add(M3Ui.makeRow(act, "Format SD card", "Erase all files on external storage",
+                                R.drawable.ic_delete, M3Ui.DANGER, act.mBold, act.mNorm, false,
+                                new View.OnClickListener() {
+                                    @Override public void onClick(View v) {
+                                        M3Dialog.showConfirm(act, "Format SD card?",
+                                                "All photos, music, and files on the SD card will be erased.",
+                                                "Format", M3Ui.DANGER, new M3Dialog.OnConfirm() {
+                                                    @Override public void onConfirm() {
+                                                        ExtraDevicePages.mountVolume(sdPath, false, true, act);
+                                                    }
+                                                });
+                                    }
+                                }));
+                        M3Ui.addGroup(host, sdG);
 
                         // Tappable breakdown
                         M3Ui.addSectionHeader(act, host, "Partitions", act.mStore.accent, act.mBold);
@@ -784,6 +917,18 @@ final class DevicePages {
             Method m = pm.getClass().getMethod("freeStorageAndNotify", long.class, obs);
             m.invoke(pm, Long.MAX_VALUE, null);
         } catch (Throwable ignored) {}
+    }
+
+    private static void movePkgStorage(PackageManager pm, String pkg, boolean toSd, SettingsActivity act) {
+        try {
+            int flag = toSd ? 2 : 1; // MOVE_EXTERNAL_MEDIA=2, MOVE_INTERNAL=1
+            Class<?> obs = Class.forName("android.content.pm.IPackageMoveObserver");
+            Method m = pm.getClass().getMethod("movePackage", String.class, obs, int.class);
+            m.invoke(pm, pkg, null, flag);
+            act.toast(toSd ? "Moving to SD card..." : "Moving to internal storage...");
+        } catch (Throwable e) {
+            act.toast("Move unavailable for this app");
+        }
     }
 
     private static long dirSizeFast(File dir, int depth) {

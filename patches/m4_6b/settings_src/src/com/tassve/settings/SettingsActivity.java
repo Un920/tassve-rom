@@ -143,6 +143,16 @@ public final class SettingsActivity extends Activity {
             target = SearchIndex.PAGE_NET;
         } else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(act)) {
             target = SearchIndex.PAGE_BT;
+        } else if ("android.settings.VPN_SETTINGS".equals(act) || "android.net.vpn.SETTINGS".equals(act)) {
+            target = SearchIndex.PAGE_VPN;
+        } else if ("android.settings.APN_SETTINGS".equals(act)) {
+            target = SearchIndex.PAGE_APN;
+        } else if (Settings.ACTION_LOCATION_SOURCE_SETTINGS.equals(act)) {
+            target = SearchIndex.PAGE_LOCATION;
+        } else if (Settings.ACTION_ACCESSIBILITY_SETTINGS.equals(act)) {
+            target = SearchIndex.PAGE_ACCESSIBILITY;
+        } else if ("android.settings.MANAGE_DEFAULT_APPS_SETTINGS".equals(act)) {
+            target = SearchIndex.PAGE_DEFAULT_APPS;
         } else if (Settings.ACTION_DISPLAY_SETTINGS.equals(act)) {
             target = SearchIndex.PAGE_DISPLAY;
         } else if (Settings.ACTION_SOUND_SETTINGS.equals(act)) {
@@ -482,6 +492,17 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_DEVELOPER: SystemPages.renderDeveloper(this, mContent); break;
             case SearchIndex.PAGE_RESET: SystemPages.renderReset(this, mContent); break;
             case SearchIndex.PAGE_ABOUT: SystemPages.renderAbout(this, mContent); break;
+            case SearchIndex.PAGE_LOCATION: LocationA11yPages.renderLocation(this, mContent); break;
+            case SearchIndex.PAGE_ACCESSIBILITY: LocationA11yPages.renderAccessibility(this, mContent); break;
+            case SearchIndex.PAGE_DEVICE_CARE: ExtraDevicePages.renderDeviceCare(this, mContent); break;
+            case SearchIndex.PAGE_VPN: ConnectivityPages.renderVpn(this, mContent); break;
+            case SearchIndex.PAGE_APN: ConnectivityPages.renderApn(this, mContent); break;
+            case SearchIndex.PAGE_WIFI_DIRECT: ConnectivityPages.renderWifiDirect(this, mContent); break;
+            case SearchIndex.PAGE_DEFAULT_APPS: ExtraDevicePages.renderDefaultApps(this, mContent); break;
+            case SearchIndex.PAGE_APP_NOTIFS: ExtraDevicePages.renderAppNotifs(this, mContent); break;
+            case SearchIndex.PAGE_RUNNING_SERVICES: ExtraDevicePages.renderRunningServices(this, mContent); break;
+            case SearchIndex.PAGE_DICTIONARY: SecuritySystemExtras.renderDictionary(this, mContent); break;
+            case SearchIndex.PAGE_SCREEN_LOCK: SecuritySystemExtras.renderScreenLock(this, mContent); break;
         }
         if (resetScroll) mScroll.scrollTo(0, 0);
     }
@@ -506,6 +527,17 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_DEVELOPER: return "Developer options";
             case SearchIndex.PAGE_RESET: return "Reset options";
             case SearchIndex.PAGE_ABOUT: return "About phone";
+            case SearchIndex.PAGE_LOCATION: return "Location";
+            case SearchIndex.PAGE_ACCESSIBILITY: return "Accessibility";
+            case SearchIndex.PAGE_DEVICE_CARE: return "Device care";
+            case SearchIndex.PAGE_VPN: return "VPN";
+            case SearchIndex.PAGE_APN: return "Access Point Names";
+            case SearchIndex.PAGE_WIFI_DIRECT: return "Wi-Fi Direct";
+            case SearchIndex.PAGE_DEFAULT_APPS: return "Default apps";
+            case SearchIndex.PAGE_APP_NOTIFS: return "App notifications";
+            case SearchIndex.PAGE_RUNNING_SERVICES: return "Running services";
+            case SearchIndex.PAGE_DICTIONARY: return "Personal dictionary";
+            case SearchIndex.PAGE_SCREEN_LOCK: return "Screen lock";
             default: return "Settings";
         }
     }
@@ -519,28 +551,32 @@ public final class SettingsActivity extends Activity {
 
         // Group 2: Apps & Notifications
         M3Ui.Group g2 = new M3Ui.Group(this);
-        g2.add(catRow("Apps", "Permissions, app info, cache", R.drawable.ic_apps, C_APPS, SearchIndex.PAGE_APPS));
-        g2.add(catRow("Notifications", "QS tiles, status bar icons", R.drawable.ic_notifications, C_NOTIF, SearchIndex.PAGE_NOTIF));
+        g2.add(catRow("Apps", "Default apps, permissions, cache", R.drawable.ic_apps, C_APPS, SearchIndex.PAGE_APPS));
+        g2.add(catRow("Default apps", "Home, SMS, phone, browser", R.drawable.ic_default_apps, C_APPS, SearchIndex.PAGE_DEFAULT_APPS));
+        g2.add(catRow("Notifications", "App alerts, QS tiles, status bar", R.drawable.ic_notifications, C_NOTIF, SearchIndex.PAGE_NOTIF));
         M3Ui.addGroup(mContent, g2);
 
-        // Group 3: Power & Storage
+        // Group 3: Device care, Battery & Storage
         M3Ui.Group g3 = new M3Ui.Group(this);
-        g3.add(catRow("Battery", batteryPct() + "% · health good", R.drawable.ic_battery, C_BATT, SearchIndex.PAGE_BATTERY));
+        g3.add(catRow("Device care", "Battery, RAM, storage cleanup", R.drawable.ic_device_care, C_BATT, SearchIndex.PAGE_DEVICE_CARE));
+        g3.add(catRow("Battery", batteryPct() + "% · schedule & usage", R.drawable.ic_battery, C_BATT, SearchIndex.PAGE_BATTERY));
         g3.add(catRow("Storage", storageShortSummary(), R.drawable.ic_storage, C_STOR, SearchIndex.PAGE_STORAGE));
         M3Ui.addGroup(mContent, g3);
 
         // Group 4: Personalization & Media
         M3Ui.Group g4 = new M3Ui.Group(this);
-        g4.add(catRow("Sound & vibration", "Volumes, ringtones, haptics", R.drawable.ic_volume, C_SOUND, SearchIndex.PAGE_SOUND));
-        g4.add(catRow("Display", "Brightness, font, lockscreen", R.drawable.ic_display, C_DISP, SearchIndex.PAGE_DISPLAY));
+        g4.add(catRow("Sound & vibration", "Volumes, ringtones, alarm", R.drawable.ic_volume, C_SOUND, SearchIndex.PAGE_SOUND));
+        g4.add(catRow("Display", "Brightness, font, wake, lockscreen", R.drawable.ic_display, C_DISP, SearchIndex.PAGE_DISPLAY));
         g4.add(catRow("Wallpaper & style", "Colors, icons, blur", R.drawable.ic_palette, mStore.accent, SearchIndex.PAGE_STYLE));
         M3Ui.addGroup(mContent, g4);
 
-        // Group 5: Security, System & About
+        // Group 5: Security, Location, Accessibility, System & About
         M3Ui.Group g5 = new M3Ui.Group(this);
-        g5.add(catRow("Security", "Screen lock, unknown sources", R.drawable.ic_security, C_SEC, SearchIndex.PAGE_SECURITY));
-        g5.add(catRow("System", "Languages, date, developer", R.drawable.ic_settings, C_SYS, SearchIndex.PAGE_SYSTEM));
-        g5.add(catRow("About phone", "GT-S5570I · Android 4.4.4", R.drawable.ic_about, C_ABOUT, SearchIndex.PAGE_ABOUT));
+        g5.add(catRow("Security", "PIN, pattern, password, auto-lock", R.drawable.ic_security, C_SEC, SearchIndex.PAGE_SECURITY));
+        g5.add(catRow("Location", "GPS, accuracy mode, assisted GPS", R.drawable.ic_location, C_BT, SearchIndex.PAGE_LOCATION));
+        g5.add(catRow("Accessibility", "Touch delay, services, balance", R.drawable.ic_accessibility, C_NET, SearchIndex.PAGE_ACCESSIBILITY));
+        g5.add(catRow("System", "Languages, keyboards, date, dev", R.drawable.ic_settings, C_SYS, SearchIndex.PAGE_SYSTEM));
+        g5.add(catRow("About phone", "Device name · GT-S5570I", R.drawable.ic_about, C_ABOUT, SearchIndex.PAGE_ABOUT));
         M3Ui.addGroup(mContent, g5);
     }
 
@@ -593,6 +629,23 @@ public final class SettingsActivity extends Activity {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (imm != null && mSearchInput != null) imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
         } catch (Throwable ignored) {}
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req == 902 && res == RESULT_OK && data != null && data.getData() != null) {
+            try {
+                Intent share = new Intent(Intent.ACTION_SEND);
+                share.setType("*/*");
+                share.setPackage("com.android.bluetooth");
+                share.putExtra(Intent.EXTRA_STREAM, data.getData());
+                share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                startActivity(share);
+            } catch (Throwable e) {
+                toast("Bluetooth send unavailable");
+            }
+        }
     }
 
     void toast(String s) {

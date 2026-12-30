@@ -224,8 +224,98 @@ final class NetworkPages {
                         }
                     }
                 }));
-        modes.add(M3Ui.makeInfoRow(act, "USB tethering", usbTetherStatus(act, cm), act.mBold, act.mNorm));
+        modes.add(M3Ui.makeRow(act, "Configure hotspot", "SSID, WPA2 password, security",
+                R.drawable.ic_hotspot, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { ConnectivityPages.showHotspotConfigDialog(act, wm); }
+                }));
+        boolean usbTeth = !"Not active".equals(usbTetherStatus(act, cm));
+        modes.add(M3Ui.makeToggleRow(act, "USB tethering", usbTetherStatus(act, cm),
+                R.drawable.ic_usb, C_NET, usbTeth, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        boolean ok = ConnectivityPages.setUsbTethering(cm, on);
+                        if (!ok) {
+                            sw.setChecked(!on, true);
+                            act.toast("Connect USB cable to tether");
+                        } else {
+                            sub.setText(usbTetherStatus(act, cm));
+                        }
+                    }
+                }));
+        modes.add(M3Ui.makeRow(act, "Bluetooth tethering", "Share internet via Bluetooth PAN",
+                R.drawable.ic_bt, C_BT, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        M3Dialog.showConfirm(act, "Bluetooth tethering", "Enable Bluetooth PAN internet sharing?",
+                                "Enable", act.mStore.accent, new M3Dialog.OnConfirm() {
+                                    @Override public void onConfirm() { ConnectivityPages.setBluetoothTethering(act, true); }
+                                });
+                    }
+                }));
         M3Ui.addGroup(content, modes);
+
+        // 5. Advanced: VPN, APN, Network operators, Wi-Fi prefs & Wi-Fi Direct
+        M3Ui.addSectionHeader(act, content, "Advanced network", act.mStore.accent, act.mBold);
+        M3Ui.Group adv = new M3Ui.Group(act);
+        boolean pubNotif = SettingsStore.getGlobalInt(act.getContentResolver(), "wifi_networks_available_notification_on", 0) != 0;
+        adv.add(M3Ui.makeToggleRow(act, "Notify for public networks", "Alert when open Wi-Fi is available",
+                R.drawable.ic_wifi, C_NET, pubNotif, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        act.mStore.putGlobalInt("wifi_networks_available_notification_on", on ? 1 : 0);
+                    }
+                }));
+        adv.add(M3Ui.makeRow(act, "Add hidden network", "Connect by SSID, security & password",
+                R.drawable.ic_wifi_lock, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        M3Dialog.showTextInput(act, "Hidden network SSID", "Exact network name", "", false, "Next",
+                                act.mStore.accent, new M3Dialog.OnText() {
+                                    @Override public void onSubmit(final String ssid) {
+                                        if (ssid.trim().length() == 0) return;
+                                        M3Dialog.showTextInput(act, "Password (" + ssid.trim() + ")", "Empty = Open", "", true, "Save",
+                                                act.mStore.accent, new M3Dialog.OnText() {
+                                                    @Override public void onSubmit(String pwd) {
+                                                        if (wm == null) return;
+                                                        WifiConfiguration wc = new WifiConfiguration();
+                                                        wc.SSID = "\"" + ssid.trim() + "\"";
+                                                        wc.hiddenSSID = true;
+                                                        if (pwd.length() > 0) wc.preSharedKey = "\"" + pwd + "\"";
+                                                        else wc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+                                                        try {
+                                                            int id = wm.addNetwork(wc);
+                                                            if (id >= 0) { wm.enableNetwork(id, true); wm.saveConfiguration(); act.toast("Added " + ssid.trim()); }
+                                                            else act.toast("Could not add network");
+                                                        } catch (Throwable ignored) { act.toast("Wi-Fi unavailable"); }
+                                                    }
+                                                });
+                                    }
+                                });
+                    }
+                }));
+        adv.add(M3Ui.makeRow(act, "Wi-Fi Direct", "Peer-to-peer Wi-Fi device discovery",
+                R.drawable.ic_wifi, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_WIFI_DIRECT, true); }
+                }));
+        adv.add(M3Ui.makeRow(act, "Access Point Names (APN)", "Mobile carrier data & MMS settings",
+                R.drawable.ic_sim, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_APN, true); }
+                }));
+        adv.add(M3Ui.makeRow(act, "Network operators", "Choose mobile carrier",
+                R.drawable.ic_cell, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try {
+                            Intent i = new Intent();
+                            i.setClassName("com.android.phone", "com.android.phone.NetworkSetting");
+                            act.startActivity(i);
+                        } catch (Throwable e) {
+                            act.toast("No mobile radio / carrier menu available");
+                        }
+                    }
+                }));
+        adv.add(M3Ui.makeRow(act, "VPN", "PPTP, L2TP/IPSec profiles",
+                R.drawable.ic_vpn, C_NET, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_VPN, true); }
+                }));
+        M3Ui.addGroup(content, adv);
     }
 
     private static void showWifiDialog(final SettingsActivity act, final WifiManager wm,
@@ -382,7 +472,55 @@ final class NetworkPages {
             M3Ui.addGroup(content, avail);
         }
 
-        // USB connection status
+        // Bluetooth rename, discoverable, send & receive files
+        M3Ui.addSectionHeader(act, content, "Bluetooth sharing & device", act.mStore.accent, act.mBold);
+        M3Ui.Group btMore = new M3Ui.Group(act);
+        btMore.add(M3Ui.makeRow(act, "Rename this device", bt != null ? bt.getName() : SettingsStore.getStr(act.getContentResolver(), SettingsStore.KEY_DEVICE_NAME, "GT-S5570I"),
+                R.drawable.ic_about, C_BT, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        String cur = bt != null && bt.getName() != null ? bt.getName() : "GT-S5570I";
+                        M3Dialog.showTextInput(act, "Device name", "Bluetooth name", cur, false, "Save",
+                                act.mStore.accent, new M3Dialog.OnText() {
+                                    @Override public void onSubmit(String nm) {
+                                        if (nm.trim().length() == 0) return;
+                                        act.mStore.setStr(SettingsStore.KEY_DEVICE_NAME, nm.trim());
+                                        act.mStore.putGlobalInt("device_name_set", 1);
+                                        if (bt != null) try { bt.setName(nm.trim()); } catch (Throwable ignored) {}
+                                        act.toast("Renamed to " + nm.trim());
+                                        act.renderKeepScroll();
+                                    }
+                                });
+                    }
+                }));
+        btMore.add(M3Ui.makeRow(act, "Make discoverable", "Visible to nearby devices (2 min)",
+                R.drawable.ic_bt, C_BT, act.mBold, act.mNorm, false, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        if (bt == null) { act.toast("Bluetooth unavailable"); return; }
+                        try {
+                            Intent di = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+                            di.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
+                            act.startActivity(di);
+                        } catch (Throwable ignored) { act.toast("Bluetooth unavailable"); }
+                    }
+                }));
+        btMore.add(M3Ui.makeRow(act, "Send file via Bluetooth", "Pick a file to share",
+                R.drawable.ic_send_file, C_BT, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try {
+                            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                            i.addCategory(Intent.CATEGORY_OPENABLE);
+                            i.setType("*/*");
+                            act.startActivityForResult(i, 902);
+                        } catch (Throwable e) { act.toast("File picker unavailable"); }
+                    }
+                }));
+        btMore.add(M3Ui.makeRow(act, "Received files", "View /sdcard/bluetooth",
+                R.drawable.ic_storage, C_BT, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { ConnectivityPages.showReceivedBtFiles(act); }
+                }));
+        M3Ui.addGroup(content, btMore);
+
+        // USB connection status & mode selector
         M3Ui.addSectionHeader(act, content, "USB connection", act.mStore.accent, act.mBold);
         Intent bi = act.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         int plugged = bi != null ? bi.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) : 0;
@@ -390,8 +528,10 @@ final class NetworkPages {
         String usbLabel = plugged == BatteryManager.BATTERY_PLUGGED_USB ? "Connected (USB)"
                 : (plugged == BatteryManager.BATTERY_PLUGGED_AC ? "Connected (AC charger)" : "Not connected");
         M3Ui.Group usb = new M3Ui.Group(act);
-        usb.add(M3Ui.makeRow(act, "USB status", usbLabel + " · mode: " + usbState,
-                R.drawable.ic_usb, C_BT, act.mBold, act.mNorm, false, null));
+        usb.add(M3Ui.makeRow(act, "USB mode", usbLabel + " · " + usbState,
+                R.drawable.ic_usb, C_BT, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { ConnectivityPages.showUsbModeDialog(act); }
+                }));
         M3Ui.addGroup(content, usb);
     }
 
