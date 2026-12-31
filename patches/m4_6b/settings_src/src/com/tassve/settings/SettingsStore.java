@@ -58,7 +58,8 @@ final class SettingsStore {
     String lockOwner = "";
     String qsTiles = DEFAULT_QS;
     String sbHide = "";
-    float animScale = 0.5f;
+    float animScale = 1.0f;
+    static volatile long sSelfRotateTs = 0L;
 
     private final Context mCtx;
 
@@ -87,11 +88,10 @@ final class SettingsStore {
         sbHide = getStr(cr, KEY_SB_HIDE, "");
         try {
             animScale = Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE,
-                    Float.parseFloat(getStr(cr, KEY_ANIM, "0.5")));
+                    Float.parseFloat(getStr(cr, KEY_ANIM, "1.0")));
         } catch (Throwable ignored) {
-            animScale = 0.5f;
+            animScale = 1.0f;
         }
-        applyInProcessDurationScale(animScale);
         if (extra != null) {
             String ea = extra.getStringExtra("accent_color");
             String eo = extra.getStringExtra("accent_on_color");
@@ -104,6 +104,7 @@ final class SettingsStore {
             if (extra.hasExtra("blur_tint")) blurTint = extra.getIntExtra("blur_tint", blurTint);
             if (extra.hasExtra("anim_scale")) animScale = extra.getFloatExtra("anim_scale", animScale);
         }
+        applyInProcessDurationScale(animScale);
         accent = parseColor(accentHex, 0xFFD0BCFF);
         accentOn = parseColor(accentOnHex, 0xFF381E72);
     }
@@ -204,22 +205,25 @@ final class SettingsStore {
 
     void setBatterySaver(boolean on) {
         if (on) {
-            float cur = getAnimScale(2);
-            if (cur > 0.26f) putSysStr("tassve_anim_scale_prev", formatScale(cur));
+            float curW = getAnimScale(0);
+            float curA = getAnimScale(2);
+            if (curW > 0.05f) putSysStr("tassve_anim_scale_prev", formatScale(curW));
+            else if (curA > 0.05f) putSysStr("tassve_anim_scale_prev", formatScale(curA));
+            float keepA = curA > 0.05f ? curA : 1.0f;
             putSysInt(KEY_BATTERY_SAVER, 1);
-            // Keep animator at 0.25f so M3 switches & pill feedback stay smooth while heavy window/transition anims stop
-            animScale = 0.25f;
-            putSysStr(KEY_ANIM, "0.25");
+            // Keep animator duration scale intact so M3 switches & pill feedback stay smooth while heavy window/transition anims stop
+            animScale = keepA;
+            putSysStr(KEY_ANIM, formatScale(keepA));
             putGlobalFloat(Settings.Global.WINDOW_ANIMATION_SCALE, 0.0f);
             putGlobalFloat(Settings.Global.TRANSITION_ANIMATION_SCALE, 0.0f);
-            putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 0.25f);
-            applyLiveAnimScales(0.0f, 0.0f, 0.25f);
+            putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, keepA);
+            applyLiveAnimScales(0.0f, 0.0f, keepA);
         } else {
-            float prev = 0.5f;
+            float prev = 1.0f;
             try {
-                prev = Float.parseFloat(getStr(cr(), "tassve_anim_scale_prev", "0.5"));
+                prev = Float.parseFloat(getStr(cr(), "tassve_anim_scale_prev", "1.0"));
             } catch (Throwable ignored) {}
-            if (prev <= 0.26f) prev = 0.5f;
+            if (prev <= 0.05f) prev = 1.0f;
             putSysInt(KEY_BATTERY_SAVER, 0);
             animScale = prev;
             putSysStr(KEY_ANIM, formatScale(prev));
@@ -232,6 +236,7 @@ final class SettingsStore {
     }
 
     boolean setAutoRotate(boolean on) {
+        sSelfRotateTs = android.os.SystemClock.uptimeMillis();
         putSysInt(Settings.System.ACCELEROMETER_ROTATION, on ? 1 : 0);
         boolean ok = false;
         try {
@@ -339,7 +344,7 @@ final class SettingsStore {
 
     long animMs(long baseMs) {
         if (animScale <= 0.01f) return 0L;
-        return Math.max(100L, Math.round(baseMs * Math.min(2.0f, Math.max(0.45f, animScale + 0.35f))));
+        return baseMs;
     }
 
     void resetDefaults() {
@@ -356,7 +361,7 @@ final class SettingsStore {
         putSysStr(KEY_QS_TILES, DEFAULT_QS);
         putSysStr(KEY_SB_HIDE, "");
         putSysInt(KEY_BATTERY_SAVER, 0);
-        setAnim(0.5f);
+        setAnim(1.0f);
         reload(null);
         broadcast();
     }

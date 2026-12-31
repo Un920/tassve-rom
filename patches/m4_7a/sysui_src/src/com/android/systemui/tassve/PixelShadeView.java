@@ -882,6 +882,13 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     public void onThemeChanged() {
         PixelBatteryRenderer.refreshShowPct(mCtx);
         try {
+            float a = Settings.Global.getFloat(mCtx.getContentResolver(),
+                    Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f);
+            Class.forName("android.animation.ValueAnimator")
+                    .getMethod("setDurationScale", float.class)
+                    .invoke(null, Math.max(0.0f, a));
+        } catch (Throwable ignored) {}
+        try {
             int bId = mCtx.getResources().getIdentifier("battery", "id", mCtx.getPackageName());
             if (bId != 0 && mStatusBarView != null) {
                 View bv = mStatusBarView.findViewById(bId);
@@ -905,20 +912,32 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             int curSaver = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver", 0);
             boolean autoOff = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver_auto_off", 1) != 0;
             if (sched > 0 && !mBatteryCharging && mBatteryPct <= sched && curSaver == 0) {
+                float curW = Settings.Global.getFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, 1.0f);
+                float curA = Settings.Global.getFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1.0f);
+                if (curW > 0.05f) {
+                    Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale_prev", String.valueOf(curW));
+                }
+                float keepA = curA > 0.05f ? curA : 1.0f;
                 Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 1);
-                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.25");
+                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", String.valueOf(keepA));
                 Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, 0.0f);
                 Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, 0.0f);
-                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0.25f);
-                applySafeAnimScales(0.0f, 0.0f, 0.25f);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, keepA);
+                applySafeAnimScales(0.0f, 0.0f, keepA);
                 mCtx.sendBroadcast(new Intent("com.tassve.ACTION_THEME_CHANGED"));
             } else if (autoOff && mBatteryCharging && mBatteryPct >= 90 && curSaver != 0) {
+                float prev = 1.0f;
+                try {
+                    String ps = Settings.System.getString(mCtx.getContentResolver(), "tassve_anim_scale_prev");
+                    if (ps != null && ps.trim().length() > 0) prev = Float.parseFloat(ps.trim());
+                } catch (Throwable ignored) {}
+                if (prev <= 0.05f) prev = 1.0f;
                 Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 0);
-                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.5");
-                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, 0.5f);
-                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, 0.5f);
-                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0.5f);
-                applySafeAnimScales(0.5f, 0.5f, 0.5f);
+                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", String.valueOf(prev));
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, prev);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, prev);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, prev);
+                applySafeAnimScales(prev, prev, prev);
                 mCtx.sendBroadcast(new Intent("com.tassve.ACTION_THEME_CHANGED"));
             }
         } catch (Throwable ignored) {}

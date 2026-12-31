@@ -50,8 +50,11 @@ final class LocationA11yPages {
                         int next = checked ? Settings.Secure.LOCATION_MODE_HIGH_ACCURACY
                                 : Settings.Secure.LOCATION_MODE_OFF;
                         act.mStore.putSecureInt(Settings.Secure.LOCATION_MODE, next);
+                        sub.setText(checked ? modeLabel(next) : "Off");
                         act.toast(checked ? "Location enabled" : "Location off");
-                        act.renderKeepScroll();
+                        sw.postDelayed(new Runnable() {
+                            @Override public void run() { act.renderKeepScroll(); }
+                        }, 340L);
                     }
                 }));
         M3Ui.addGroup(content, master);

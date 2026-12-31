@@ -287,16 +287,21 @@ final class ExtraDevicePages {
         @Override protected void onAttachedToWindow() {
             super.onAttachedToWindow();
             if (mDur > 0L) {
-                android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, mScore * 3.6f);
-                va.setDuration(mDur);
-                va.setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f));
-                va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
-                        mSweep = (Float) a.getAnimatedValue();
-                        invalidate();
+                mSweep = 0f;
+                post(new Runnable() {
+                    @Override public void run() {
+                        android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, mScore * 3.6f);
+                        va.setDuration(mDur);
+                        va.setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f));
+                        va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                            @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                                mSweep = (Float) a.getAnimatedValue();
+                                invalidate();
+                            }
+                        });
+                        va.start();
                     }
                 });
-                va.start();
             }
         }
 

@@ -278,7 +278,7 @@ final class M3Ui {
     }
 
     static View makeToggleRow(Context ctx, String title, String sub, int iconRes, int iconCol,
-                              boolean checked, SettingsStore store, Typeface bold, Typeface norm,
+                              boolean checked, final SettingsStore store, Typeface bold, Typeface norm,
                               final OnToggle cb) {
         LinearLayout r = new LinearLayout(ctx);
         r.setOrientation(LinearLayout.HORIZONTAL);
@@ -315,13 +315,14 @@ final class M3Ui {
         r.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         final M3Switch sw = new M3Switch(ctx, checked, store.accent, store.accentOn);
-        sw.setAnimDuration(store.animMs(220L));
+        sw.setAnimDuration(store.animMs(260L));
         r.addView(sw, new LinearLayout.LayoutParams(36, 21));
         r.setTag(sw);
 
         r.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean next = !sw.isChecked();
+                sw.setAnimDuration(store.animMs(260L));
                 sw.setChecked(next, true);
                 if (cb != null) cb.onToggle(next, t2, sw);
             }

@@ -110,6 +110,7 @@ public final class SettingsActivity extends Activity {
             } else if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(act)) {
                 if (mPage == SearchIndex.PAGE_BT || mPage == SearchIndex.PAGE_BT_DETAIL) renderKeepScroll();
             } else if ("com.tassve.ACTION_QS_SYNC".equals(act)) {
+                if (android.os.SystemClock.uptimeMillis() - SettingsStore.sSelfRotateTs < 700L) return;
                 if (mPage == SearchIndex.PAGE_ACCESSIBILITY || mPage == SearchIndex.PAGE_DISPLAY) renderKeepScroll();
             }
         }
@@ -229,6 +230,7 @@ public final class SettingsActivity extends Activity {
         if (mRotateObs == null) {
             mRotateObs = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
                 @Override public void onChange(boolean selfChange) {
+                    if (android.os.SystemClock.uptimeMillis() - SettingsStore.sSelfRotateTs < 700L) return;
                     if (mPage == SearchIndex.PAGE_ACCESSIBILITY || mPage == SearchIndex.PAGE_DISPLAY) renderKeepScroll();
                 }
             };
@@ -302,18 +304,33 @@ public final class SettingsActivity extends Activity {
 
     private void animateNavigate(boolean forward) {
         render(true);
-        long dur = mStore.animMs(220L);
-        if (dur <= 0L) return;
-        float startX = forward ? 30f : -30f;
-        Interpolator interp = new DecelerateInterpolator(2.2f);
+        final long dur = mStore.animMs(280L);
         mContent.animate().cancel();
-        mContent.setTranslationX(startX);
-        mContent.setAlpha(0f);
-        mContent.animate().translationX(0f).alpha(1f).setDuration(dur).setInterpolator(interp).start();
         mCompactTitle.animate().cancel();
-        mCompactTitle.setTranslationX(startX * 0.4f);
-        mCompactTitle.setAlpha(0f);
-        mCompactTitle.animate().translationX(0f).alpha(1f).setDuration(Math.max(80L, dur - 20L)).setInterpolator(interp).start();
+        if (dur <= 0L) {
+            mContent.setTranslationX(0f);
+            mContent.setAlpha(1f);
+            mCompactTitle.setTranslationX(0f);
+            mCompactTitle.setAlpha(1f);
+            return;
+        }
+        final float startX = forward ? 64f : -64f;
+        final Interpolator interp = new DecelerateInterpolator(2.4f);
+        mContent.setTranslationX(startX);
+        mContent.setAlpha(0.18f);
+        mCompactTitle.setTranslationX(startX * 0.45f);
+        mCompactTitle.setAlpha(0.18f);
+        final ViewTreeObserver vto = mContent.getViewTreeObserver();
+        vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                ViewTreeObserver cur = mContent.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                mContent.animate().translationX(0f).alpha(1f).setDuration(dur).setInterpolator(interp).start();
+                mCompactTitle.animate().translationX(0f).alpha(1f)
+                        .setDuration(Math.max(120L, dur - 30L)).setInterpolator(interp).start();
+                return true;
+            }
+        });
     }
 
     private void buildShell() {

@@ -28,8 +28,9 @@ final class M3Switch extends View {
     private float mProgress;
     private int mAccent;
     private int mAccentOn;
-    private long mDurMs = 220L;
+    private long mDurMs = 260L;
     private ValueAnimator mAnim;
+    private Runnable mPendingStart;
 
     M3Switch(Context ctx, boolean checked, int accent, int accentOn) {
         super(ctx);
@@ -55,23 +56,40 @@ final class M3Switch extends View {
     void setChecked(boolean checked, boolean animate) {
         if (mChecked == checked) return;
         mChecked = checked;
+        if (mPendingStart != null) { removeCallbacks(mPendingStart); mPendingStart = null; }
         if (mAnim != null) { mAnim.cancel(); mAnim = null; }
-        float target = checked ? 1f : 0f;
+        final float target = checked ? 1f : 0f;
         if (!animate || mDurMs <= 0L || getWidth() == 0) {
             mProgress = target;
             invalidate();
             return;
         }
-        mAnim = ValueAnimator.ofFloat(mProgress, target);
-        mAnim.setDuration(mDurMs);
-        mAnim.setInterpolator(checked ? new OvershootInterpolator(1.05f) : new DecelerateInterpolator(1.8f));
-        mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-            @Override public void onAnimationUpdate(ValueAnimator va) {
-                mProgress = (Float) va.getAnimatedValue();
-                invalidate();
+        final boolean toChecked = checked;
+        final long dur = mDurMs;
+        mPendingStart = new Runnable() {
+            @Override public void run() {
+                mPendingStart = null;
+                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                mAnim = ValueAnimator.ofFloat(mProgress, target);
+                mAnim.setDuration(dur);
+                mAnim.setInterpolator(toChecked ? new OvershootInterpolator(1.05f) : new DecelerateInterpolator(1.8f));
+                mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(ValueAnimator va) {
+                        mProgress = (Float) va.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                mAnim.start();
             }
-        });
-        mAnim.start();
+        };
+        post(mPendingStart);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        if (mPendingStart != null) { removeCallbacks(mPendingStart); mPendingStart = null; }
+        if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+        super.onDetachedFromWindow();
     }
 
     @Override
