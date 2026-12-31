@@ -1,7 +1,6 @@
 package com.tassve.launcher;
 
 import android.content.BroadcastReceiver;
-import android.content.ContentUris;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -9,7 +8,6 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.Typeface;
-import android.net.Uri;
 import android.os.BatteryManager;
 import android.provider.AlarmClock;
 import android.provider.Settings;
@@ -85,7 +83,7 @@ final class PixelWidgetHost extends LinearLayout {
         mGlanceView.setOnClickListener(new OnClickListener() {
             @Override
             public void onClick(View v) {
-                openCalendarOrClock();
+                openDateSettingsOrClock();
             }
         });
         mGlanceView.setOnLongClickListener(new OnLongClickListener() {
@@ -266,11 +264,9 @@ final class PixelWidgetHost extends LinearLayout {
         }
     }
 
-    private void openCalendarOrClock() {
+    private void openDateSettingsOrClock() {
         try {
-            Uri.Builder builder = Uri.parse("content://com.android.calendar/time").buildUpon();
-            ContentUris.appendId(builder, System.currentTimeMillis());
-            Intent i = new Intent(Intent.ACTION_VIEW, builder.build());
+            Intent i = new Intent(Settings.ACTION_DATE_SETTINGS);
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             mContext.startActivity(i);
             return;

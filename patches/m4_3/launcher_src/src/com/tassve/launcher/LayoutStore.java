@@ -256,7 +256,6 @@ final class LayoutStore {
                 byPkg.get("com.android.gallery"),
                 byPkg.get("com.tassve.clock"),
                 byPkg.get("com.tassve.calculator"),
-                byPkg.get("com.android.calendar"),
                 byPkg.get("com.android.soundrecorder"),
                 byPkg.get("com.tassve.style"),
                 byPkg.get("com.tassve.settings") != null ? byPkg.get("com.tassve.settings") : byPkg.get("com.android.settings")

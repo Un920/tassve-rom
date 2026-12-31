@@ -223,6 +223,16 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                         Intent i = new Intent(AlarmClock.ACTION_SHOW_ALARMS);
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                         startActivity(i);
+                    } else if (WidgetItem.TYPE_AT_A_GLANCE.equals(widget.type)) {
+                        try {
+                            Intent i = new Intent(Settings.ACTION_DATE_SETTINGS);
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        } catch (Exception e) {
+                            Intent i = new Intent(Settings.ACTION_SETTINGS);
+                            i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                            startActivity(i);
+                        }
                     } else if (WidgetItem.TYPE_BATTERY_PILL.equals(widget.type)) {
                         Intent i = new Intent(Intent.ACTION_POWER_USAGE_SUMMARY);
                         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
