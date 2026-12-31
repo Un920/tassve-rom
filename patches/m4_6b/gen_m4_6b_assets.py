@@ -227,9 +227,12 @@ def build_settings(out):
     print("ASSETS_SETTINGS_OK")
 
 def build_calc(out):
-    emit_app_icons(out, "calculator", "#2F6E6D", {
-        "ic_backspace": "backspace", "ic_history": "clock", "ic_chevron_down": "arrow_down",
-    })
+    calc_py = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "fix_calc", "gen_calc_assets.py"))
+    if os.path.exists(calc_py):
+        import subprocess
+        subprocess.check_call([sys.executable, calc_py, out])
+    else:
+        raise FileNotFoundError(f"Missing fix_calc asset generator: {calc_py}")
     print("ASSETS_CALC_OK")
 
 def build_clock(out):

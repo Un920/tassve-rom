@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, and **fix(recents)** (standalone API 19 `PixelRecentsView` carousel with zero black edge shades, single open animation, clean side-peek headers, `lastThumbnail` fallback + `sLayerShotFailed` latch in `PixelScreenshotHelper`, zero-Holo M3 App Options modal, live `ACTION_THEME_CHANGED` accents & `ACTION_TASK_THUMBNAIL_UPDATED` push; SystemUI TOTAL PSS `12.6 MB`, `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, **fix(recents)**, and **fix(calc)** (ground-up Pixel Calculator 9.1 M3E rebuild with extracted `glyph_*` assets, `FontMetrics`-clamped `CalcTextView` fixing bottom clipping, morphing `CalcKeyButton`, 3x4 scientific + `INV` + `DEG`/`RAD`, inline pull-down History, zero-Holo dialogs, live `ACTION_THEME_CHANGED`; `90,308 B`, `6.1 MB` PSS, `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
