@@ -59,7 +59,6 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
-import java.util.WeakHashMap;
 
 /**
  * Self-contained Pixel Material 3 Notification Shade replacing KitKat's PanelView /
@@ -79,12 +78,6 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     };
 
     private static PixelShadeView sInstance;
-    private static final WeakHashMap<View, Boolean> sCompactCollapsed = new WeakHashMap<View, Boolean>();
-
-    public static boolean isCompactCollapsed(View row) {
-        Boolean b = sCompactCollapsed.get(row);
-        return Boolean.TRUE.equals(b);
-    }
 
     private final Context mCtx;
     private final PhoneStatusBar mBar;
@@ -528,14 +521,13 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             float dy = mLastTouchY - mDownY;
             if (!mDraggingVertical && mTouchedNotifRow != null
                     && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
-                boolean expanded = isRowExpanded(mTouchedNotifRow);
-                if (dy > dp(12) && !expanded) {
+                if (dy > dp(12) && !mTouchedNotifRow.isUserExpanded()) {
                     setNotificationExpanded(mTouchedNotifRow, true);
                     mNotifGestureHandled = true;
                     mTracking = false;
                     recycleVelocity();
                     return true;
-                } else if (dy < -dp(12) && expanded) {
+                } else if (dy < -dp(12) && mTouchedNotifRow.isUserExpanded()) {
                     setNotificationExpanded(mTouchedNotifRow, false);
                     mNotifGestureHandled = true;
                     mTracking = false;
@@ -1927,15 +1919,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if (mNotifSlot != null) mNotifSlot.invalidate();
     }
 
-    private static boolean isRowExpanded(ExpandableNotificationRow row) {
-        if (row.isExpandable()) return row.isUserExpanded();
-        return !isCompactCollapsed(row);
-    }
-
     public static void toggleNotificationExpand(ExpandableNotificationRow row) {
-        if (sInstance == null || row == null) return;
-        if (!row.isExpandable() && !MiniPixelController.hasCollapsibleBody(row)) return;
-        sInstance.setNotificationExpanded(row, !isRowExpanded(row));
+        if (sInstance == null || row == null || !row.isExpandable()) return;
+        sInstance.setNotificationExpanded(row, !row.isUserExpanded());
     }
 
     private ExpandableNotificationRow findExpandableRowAt(float rawX, float rawY) {
@@ -1948,7 +1934,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             View ch = vg.getChildAt(i);
             if (!(ch instanceof ExpandableNotificationRow) || ch.getVisibility() != View.VISIBLE) continue;
             ExpandableNotificationRow row = (ExpandableNotificationRow) ch;
-            if (!row.isExpandable() && !MiniPixelController.hasCollapsibleBody(row)) continue;
+            if (!row.isExpandable()) continue;
             row.getLocationOnScreen(mNotifHitLoc);
             if (rawX >= mNotifHitLoc[0] && rawX <= mNotifHitLoc[0] + row.getWidth()
                     && rawY >= mNotifHitLoc[1] && rawY <= mNotifHitLoc[1] + row.getHeight()) {
@@ -1959,36 +1945,24 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     }
 
     private void setNotificationExpanded(final ExpandableNotificationRow row, final boolean expand) {
-        if (row == null) return;
-        final boolean nativeExp = row.isExpandable();
-        if (!nativeExp && !MiniPixelController.hasCollapsibleBody(row)) return;
-
-        final int collapsedH = nativeExp ? dp(70) : dp(50);
-        final int expandedCompactH = dp(70);
-        final int startH = Math.max(dp(44), row.getHeight());
+        if (row == null || !row.isExpandable()) return;
+        final int collapsedH = dp(70);
+        final int startH = Math.max(dp(56), row.getHeight());
         final int width = row.getWidth() > 0 ? row.getWidth() : getWidth();
         int targetH;
         row.setUserLocked(true);
-
-        if (nativeExp) {
-            if (expand) {
-                row.setUserExpanded(true);
-                row.setExpanded(true);
-                int wSpec = View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY);
-                int hSpec = View.MeasureSpec.makeMeasureSpec(dp(260), View.MeasureSpec.AT_MOST);
-                row.measure(wSpec, hSpec);
-                targetH = Math.max(collapsedH + dp(12), row.getMeasuredHeight());
-            } else {
-                row.setUserExpanded(false);
-                row.setExpanded(false);
-                targetH = collapsedH;
-            }
+        if (expand) {
+            row.setUserExpanded(true);
+            row.setExpanded(true);
+            int wSpec = View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY);
+            int hSpec = View.MeasureSpec.makeMeasureSpec(dp(260), View.MeasureSpec.AT_MOST);
+            row.measure(wSpec, hSpec);
+            targetH = Math.max(collapsedH + dp(12), row.getMeasuredHeight());
         } else {
-            sCompactCollapsed.put(row, Boolean.valueOf(!expand));
-            MiniPixelController.setCompactBodyVisibility(row, expand ? View.VISIBLE : View.GONE);
-            targetH = expand ? expandedCompactH : collapsedH;
+            row.setUserExpanded(false);
+            row.setExpanded(false);
+            targetH = collapsedH;
         }
-
         final View chev = row.findViewWithTag("mp_notif_chevron");
         if (chev != null) {
             chev.animate().rotation(expand ? 180f : 0f)
@@ -1999,7 +1973,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         final ViewGroup.LayoutParams lp = row.getLayoutParams();
         if (lp == null || Math.abs(targetH - startH) <= 2) {
             if (lp != null) {
-                lp.height = (nativeExp && expand) ? ViewGroup.LayoutParams.WRAP_CONTENT : targetH;
+                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
                 row.setLayoutParams(lp);
             }
             row.setUserLocked(false);
@@ -2021,7 +1995,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         va.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                lp.height = (nativeExp && expand) ? ViewGroup.LayoutParams.WRAP_CONTENT : finalTargetH;
+                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
                 row.setLayoutParams(lp);
                 row.setUserLocked(false);
                 invalidateNotifCards();
