@@ -420,67 +420,20 @@ final class DevicePages {
                 }));
         M3Ui.addGroup(content, beh);
 
-        // Quick Settings Tile Editor (enable/disable + reorder up/down!)
+        // Quick Settings Tile Editor (in-place animated M3 reorder + live shade sync)
         M3Ui.addSectionHeader(act, content, "Quick Settings tile editor", act.mStore.accent, act.mBold);
         final List<String> order = new ArrayList<String>();
         for (String t : act.mStore.qsTiles.split(",")) {
             String s = t.trim();
             if (s.length() > 0 && !order.contains(s)) order.add(s);
         }
-        M3Ui.Group qs = new M3Ui.Group(act);
-        for (int i = 0; i < order.size(); i++) {
-            final int idx = i;
-            final String tile = order.get(i);
-            LinearLayout r = new LinearLayout(act);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(11, 6, 8, 6);
-            TextView tv = new TextView(act);
-            tv.setText((idx + 1) + ". " + prettyTile(tile));
-            tv.setTypeface(act.mBold);
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.2f);
-            tv.setTextColor(M3Ui.INK);
-            r.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            if (idx > 0) {
-                r.addView(makeSmallIconBtn(act, R.drawable.ic_up, act.mStore.accent, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        Collections.swap(order, idx, idx - 1);
-                        act.mStore.setStr(SettingsStore.KEY_QS_TILES, join(order));
-                        act.renderKeepScroll();
-                    }
-                }));
-            }
-            if (idx < order.size() - 1) {
-                r.addView(makeSmallIconBtn(act, R.drawable.ic_down, act.mStore.accent, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        Collections.swap(order, idx, idx + 1);
-                        act.mStore.setStr(SettingsStore.KEY_QS_TILES, join(order));
-                        act.renderKeepScroll();
-                    }
-                }));
-            }
-            qs.add(r);
-        }
-        qs.add(M3Ui.makeRow(act, "Choose active tiles", "Add or remove shade tiles",
-                R.drawable.ic_tune, act.mStore.accent, act.mBold, act.mNorm, true,
-                new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        boolean[] checked = new boolean[ALL_QS.length];
-                        for (int i = 0; i < ALL_QS.length; i++) checked[i] = order.contains(ALL_QS[i]);
-                        M3Dialog.showMultiChoice(act, "Quick Settings tiles", ALL_QS, checked,
-                                act.mStore.accent, new M3Dialog.OnMultiSave() {
-                                    @Override public void onSave(boolean[] res) {
-                                        List<String> next = new ArrayList<String>();
-                                        for (int i = 0; i < ALL_QS.length; i++) if (res[i]) next.add(ALL_QS[i]);
-                                        if (next.isEmpty()) next.add("wifi");
-                                        act.mStore.setStr(SettingsStore.KEY_QS_TILES, join(next));
-                                        act.renderKeepScroll();
-                                    }
-                                });
-                    }
-                }));
-        M3Ui.addGroup(content, qs);
+        final LinearLayout qsBox = new LinearLayout(act);
+        qsBox.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams qbLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qbLp.bottomMargin = 10;
+        content.addView(qsBox, qbLp);
+        rebuildQsEditor(qsBox, order, act, -1, -1, 0f);
 
         // Status bar icon tuner
         M3Ui.addSectionHeader(act, content, "Status bar icon tuner", act.mStore.accent, act.mBold);
@@ -839,15 +792,146 @@ final class DevicePages {
         }).start();
     }
 
+    private static void rebuildQsEditor(final LinearLayout qsBox, final List<String> order,
+                                        final SettingsActivity act, final int animFrom, final int animTo, final float dy) {
+        qsBox.removeAllViews();
+        int totalRows = order.size() + 1;
+        for (int i = 0; i < order.size(); i++) {
+            final int idx = i;
+            final String tile = order.get(i);
+            boolean inPeek = (i < 4);
+            float topR = (i == 0) ? M3Ui.R_OUTER : M3Ui.R_INNER;
+            float botR = (i == totalRows - 1) ? M3Ui.R_OUTER : M3Ui.R_INNER;
+
+            LinearLayout r = new LinearLayout(act);
+            r.setOrientation(LinearLayout.HORIZONTAL);
+            r.setGravity(Gravity.CENTER_VERTICAL);
+            r.setPadding(11, 5, 7, 5);
+            r.setBackground(M3Ui.roundRectCorners(M3Ui.CARD, topR, botR));
+
+            View dot = new View(act);
+            dot.setBackground(M3Ui.oval(inPeek ? act.mStore.accent : M3Ui.HINT));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(6, 6);
+            dlp.rightMargin = 8;
+            r.addView(dot, dlp);
+
+            TextView tv = new TextView(act);
+            tv.setText((idx + 1) + ". " + prettyTile(tile));
+            tv.setTypeface(act.mBold);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.2f);
+            tv.setTextColor(inPeek ? M3Ui.INK : M3Ui.INK2);
+            r.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (idx > 0) {
+                r.addView(makeSmallIconBtn(act, R.drawable.ic_up, act.mStore.accent, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        View curV = qsBox.getChildAt(idx);
+                        View dstV = qsBox.getChildAt(idx - 1);
+                        float dY = (curV != null && dstV != null) ? (curV.getTop() - dstV.getTop()) : 38f;
+                        Collections.swap(order, idx, idx - 1);
+                        String joined = join(order);
+                        act.mStore.qsTiles = joined;
+                        act.mStore.putSysStr(SettingsStore.KEY_QS_TILES, joined);
+                        act.mStore.broadcast();
+                        rebuildQsEditor(qsBox, order, act, idx - 1, idx, dY);
+                    }
+                }));
+            } else {
+                r.addView(makeIconSpacer(act));
+            }
+            if (idx < order.size() - 1) {
+                r.addView(makeSmallIconBtn(act, R.drawable.ic_down, act.mStore.accent, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        View curV = qsBox.getChildAt(idx);
+                        View dstV = qsBox.getChildAt(idx + 1);
+                        float dY = (curV != null && dstV != null) ? (dstV.getTop() - curV.getTop()) : 38f;
+                        Collections.swap(order, idx, idx + 1);
+                        String joined = join(order);
+                        act.mStore.qsTiles = joined;
+                        act.mStore.putSysStr(SettingsStore.KEY_QS_TILES, joined);
+                        act.mStore.broadcast();
+                        rebuildQsEditor(qsBox, order, act, idx + 1, idx, -dY);
+                    }
+                }));
+            } else {
+                r.addView(makeIconSpacer(act));
+            }
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            if (i > 0) lp.topMargin = M3Ui.GAP_ROW;
+            qsBox.addView(r, lp);
+        }
+
+        View chooseRow = M3Ui.makeRow(act, "Choose active tiles", "Add or remove shade tiles",
+                R.drawable.ic_tune, act.mStore.accent, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean[] checked = new boolean[ALL_QS.length];
+                        for (int i = 0; i < ALL_QS.length; i++) checked[i] = order.contains(ALL_QS[i]);
+                        M3Dialog.showMultiChoice(act, "Quick Settings tiles", ALL_QS, checked,
+                                act.mStore.accent, new M3Dialog.OnMultiSave() {
+                                    @Override public void onSave(boolean[] res) {
+                                        List<String> next = new ArrayList<String>();
+                                        for (int i = 0; i < ALL_QS.length; i++) if (res[i]) next.add(ALL_QS[i]);
+                                        if (next.isEmpty()) next.add("wifi");
+                                        order.clear();
+                                        order.addAll(next);
+                                        String joined = join(order);
+                                        act.mStore.qsTiles = joined;
+                                        act.mStore.putSysStr(SettingsStore.KEY_QS_TILES, joined);
+                                        act.mStore.broadcast();
+                                        rebuildQsEditor(qsBox, order, act, -1, -1, 0f);
+                                    }
+                                });
+                    }
+                });
+        chooseRow.setBackground(M3Ui.rowBg(M3Ui.CARD, M3Ui.CARD_PRESS, M3Ui.R_INNER, M3Ui.R_OUTER));
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        clp.topMargin = M3Ui.GAP_ROW;
+        qsBox.addView(chooseRow, clp);
+
+        final long dur = act.mStore.animMs(220L);
+        if (dur > 0L && animFrom >= 0 && animTo >= 0) {
+            final View a = qsBox.getChildAt(animFrom);
+            final View b = qsBox.getChildAt(animTo);
+            if (a != null && b != null) {
+                a.setTranslationY(dy);
+                b.setTranslationY(-dy);
+                qsBox.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+                    @Override public boolean onPreDraw() {
+                        android.view.ViewTreeObserver vto = qsBox.getViewTreeObserver();
+                        if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                        android.view.animation.DecelerateInterpolator interp =
+                                new android.view.animation.DecelerateInterpolator(2.2f);
+                        a.animate().translationY(0f).setDuration(dur).setInterpolator(interp).start();
+                        b.animate().translationY(0f).setDuration(dur).setInterpolator(interp).start();
+                        return true;
+                    }
+                });
+            }
+        }
+    }
+
+    private static View makeIconSpacer(SettingsActivity act) {
+        View sp = new View(act);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(26, 26);
+        lp.leftMargin = 3;
+        sp.setLayoutParams(lp);
+        return sp;
+    }
+
     private static View makeSmallIconBtn(SettingsActivity act, int res, int col, View.OnClickListener click) {
         ImageView iv = new ImageView(act);
         iv.setImageResource(res);
         iv.setColorFilter(col, PorterDuff.Mode.SRC_IN);
         iv.setPadding(5, 5, 5, 5);
-        iv.setBackground(M3Ui.pillBg(M3Ui.PILL, M3Ui.CARD_PRESS, 12f));
+        iv.setBackground(M3Ui.pillBg(M3Ui.PILL, M3Ui.mix(M3Ui.PILL, col, 0.30f), 13f));
         iv.setClickable(true);
+        M3Dialog.attachPressScale(iv);
         iv.setOnClickListener(click);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(24, 24);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(26, 26);
         lp.leftMargin = 3;
         iv.setLayoutParams(lp);
         return iv;

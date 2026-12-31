@@ -293,7 +293,7 @@ final class LocationA11yPages {
         routeTv.setPadding(0, 1, 0, 7);
         balCard.addView(routeTv);
 
-        M3BalancePill bp = new M3BalancePill(act, balInt, new M3BalancePill.OnChange() {
+        final M3BalancePill bp = new M3BalancePill(act, balInt, new M3BalancePill.OnChange() {
             @Override public void onValue(int val, boolean done) {
                 balVal.setText(fmtBalance(val));
                 if (done) {
@@ -308,13 +308,45 @@ final class LocationA11yPages {
 
         LinearLayout lrRow = new LinearLayout(act);
         lrRow.setOrientation(LinearLayout.HORIZONTAL);
-        lrRow.setPadding(2, 4, 2, 0);
-        TextView lTv = new TextView(act); lTv.setText("Left"); lTv.setTextColor(M3Ui.HINT); lTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f);
-        TextView cTv = new TextView(act); cTv.setText("Center"); cTv.setTextColor(M3Ui.HINT); cTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f); cTv.setGravity(Gravity.CENTER);
-        TextView rTv = new TextView(act); rTv.setText("Right"); rTv.setTextColor(M3Ui.HINT); rTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f); rTv.setGravity(Gravity.RIGHT);
-        lrRow.addView(lTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lrRow.addView(cTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        lrRow.addView(rTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        lrRow.setPadding(0, 6, 0, 0);
+        TextView lBtn = M3Ui.makePillBtn(act, "-1% L", false, act.mStore.accent, act.mStore.accentOn, act.mBold,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int next = Math.max(-100, bp.getValue() - 1);
+                        bp.animateTo(next, act.mStore.animMs(120L));
+                        balVal.setText(fmtBalance(next));
+                        try { Settings.System.putFloat(act.getContentResolver(), "master_balance", next / 100f); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+        TextView cBtn = M3Ui.makePillBtn(act, "Center", false, act.mStore.accent, act.mStore.accentOn, act.mBold,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        bp.animateTo(0, act.mStore.animMs(200L));
+                        balVal.setText(fmtBalance(0));
+                        try { Settings.System.putFloat(act.getContentResolver(), "master_balance", 0f); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+        TextView rBtn = M3Ui.makePillBtn(act, "+1% R", false, act.mStore.accent, act.mStore.accentOn, act.mBold,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        int next = Math.min(100, bp.getValue() + 1);
+                        bp.animateTo(next, act.mStore.animMs(120L));
+                        balVal.setText(fmtBalance(next));
+                        try { Settings.System.putFloat(act.getContentResolver(), "master_balance", next / 100f); }
+                        catch (Throwable ignored) {}
+                    }
+                });
+        lBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f); lBtn.setPadding(2, 0, 2, 0);
+        cBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f); cBtn.setPadding(2, 0, 2, 0);
+        rBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f); rBtn.setPadding(2, 0, 2, 0);
+        LinearLayout.LayoutParams lp1 = new LinearLayout.LayoutParams(0, 22, 1f); lp1.rightMargin = 4;
+        LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, 22, 1f); lp2.rightMargin = 4;
+        LinearLayout.LayoutParams lp3 = new LinearLayout.LayoutParams(0, 22, 1f);
+        lrRow.addView(lBtn, lp1);
+        lrRow.addView(cBtn, lp2);
+        lrRow.addView(rBtn, lp3);
         balCard.addView(lrRow);
 
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

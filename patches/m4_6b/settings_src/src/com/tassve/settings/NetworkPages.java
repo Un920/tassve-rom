@@ -373,7 +373,18 @@ final class NetworkPages {
                     R.drawable.ic_bt, C_BT, on, act.mStore, act.mBold, act.mNorm,
                     new M3Ui.OnToggle() {
                         @Override public void onToggle(boolean checked, TextView sub, M3Switch sw) {
-                            try { if (checked) bt.enable(); else bt.disable(); } catch (Throwable ignored) {}
+                            try {
+                                if (checked) {
+                                    bt.enable();
+                                    if (SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_BT_PERM_DISC, 0) != 0) {
+                                        sw.postDelayed(new Runnable() {
+                                            @Override public void run() { applyBtPermanentDiscoverable(bt, true); }
+                                        }, 800L);
+                                    }
+                                } else {
+                                    bt.disable();
+                                }
+                            } catch (Throwable ignored) {}
                             sub.setText(checked ? "Turning on..." : "Off");
                         }
                     }));
@@ -458,15 +469,30 @@ final class NetworkPages {
                                 });
                     }
                 }));
-        btMore.add(M3Ui.makeRow(act, "Make discoverable", "Visible to nearby devices (2 min)",
-                R.drawable.ic_bt, C_BT, act.mBold, act.mNorm, false, new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        if (bt == null) { act.toast("Bluetooth unavailable"); return; }
-                        try {
-                            Intent di = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
-                            di.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 120);
-                            act.startActivity(di);
-                        } catch (Throwable ignored) { act.toast("Bluetooth unavailable"); }
+        boolean permDisc = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_BT_PERM_DISC, 0) != 0;
+        if (!permDisc && bt != null) {
+            try { permDisc = bt.getScanMode() == BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE; }
+            catch (Throwable ignored) {}
+        }
+        String discSub = permDisc
+                ? (bt != null && bt.isEnabled() ? "Visible permanently (no timeout)" : "Saved · applies when Bluetooth is on")
+                : "Hidden from nearby devices";
+        btMore.add(M3Ui.makeToggleRow(act, "Always discoverable", discSub,
+                R.drawable.ic_bt, C_BT, permDisc, act.mStore, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean checked, TextView sub, M3Switch sw) {
+                        act.mStore.putSysInt(SettingsStore.KEY_BT_PERM_DISC, checked ? 1 : 0);
+                        boolean ok = applyBtPermanentDiscoverable(bt, checked);
+                        sub.setText(checked
+                                ? (bt != null && bt.isEnabled() ? "Visible permanently (no timeout)" : "Saved · applies when Bluetooth is on")
+                                : "Hidden from nearby devices");
+                        if (checked && bt != null && bt.isEnabled() && !ok) {
+                            try {
+                                Intent di = new Intent(BluetoothAdapter.ACTION_REQUEST_DISCOVERABLE);
+                                di.putExtra(BluetoothAdapter.EXTRA_DISCOVERABLE_DURATION, 0);
+                                act.startActivity(di);
+                            } catch (Throwable ignored) {}
+                        }
                     }
                 }));
         btMore.add(M3Ui.makeRow(act, "Send file via Bluetooth", "Pick a file to share",
@@ -581,6 +607,25 @@ final class NetworkPages {
             if (ifaces != null && ifaces.length > 0) return "Active (" + ifaces[0] + ")";
         } catch (Throwable ignored) {}
         return "Not active";
+    }
+
+    static boolean applyBtPermanentDiscoverable(BluetoothAdapter bt, boolean on) {
+        if (bt == null || !bt.isEnabled()) return false;
+        try {
+            if (on) {
+                try { bt.getClass().getMethod("setDiscoverableTimeout", int.class).invoke(bt, 0); }
+                catch (Throwable ignored) {}
+                Object r = bt.getClass().getMethod("setScanMode", int.class, int.class)
+                        .invoke(bt, BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE, 0);
+                return Boolean.TRUE.equals(r);
+            } else {
+                Object r = bt.getClass().getMethod("setScanMode", int.class, int.class)
+                        .invoke(bt, BluetoothAdapter.SCAN_MODE_CONNECTABLE, 0);
+                return Boolean.TRUE.equals(r);
+            }
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private static void removeBond(BluetoothDevice d) {

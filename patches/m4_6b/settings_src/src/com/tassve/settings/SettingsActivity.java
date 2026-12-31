@@ -108,6 +108,11 @@ public final class SettingsActivity extends Activity {
                     }
                 }
             } else if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(act)) {
+                int st = i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1);
+                if (st == BluetoothAdapter.STATE_ON
+                        && SettingsStore.getInt(getContentResolver(), SettingsStore.KEY_BT_PERM_DISC, 0) != 0) {
+                    NetworkPages.applyBtPermanentDiscoverable(BluetoothAdapter.getDefaultAdapter(), true);
+                }
                 if (mPage == SearchIndex.PAGE_BT || mPage == SearchIndex.PAGE_BT_DETAIL) renderKeepScroll();
             } else if ("com.tassve.ACTION_QS_SYNC".equals(act)) {
                 if (android.os.SystemClock.uptimeMillis() - SettingsStore.sSelfRotateTs < 700L) return;

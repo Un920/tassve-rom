@@ -888,6 +888,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                     .getMethod("setDurationScale", float.class)
                     .invoke(null, Math.max(0.0f, a));
         } catch (Throwable ignored) {}
+        String prevOrder = joinTileOrder();
+        loadTileOrder();
+        if (!prevOrder.equals(joinTileOrder())) {
+            buildQsAndFooter();
+            applyThemeInternal();
+            applyVisualState(mExpansion);
+            return;
+        }
         try {
             int bId = mCtx.getResources().getIdentifier("battery", "id", mCtx.getPackageName());
             if (bId != 0 && mStatusBarView != null) {
@@ -1023,16 +1031,36 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         return false;
     }
 
-    private void saveTileOrder() {
+    private String joinTileOrder() {
         StringBuilder sb = new StringBuilder();
         for (int i = 0; i < mTileOrder.size(); i++) {
             if (i > 0) sb.append(",");
             sb.append(mTileOrder.get(i));
         }
+        return sb.toString();
+    }
+
+    private void saveTileOrder() {
         try {
-            Settings.System.putString(mCtx.getContentResolver(), KEY_QS_TILES, sb.toString());
+            Settings.System.putString(mCtx.getContentResolver(), KEY_QS_TILES, joinTileOrder());
+            mCtx.sendBroadcast(new Intent("com.tassve.ACTION_QS_SYNC"));
         } catch (Throwable ignored) {
         }
+        buildQsAndFooter();
+        applyThemeInternal();
+        applyVisualState(mExpansion);
+    }
+
+    public static void ensureBtPermanentDiscoverable(Context ctx) {
+        try {
+            if (Settings.System.getInt(ctx.getContentResolver(), "tassve_bt_perm_discoverable", 0) == 0) return;
+            BluetoothAdapter ba = BluetoothAdapter.getDefaultAdapter();
+            if (ba == null || !ba.isEnabled()) return;
+            try { ba.getClass().getMethod("setDiscoverableTimeout", int.class).invoke(ba, 0); }
+            catch (Throwable ignored) {}
+            ba.getClass().getMethod("setScanMode", int.class, int.class)
+                    .invoke(ba, BluetoothAdapter.SCAN_MODE_CONNECTABLE_DISCOVERABLE, 0);
+        } catch (Throwable ignored) {}
     }
 
     private ImageView createCircleBtn(String iconName, OnClickListener click) {
@@ -1566,7 +1594,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
     private void showQsEditorDialog() {
         try {
-            LinearLayout card = new LinearLayout(mCtx);
+            final LinearLayout card = new LinearLayout(mCtx);
             final Dialog d = buildM3Modal(card);
 
             TextView title = new TextView(mCtx);
@@ -1594,6 +1622,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             sv.addView(list);
             card.addView(sv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(216)));
 
+            final int[] animPair = { -1, -1, 0 };
             final Runnable[] rebuilder = new Runnable[1];
             rebuilder[0] = new Runnable() {
                 @Override
@@ -1606,7 +1635,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                         LinearLayout row = new LinearLayout(mCtx);
                         row.setOrientation(LinearLayout.HORIZONTAL);
                         row.setGravity(Gravity.CENTER_VERTICAL);
-                        row.setPadding(dp(12), dp(6), dp(6), dp(6));
+                        row.setPadding(dp(12), dp(5), dp(6), dp(5));
                         GradientDrawable rBg = new GradientDrawable();
                         rBg.setColor(inPeek ? 0xFF2D283E : 0xFF2B2933);
                         rBg.setCornerRadius(dp(16));
@@ -1628,24 +1657,68 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                         lbl.setTextColor(inPeek ? mAccentColor : 0xFFF4EFF4);
                         row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                        if (i > 0) row.addView(createEditorIconBtn("mp_ic_up", new OnClickListener() {
-                            @Override public void onClick(View v) {
-                                String tmp = mTileOrder.remove(idx);
-                                mTileOrder.add(idx - 1, tmp);
-                                saveTileOrder(); rebuilder[0].run();
-                            }
-                        }));
-                        if (i < mTileOrder.size() - 1) row.addView(createEditorIconBtn("mp_ic_down", new OnClickListener() {
-                            @Override public void onClick(View v) {
-                                String tmp = mTileOrder.remove(idx);
-                                mTileOrder.add(idx + 1, tmp);
-                                saveTileOrder(); rebuilder[0].run();
-                            }
-                        }));
+                        if (i > 0) {
+                            row.addView(createEditorIconBtn("mp_ic_up", new OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    View c = list.getChildAt(idx);
+                                    View t = list.getChildAt(idx - 1);
+                                    int dy = (c != null && t != null) ? (c.getTop() - t.getTop()) : dp(41);
+                                    String tmp = mTileOrder.remove(idx);
+                                    mTileOrder.add(idx - 1, tmp);
+                                    animPair[0] = idx - 1;
+                                    animPair[1] = idx;
+                                    animPair[2] = dy;
+                                    saveTileOrder();
+                                    rebuilder[0].run();
+                                }
+                            }));
+                        } else {
+                            row.addView(createEditorSpacer());
+                        }
+                        if (i < mTileOrder.size() - 1) {
+                            row.addView(createEditorIconBtn("mp_ic_down", new OnClickListener() {
+                                @Override public void onClick(View v) {
+                                    View c = list.getChildAt(idx);
+                                    View t = list.getChildAt(idx + 1);
+                                    int dy = (c != null && t != null) ? (t.getTop() - c.getTop()) : dp(41);
+                                    String tmp = mTileOrder.remove(idx);
+                                    mTileOrder.add(idx + 1, tmp);
+                                    animPair[0] = idx + 1;
+                                    animPair[1] = idx;
+                                    animPair[2] = -dy;
+                                    saveTileOrder();
+                                    rebuilder[0].run();
+                                }
+                            }));
+                        } else {
+                            row.addView(createEditorSpacer());
+                        }
                         LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(
                                 ViewGroup.LayoutParams.MATCH_PARENT, dp(36));
                         rl.bottomMargin = dp(5);
                         list.addView(row, rl);
+                    }
+                    final int ai = animPair[0], bi = animPair[1], dy = animPair[2];
+                    animPair[0] = -1; animPair[1] = -1; animPair[2] = 0;
+                    if (ai >= 0 && bi >= 0 && dy != 0) {
+                        final View va = list.getChildAt(ai);
+                        final View vb = list.getChildAt(bi);
+                        if (va != null && vb != null) {
+                            va.setTranslationY(dy);
+                            vb.setTranslationY(-dy);
+                            list.getViewTreeObserver().addOnPreDrawListener(
+                                    new android.view.ViewTreeObserver.OnPreDrawListener() {
+                                        @Override public boolean onPreDraw() {
+                                            android.view.ViewTreeObserver vto = list.getViewTreeObserver();
+                                            if (vto.isAlive()) vto.removeOnPreDrawListener(this);
+                                            va.animate().translationY(0f).setDuration(220)
+                                                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+                                            vb.animate().translationY(0f).setDuration(220)
+                                                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+                                            return true;
+                                        }
+                                    });
+                        }
                     }
                 }
             };
@@ -1659,10 +1732,13 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             aLp.topMargin = dp(12);
             actions.addView(createPillBtn("Done", true, new OnClickListener() {
                 @Override public void onClick(View v) {
-                    buildQsAndFooter();
-                    applyThemeInternal();
-                    applyVisualState(2.0f);
-                    d.dismiss();
+                    dismissM3Animated(d, card, new Runnable() {
+                        @Override public void run() {
+                            buildQsAndFooter();
+                            applyThemeInternal();
+                            applyVisualState(mExpansion);
+                        }
+                    });
                 }
             }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
             card.addView(actions, aLp);
@@ -1670,15 +1746,47 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         } catch (Throwable ignored) {}
     }
 
+    private View createEditorSpacer() {
+        View v = new View(mCtx);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        lp.leftMargin = dp(4);
+        v.setLayoutParams(lp);
+        return v;
+    }
+
     private ImageView createEditorIconBtn(String iconName, OnClickListener click) {
         ImageView iv = new ImageView(mCtx);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        iv.setPadding(dp(4), dp(4), dp(4), dp(4));
+        iv.setPadding(dp(5), dp(5), dp(5), dp(5));
         int id = resId(iconName, "drawable");
         if (id != 0) iv.setImageResource(id);
         iv.setColorFilter(mAccentColor, PorterDuff.Mode.SRC_IN);
+        android.graphics.drawable.StateListDrawable sld = new android.graphics.drawable.StateListDrawable();
+        GradientDrawable pressed = new GradientDrawable();
+        pressed.setColor(0xFF4D465E);
+        pressed.setCornerRadius(dp(14));
+        GradientDrawable normal = new GradientDrawable();
+        normal.setColor(0xFF363340);
+        normal.setCornerRadius(dp(14));
+        sld.addState(new int[] { android.R.attr.state_pressed }, pressed);
+        sld.addState(new int[0], normal);
+        iv.setBackground(sld);
+        iv.setClickable(true);
+        iv.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(70).start();
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(120).start();
+                }
+                return false;
+            }
+        });
         iv.setOnClickListener(click);
-        iv.setLayoutParams(new LinearLayout.LayoutParams(dp(26), dp(26)));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(28), dp(28));
+        lp.leftMargin = dp(4);
+        iv.setLayoutParams(lp);
         return iv;
     }
 

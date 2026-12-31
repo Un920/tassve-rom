@@ -13,6 +13,10 @@ public final class MiniPixelReceiver extends BroadcastReceiver {
         } else if (Intent.ACTION_BATTERY_CHANGED.equals(action)) {
             MiniPixelController.updateBattery(intent);
         } else {
+            if ("android.bluetooth.adapter.action.STATE_CHANGED".equals(action)) {
+                int st = intent.getIntExtra("android.bluetooth.adapter.extra.STATE", -1);
+                if (st == 12) PixelShadeView.ensureBtPermanentDiscoverable(context);
+            }
             MiniPixelController.refreshTiles();
         }
     }
