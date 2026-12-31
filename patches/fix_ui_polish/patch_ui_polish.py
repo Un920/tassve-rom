@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
-fix_ui_polish patcher:
+fix_ui_polish patcher (idempotent):
   1. SystemUI PhoneStatusBar.smali: skip mInteractingWindows & 1 -> MODE_OPAQUE override on status bar press
   2. SystemUI BarTransitions$BarBackgroundDrawable.smali: init mMode = 2 (MODE_TRANSLUCENT) instead of -1
   3. SystemUI res/values/dimens.xml, res/layout/status_bar.xml, res/layout/signal_cluster_view.xml:
-     tighten icon slot width (24dp -> 16dp) & horizontal padding/margins so more icons fit cleanly
-  4. Keyguard KeyguardViewManager$ViewManagerHost$1.smali: remove hardcoded 0x70000000 dark tint fallback
+     tight slot (status_bar_icon_size=16dp) with crisp drawing scale (status_bar_icon_drawing_size=10dp -> 10/16 = 0.625)
+  4. Keyguard KeyguardViewManager$ViewManagerHost$1.smali: delegate :cond_44 fallback to
+     PixelLockOverlay.drawHostBackgroundTint(this$1, canvas) so tint spans full screen behind status bar
 """
 import os
 import re
@@ -28,50 +29,33 @@ def patch_sysui_smali():
     # 2a. PhoneStatusBar.checkBarModes(): do NOT force MODE_OPAQUE (0) when interacting with status bar
     p = os.path.join(SMALI_SYSUI, "com", "android", "systemui", "statusbar", "phone", "PhoneStatusBar.smali")
     t = read(p)
-    old_block = (
-        "    iget v1, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mInteractingWindows:I\n\n"
-        "    and-int/lit8 v1, v1, 0x1\n\n"
-        "    if-eqz v1, :cond_14\n\n"
-        "    .line 1938\n"
-        "    const/4 v0, 0x0"
+    pat = re.compile(
+        r"(iget v1, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mInteractingWindows:I\s+"
+        r"and-int/lit8 v1, v1, 0x1\s+"
+        r"if-eqz v1, :cond_[0-9a-z_]+\s+(?:\.line \d+\s+)?)"
+        r"(const/4 v0, 0x0|nop)"
     )
-    old_block_noline = (
-        "    iget v1, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mInteractingWindows:I\n\n"
-        "    and-int/lit8 v1, v1, 0x1\n\n"
-        "    if-eqz v1, :cond_14\n\n"
-        "    const/4 v0, 0x0"
-    )
-    if old_block in t:
-        t = t.replace(old_block, old_block.replace("const/4 v0, 0x0", "nop"), 1)
-    elif old_block_noline in t:
-        t = t.replace(old_block_noline, old_block_noline.replace("const/4 v0, 0x0", "nop"), 1)
-    else:
-        # Fallback regex for any line number comment
-        pat = re.compile(
-            r"(iget v1, p0, Lcom/android/systemui/statusbar/phone/PhoneStatusBar;->mInteractingWindows:I\s+"
-            r"and-int/lit8 v1, v1, 0x1\s+"
-            r"if-eqz v1, :cond_[0-9a-z_]+\s+(?:\.line \d+\s+)?)"
-            r"const/4 v0, 0x0"
-        )
-        m = pat.search(t)
-        assert m, "PhoneStatusBar.checkBarModes mInteractingWindows block not found"
-        t = t[:m.start()] + m.group(1) + "nop" + t[m.end():]
+    m = pat.search(t)
+    assert m, "PhoneStatusBar.checkBarModes mInteractingWindows block not found"
+    t = t[:m.start()] + m.group(1) + "nop" + t[m.end():]
     write(p, t)
     print("PhoneStatusBar.checkBarModes mInteractingWindows override removed OK")
 
     # 2b. BarTransitions$BarBackgroundDrawable.<init>: init mMode = 2 (MODE_TRANSLUCENT) instead of -1
     p2 = os.path.join(SMALI_SYSUI, "com", "android", "systemui", "statusbar", "phone", "BarTransitions$BarBackgroundDrawable.smali")
     t2 = read(p2)
-    pat2 = re.compile(r"const/4 v1, -0x1(\s+(?:\.line \d+\s+)?iput v1, p0, Lcom/android/systemui/statusbar/phone/BarTransitions\$BarBackgroundDrawable;->mMode:I)")
+    pat2 = re.compile(
+        r"const/4 v1, (-0x1|0x2)(\s+(?:\.line \d+\s+)?iput v1, p0, Lcom/android/systemui/statusbar/phone/BarTransitions\$BarBackgroundDrawable;->mMode:I)"
+    )
     m2 = pat2.search(t2)
-    assert m2, "BarBackgroundDrawable mMode = -1 init not found"
-    t2 = t2[:m2.start()] + "const/4 v1, 0x2" + m2.group(1) + t2[m2.end():]
+    assert m2, "BarBackgroundDrawable mMode init not found"
+    t2 = t2[:m2.start()] + "const/4 v1, 0x2" + m2.group(2) + t2[m2.end():]
     write(p2, t2)
     print("BarBackgroundDrawable.<init> mMode = MODE_TRANSLUCENT (2) OK")
 
 
 def patch_sysui_res():
-    # 3a. dimens.xml: tighten status_bar_icon_size (24dp -> 16dp) & drawing_size (15dp -> 14dp)
+    # 3a. dimens.xml: tight 16dp slot + 10dp drawing size (10/16 = 0.625 -> exact crisp 11.25px icon!)
     dp = os.path.join(DEC_SYSUI, "res", "values", "dimens.xml")
     dt = read(dp)
     dt_new = re.sub(
@@ -79,21 +63,20 @@ def patch_sysui_res():
         '<dimen name="status_bar_icon_size">16.0dip</dimen>',
         dt,
     )
-    if dt_new == dt:
-        dt_new = re.sub(
-            r'(<dimen name="status_bar_icon_size">)[^<]+(</dimen>)',
-            r'\g<1>16.0dip\g<2>',
-            dt,
-        )
+    dt_new = re.sub(
+        r'(<dimen name="status_bar_icon_size">)[^<]+(</dimen>)',
+        r'\g<1>16.0dip\g<2>',
+        dt_new,
+    )
     assert 'name="status_bar_icon_size">16.0dip</dimen>' in dt_new, "Failed to update status_bar_icon_size"
     dt_new = re.sub(
         r'(<dimen name="status_bar_icon_drawing_size">)[^<]+(</dimen>)',
-        r'\g<1>14.0dip\g<2>',
+        r'\g<1>10.0dip\g<2>',
         dt_new,
     )
-    assert 'name="status_bar_icon_drawing_size">14.0dip</dimen>' in dt_new, "Failed to update status_bar_icon_drawing_size"
+    assert 'name="status_bar_icon_drawing_size">10.0dip</dimen>' in dt_new, "Failed to update status_bar_icon_drawing_size"
     write(dp, dt_new)
-    print("dimens.xml status_bar_icon_size=16dp, drawing_size=14dp OK")
+    print("dimens.xml status_bar_icon_size=16dp, drawing_size=10dp (scale=0.625) OK")
 
     # 3b. status_bar.xml: tighter spacing around clock, signal cluster, and battery
     sp = os.path.join(DEC_SYSUI, "res", "layout", "status_bar.xml")
@@ -117,30 +100,33 @@ def patch_sysui_res():
 
 
 def patch_keyguard_smali():
-    # 5. Remove hardcoded 0x70000000 dark tint fallback in KeyguardViewManager$ViewManagerHost$1.draw()
+    # 5. Delegate :cond_44 fallback to PixelLockOverlay.drawHostBackgroundTint(this$1, canvas)
     kp = os.path.join(SMALI_KG, "com", "android", "keyguard", "KeyguardViewManager$ViewManagerHost$1.smali")
     kt = read(kp)
-    old_fb = (
-        "    :cond_44\n"
-        "    const/high16 v4, 0x70000000\n\n"
-        "    sget-object v5, Landroid/graphics/PorterDuff$Mode;->SRC:Landroid/graphics/PorterDuff$Mode;\n\n"
-        "    invoke-virtual {p1, v4, v5}, Landroid/graphics/Canvas;->drawColor(ILandroid/graphics/PorterDuff$Mode;)V\n\n"
+    repl = (
+        ":cond_44\n"
+        "    iget-object v4, p0, Lcom/android/keyguard/KeyguardViewManager$ViewManagerHost$1;->this$1:Lcom/android/keyguard/KeyguardViewManager$ViewManagerHost;\n\n"
+        "    invoke-static {v4, p1}, Lcom/android/keyguard/tassve/PixelLockOverlay;->drawHostBackgroundTint(Landroid/view/View;Landroid/graphics/Canvas;)V\n\n"
         "    goto :goto_43"
     )
-    if old_fb in kt:
-        kt = kt.replace(old_fb, "    :cond_44\n    goto :goto_43", 1)
+    if "drawHostBackgroundTint" in kt:
+        print("KeyguardViewManager$ViewManagerHost$1.draw() already hooked OK")
+        return
+    pat_orig = re.compile(
+        r":cond_44\s+const/high16 v4, 0x70000000\s+"
+        r"sget-object v5, Landroid/graphics/PorterDuff\$Mode;->SRC:Landroid/graphics/PorterDuff\$Mode;\s+"
+        r"invoke-virtual \{p1, v4, v5\}, Landroid/graphics/Canvas;->drawColor\(ILandroid/graphics/PorterDuff\$Mode;\)V\s+"
+        r"goto :goto_43"
+    )
+    pat_prev = re.compile(r":cond_44\s+goto :goto_43")
+    if pat_orig.search(kt):
+        kt = pat_orig.sub(repl, kt, count=1)
+    elif pat_prev.search(kt):
+        kt = pat_prev.sub(repl, kt, count=1)
     else:
-        pat = re.compile(
-            r"(:cond_[0-9a-z_]+\s+)const/high16 v4, 0x70000000\s+"
-            r"sget-object v5, Landroid/graphics/PorterDuff\$Mode;->SRC:Landroid/graphics/PorterDuff\$Mode;\s+"
-            r"invoke-virtual \{p1, v4, v5\}, Landroid/graphics/Canvas;->drawColor\(ILandroid/graphics/PorterDuff\$Mode;\)V\s+"
-            r"(goto :goto_[0-9a-z_]+)"
-        )
-        m = pat.search(kt)
-        assert m, "Keyguard 0x70000000 fallback not found"
-        kt = kt[:m.start()] + m.group(1) + m.group(2) + kt[m.end():]
+        raise AssertionError("Keyguard :cond_44 fallback not found")
     write(kp, kt)
-    print("KeyguardViewManager$ViewManagerHost$1.draw() hardcoded 0x70000000 tint removed OK")
+    print("KeyguardViewManager$ViewManagerHost$1.draw() -> drawHostBackgroundTint OK")
 
 
 def main():

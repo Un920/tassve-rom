@@ -9,6 +9,7 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.provider.Settings;
+import android.text.TextUtils;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.MotionEvent;
@@ -175,11 +176,13 @@ public final class MiniPixelController {
                     actionsId, actionDivId, overflowDivId, line1Id, line3Id, rightIconId,
                     contentId, adaptiveId, badgeSize, badgePad, iconLeft, textLeft, false);
 
-            // Attach or update M3 expand/collapse chevron on expandable notification rows
+            // Attach or update M3 upper-right expand/collapse chevron on ALL expandable OR collapsible rows
             if (row instanceof ExpandableNotificationRow) {
                 final ExpandableNotificationRow exRow = (ExpandableNotificationRow) row;
+                final boolean nativeExp = exRow.isExpandable();
+                final boolean compactExp = !nativeExp && hasCollapsibleBody(exRow, textId, text2Id, line3Id);
                 View existing = exRow.findViewWithTag("mp_notif_chevron");
-                if (exRow.isExpandable()) {
+                if (nativeExp || compactExp) {
                     ImageView chev;
                     if (existing instanceof ImageView) {
                         chev = (ImageView) existing;
@@ -205,12 +208,18 @@ public final class MiniPixelController {
                         });
                         FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
                                 dp(18), dp(18), Gravity.TOP | Gravity.END);
-                        clp.rightMargin = dp(18);
-                        clp.topMargin = dp(34);
+                        clp.rightMargin = dp(16);
+                        clp.topMargin = dp(10);
                         exRow.addView(chev, clp);
                     }
                     chev.setVisibility(View.VISIBLE);
-                    chev.setRotation(exRow.isUserExpanded() ? 180f : 0f);
+                    if (nativeExp) {
+                        chev.setRotation(exRow.isUserExpanded() ? 180f : 0f);
+                    } else {
+                        boolean collapsed = PixelShadeView.isCompactCollapsed(exRow);
+                        chev.setRotation(collapsed ? 0f : 180f);
+                        setCompactBodyVisibility(exRow, textId, text2Id, line3Id, collapsed ? View.GONE : View.VISIBLE);
+                    }
                     chev.bringToFront();
                 } else if (existing != null) {
                     existing.setVisibility(View.GONE);
@@ -326,6 +335,19 @@ public final class MiniPixelController {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(14.5f));
             tv.setIncludeFontPadding(false);
             tv.setSingleLine(true);
+            tv.setEllipsize(TextUtils.TruncateAt.END);
+            if (v.getParent() instanceof View && ((View) v.getParent()).getId() == line1Id) {
+                tv.setMaxWidth(dp(104));
+                ViewGroup.LayoutParams tlp = tv.getLayoutParams();
+                if (tlp instanceof LinearLayout.LayoutParams) {
+                    LinearLayout.LayoutParams lltp = (LinearLayout.LayoutParams) tlp;
+                    if (lltp.width != ViewGroup.LayoutParams.WRAP_CONTENT || lltp.weight != 0f) {
+                        lltp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+                        lltp.weight = 0f;
+                        tv.setLayoutParams(lltp);
+                    }
+                }
+            }
         } else if ((id == textId || id == text2Id || id == infoId
                 || id == inbox0 || id == inbox1 || id == inbox2 || id == bigText) && v instanceof TextView) {
             TextView tv = (TextView) v;
@@ -339,8 +361,27 @@ public final class MiniPixelController {
             tv.setTextColor(0xFF938E9E);
             tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(10.5f));
             tv.setIncludeFontPadding(false);
+            ViewGroup.LayoutParams tlp = tv.getLayoutParams();
+            if (tlp instanceof LinearLayout.LayoutParams) {
+                LinearLayout.LayoutParams lltp = (LinearLayout.LayoutParams) tlp;
+                int lm = dp(6);
+                if (lltp.leftMargin != lm || lltp.rightMargin != 0 || lltp.weight != 0f) {
+                    lltp.leftMargin = lm;
+                    lltp.setMarginStart(lm);
+                    lltp.rightMargin = 0;
+                    lltp.setMarginEnd(0);
+                    lltp.weight = 0f;
+                    tv.setLayoutParams(lltp);
+                }
+            }
         } else if (id == line1Id || id == line3Id) {
             v.setMinimumHeight(0);
+            if (id == line1Id) {
+                int pe = dp(26);
+                if (v.getPaddingRight() != pe) {
+                    v.setPadding(v.getPaddingLeft(), v.getPaddingTop(), pe, v.getPaddingBottom());
+                }
+            }
             ViewGroup.LayoutParams lp = v.getLayoutParams();
             if (lp instanceof ViewGroup.MarginLayoutParams) {
                 ViewGroup.MarginLayoutParams mlp = (ViewGroup.MarginLayoutParams) lp;
@@ -386,6 +427,62 @@ public final class MiniPixelController {
                         textId, text2Id, infoId, inbox0, inbox1, inbox2, bigText,
                         actionsId, actionDivId, overflowDivId, line1Id, line3Id, rightIconId,
                         contentId, adaptiveId, badgeSize, badgePad, iconLeft, textLeft, inActions);
+            }
+        }
+    }
+
+    static boolean hasCollapsibleBody(View row) {
+        if (row == null) return false;
+        Resources sys = Resources.getSystem();
+        int textId = sys.getIdentifier("text", "id", "android");
+        int text2Id = sys.getIdentifier("text2", "id", "android");
+        int line3Id = sys.getIdentifier("line3", "id", "android");
+        return hasCollapsibleBody(row, textId, text2Id, line3Id);
+    }
+
+    private static boolean hasCollapsibleBody(View v, int textId, int text2Id, int line3Id) {
+        if (v == null) return false;
+        int id = v.getId();
+        if ((id == textId || id == text2Id) && v instanceof TextView) {
+            CharSequence cs = ((TextView) v).getText();
+            if (cs != null && cs.length() > 0) return true;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                if (hasCollapsibleBody(vg.getChildAt(i), textId, text2Id, line3Id)) return true;
+            }
+        }
+        return false;
+    }
+
+    static void setCompactBodyVisibility(View row, int vis) {
+        if (row == null) return;
+        Resources sys = Resources.getSystem();
+        int textId = sys.getIdentifier("text", "id", "android");
+        int text2Id = sys.getIdentifier("text2", "id", "android");
+        int line3Id = sys.getIdentifier("line3", "id", "android");
+        setCompactBodyVisibility(row, textId, text2Id, line3Id, vis);
+    }
+
+    private static void setCompactBodyVisibility(View v, int textId, int text2Id, int line3Id, int vis) {
+        if (v == null) return;
+        int id = v.getId();
+        if (id == textId || id == text2Id || id == line3Id) {
+            if (id != line3Id && v instanceof TextView) {
+                CharSequence cs = ((TextView) v).getText();
+                if (cs == null || cs.length() == 0) {
+                    v.setVisibility(View.GONE);
+                    return;
+                }
+            }
+            v.setVisibility(vis);
+            if (id == line3Id) return;
+        }
+        if (v instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) v;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                setCompactBodyVisibility(vg.getChildAt(i), textId, text2Id, line3Id, vis);
             }
         }
     }

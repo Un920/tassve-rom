@@ -2,6 +2,8 @@
 param(
     [string]$AvdName = 'tassve_kk_mod',
     [string]$Serial = 'emulator-5554',
+    [string]$BackupName = 'backups_fix_ui_polish2',
+    [string]$WorkName = 'fix_ui_polish2',
     [switch]$BuildOnly
 )
 
@@ -11,8 +13,8 @@ $ScriptDir = $PSScriptRoot
 $RepoRoot = Split-Path -Parent (Split-Path -Parent $ScriptDir)
 $ArtifactsDir = Join-Path (Split-Path -Parent $RepoRoot) 'artifacts'
 $ToolsDir = Join-Path $ArtifactsDir 'tools'
-$BackupDir = Join-Path $ArtifactsDir 'backups_fix_ui_polish'
-$WorkDir = Join-Path $ArtifactsDir 'work\fix_ui_polish'
+$BackupDir = Join-Path $ArtifactsDir $BackupName
+$WorkDir = Join-Path $ArtifactsDir "work\$WorkName"
 $OrigDir = Join-Path $WorkDir 'orig'
 $OutDir = Join-Path $WorkDir 'out'
 $FwDir = Join-Path $WorkDir 'fw'
@@ -87,6 +89,36 @@ $DstSys = Join-Path $SmaliSysui 'com\android\systemui\tassve'
 New-Item -ItemType Directory -Force -Path $DstSys | Out-Null
 Copy-Item "$SysJava\smali\com\android\systemui\tassve\*" $DstSys -Recurse -Force
 Write-Host "  Merged com.android.systemui.tassve OK"
+
+Write-Host "=== 2b. Compile Keyguard Java (full-screen host tint hook) ==="
+$M46aDir = Join-Path $RepoRoot 'patches\m4_6a'
+$KgJava = Join-Path $WorkDir 'kg_java_build'
+if (Test-Path $KgJava) { Remove-Item -Recurse -Force $KgJava }
+New-Item -ItemType Directory -Force -Path "$KgJava\classes", "$KgJava\dex", "$KgJava\smali" | Out-Null
+$KgFiles = @()
+$KgFiles += Get-ChildItem -Path (Join-Path $M46aDir 'kg_src') -Recurse -Filter '*.java' | Select-Object -ExpandProperty FullName
+$KgFiles += Get-ChildItem -Path (Join-Path $M46aDir 'kg_stubs') -Recurse -Filter '*.java' | Select-Object -ExpandProperty FullName
+$KgArg = Join-Path $KgJava 'sources.txt'
+[IO.File]::WriteAllLines($KgArg, ($KgFiles | ForEach-Object { '"' + ($_ -replace '\\','/') + '"' }), (New-Object Text.UTF8Encoding $false))
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$kjOut = (& javac --release 8 -encoding UTF-8 -classpath $AndroidJar -d "$KgJava\classes" "@$KgArg" 2>&1 | Out-String)
+$kjRc = $LASTEXITCODE; $ErrorActionPreference = $prev
+if ($kjRc -ne 0) { Write-Host $kjOut; throw "javac keyguard failed ($kjRc)" }
+
+$KgClassesJar = Join-Path $KgJava 'tassve_kg_classes.jar'
+& jar cf $KgClassesJar -C "$KgJava\classes" 'com/android/keyguard/tassve'
+if ($LASTEXITCODE -ne 0) { throw "jar keyguard classes failed" }
+$prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
+$kdOut = (& $D8Bat --min-api 19 --release --lib $AndroidJar --output "$KgJava\dex" $KgClassesJar 2>&1 | Out-String)
+$kdRc = $LASTEXITCODE; $ErrorActionPreference = $prev
+if ($kdRc -ne 0) { Write-Host $kdOut; throw "d8 keyguard failed ($kdRc)" }
+
+& java -jar $BaksmaliJar d -a 19 -o "$KgJava\smali" "$KgJava\dex\classes.dex"
+if ($LASTEXITCODE -ne 0) { throw "baksmali keyguard helper failed" }
+$DstKg = Join-Path $SmaliKg 'com\android\keyguard\tassve'
+New-Item -ItemType Directory -Force -Path $DstKg | Out-Null
+Copy-Item "$KgJava\smali\com\android\keyguard\tassve\*" $DstKg -Recurse -Force
+Write-Host "  Merged com.android.keyguard.tassve OK"
 
 Write-Host "=== 3. Patch SystemUI & Keyguard smali + SystemUI res ==="
 & python (Join-Path $ScriptDir 'patch_ui_polish.py') $DecSysui $SmaliSysui $SmaliKg

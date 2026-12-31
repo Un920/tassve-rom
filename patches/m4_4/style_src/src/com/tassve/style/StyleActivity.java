@@ -266,7 +266,7 @@ public final class StyleActivity extends Activity {
         mLockTintSwitch = makeToggleRow(homeCard, "Lockscreen dark tint", mStore.lockTint > 0, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 boolean next = !(mStore.lockTint > 0);
-                mStore.setLockTint(next ? 40 : 0);
+                mStore.setLockTint(next ? 44 : 0);
                 mLockTintSwitch.setChecked(next, true);
             }
         });

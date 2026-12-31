@@ -1,5 +1,8 @@
 package com.tassve.launcher;
 
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ApplicationInfo;
@@ -17,7 +20,6 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
-import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
@@ -50,7 +52,7 @@ import java.util.Locale;
  *  - Long-press without drag: Pixel-style floating rounded pill menu anchored next to icon
  *  - Long-press WITH drag: closes drawer smoothly & drags icon straight onto Home/Dock
  */
-final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCallback {
+final class AppDrawerSheet extends LinearLayout {
     interface Callbacks {
         void onLaunchApp(AppItem item, View anchor);
         void onAddToHome(AppItem item);
@@ -96,13 +98,13 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
     private final int mTouchSlop;
     private VelocityTracker mVelTracker;
 
-    // 60Hz Choreographer spring physics (matches PixelShadeView smoothness)
+    // Smooth zero-overshoot ValueAnimator + pre-baked rounded background cache (no clipPath per frame)
     private float mOpenFraction = 0f;
-    private float mSpringTarget = 0f;
-    private float mSpringVel = 0f;
-    private boolean mSpringRunning = false;
-    private long mLastFrameNs = 0L;
-    private boolean mMotionLayerActive = false;
+    private ValueAnimator mSlideAnim;
+    private Bitmap mSheetBgCache;
+    private int mSheetBgW = 0;
+    private int mSheetBgH = 0;
+    private boolean mSheetBgDirty = true;
 
     // Drag-out vs anchor-popup state
     private final Handler mHandler = new Handler();
@@ -243,18 +245,11 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         return Math.max(240f, getHeight() > 0 ? getHeight() : 320f);
     }
 
-    private void setMotionLayer(boolean active) {
-        if (mMotionLayerActive == active) return;
-        mMotionLayerActive = active;
-        setLayerType(active ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
-    }
-
-    private void stopSpring() {
-        if (mSpringRunning) {
-            mSpringRunning = false;
-            Choreographer.getInstance().removeFrameCallback(this);
+    private void stopSlideAnim() {
+        if (mSlideAnim != null) {
+            mSlideAnim.cancel();
+            mSlideAnim = null;
         }
-        mLastFrameNs = 0L;
     }
 
     private void applyFraction(float frac) {
@@ -262,64 +257,113 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         mOpenFraction = c;
         float range = drawerRangePx();
         setTranslationY((1f - c) * range);
-        float a = c * 1.45f;
-        setAlpha(a > 1f ? 1f : a);
+        if (getAlpha() != 1f) setAlpha(1f);
         emitProgress(c);
     }
 
-    private void animateSpringTo(float target, float initVelFracPerSec) {
-        stopSpring();
-        mSpringTarget = target < 0f ? 0f : (target > 1f ? 1f : target);
-        mSpringVel = initVelFracPerSec;
-        mSpringRunning = true;
-        mLastFrameNs = 0L;
-        setMotionLayer(true);
-        Choreographer.getInstance().postFrameCallback(this);
-    }
-
-    @Override
-    public void doFrame(long frameTimeNanos) {
-        if (!mSpringRunning) return;
-        float dt = (mLastFrameNs == 0L) ? (1f / 60f) : ((frameTimeNanos - mLastFrameNs) / 1e9f);
-        mLastFrameNs = frameTimeNanos;
-        if (dt > 0.05f) dt = 0.05f;
-
-        float stiffness = 320f;
-        float damping = 32f;
-        float disp = mOpenFraction - mSpringTarget;
-        float accel = -stiffness * disp - damping * mSpringVel;
-        mSpringVel += accel * dt;
-        float next = mOpenFraction + mSpringVel * dt;
-
-        if (Math.abs(next - mSpringTarget) < 0.004f && Math.abs(mSpringVel) < 0.03f) {
-            mSpringRunning = false;
-            applyFraction(mSpringTarget);
-            setMotionLayer(false);
-            if (mSpringTarget <= 0.001f && !mOpen) {
+    private void animateToFraction(final float target) {
+        stopSlideAnim();
+        final float clamped = target < 0f ? 0f : (target > 1f ? 1f : target);
+        float dist = Math.abs(clamped - mOpenFraction);
+        if (dist < 0.005f) {
+            applyFraction(clamped);
+            if (clamped <= 0.001f && !mOpen) {
                 setVisibility(GONE);
                 setTranslationY(0f);
-                setAlpha(1f);
             }
             return;
         }
-        applyFraction(next);
-        Choreographer.getInstance().postFrameCallback(this);
+        long dur = Math.max(120L, Math.round(240f * dist));
+        mSlideAnim = ValueAnimator.ofFloat(mOpenFraction, clamped);
+        mSlideAnim.setDuration(dur);
+        mSlideAnim.setInterpolator(PixelPathInterpolator.emphasizedDecel());
+        mSlideAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                applyFraction(((Float) animation.getAnimatedValue()).floatValue());
+            }
+        });
+        mSlideAnim.addListener(new AnimatorListenerAdapter() {
+            private boolean mCanceled = false;
+            @Override public void onAnimationCancel(Animator animation) { mCanceled = true; }
+            @Override public void onAnimationEnd(Animator animation) {
+                mSlideAnim = null;
+                if (mCanceled) return;
+                applyFraction(clamped);
+                if (clamped <= 0.001f && !mOpen) {
+                    setVisibility(GONE);
+                    setTranslationY(0f);
+                }
+            }
+        });
+        mSlideAnim.start();
+    }
+
+    private void invalidateSheetBg() {
+        mSheetBgDirty = true;
+    }
+
+    private void recycleSheetBg() {
+        if (mSheetBgCache != null && !mSheetBgCache.isRecycled()) {
+            mSheetBgCache.recycle();
+        }
+        mSheetBgCache = null;
+        mSheetBgW = 0;
+        mSheetBgH = 0;
+        mSheetBgDirty = true;
+    }
+
+    private void ensureSheetBgCache(int w, int h) {
+        if (!mSheetBgDirty && mSheetBgCache != null && !mSheetBgCache.isRecycled()
+                && mSheetBgW == w && mSheetBgH == h) {
+            return;
+        }
+        if (mSheetBgCache != null && !mSheetBgCache.isRecycled()) {
+            mSheetBgCache.recycle();
+        }
+        mSheetBgCache = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(mSheetBgCache);
+        float top = mStatusBarPad;
+        float r = 20f;
+        mRect.set(0.5f, top + 0.5f, w - 0.5f, h + r);
+        mClipPath.reset();
+        mClipPath.addRoundRect(mRect, r, r, Path.Direction.CW);
+        c.save();
+        c.clipPath(mClipPath);
+        Bitmap blurred = mTheme.drawerBlur ? mBlur.getBlurredWallpaper() : null;
+        if (blurred != null && !blurred.isRecycled()) {
+            mSrcRect.set(0, 0, blurred.getWidth(), blurred.getHeight());
+            mDstRect.set(0, 0, w, h);
+            c.drawBitmap(blurred, mSrcRect, mDstRect, mBgPaint);
+        } else {
+            c.drawRect(0, top, w, h, mScrimPaint);
+        }
+        c.restore();
+        c.drawRoundRect(mRect, r, r, mBorderPaint);
+        mSheetBgW = w;
+        mSheetBgH = h;
+        mSheetBgDirty = false;
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        stopSlideAnim();
+        recycleSheetBg();
+        super.onDetachedFromWindow();
     }
 
     void beginInteractiveOpen() {
-        stopSpring();
+        stopSlideAnim();
         mOpen = true;
         mItemLongPressed = false;
         mDraggingOut = false;
         mGrid.setSelection(0);
         if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
-        setMotionLayer(true);
         applyFraction(mOpenFraction);
     }
 
     void updateInteractiveOpen(float dragUpPx) {
-        float next = dragUpPx / drawerRangePx();
-        applyFraction(next);
+        applyFraction(dragUpPx / drawerRangePx());
     }
 
     void finishInteractiveOpen(float vyPxPerSec) {
@@ -327,10 +371,10 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         float fracVel = (-vyPxPerSec) / range;
         if (mOpenFraction >= 0.22f || fracVel >= 1.2f) {
             mOpen = true;
-            animateSpringTo(1f, Math.max(0f, Math.min(4.0f, fracVel * 0.45f)));
+            animateToFraction(1f);
         } else {
             mOpen = false;
-            animateSpringTo(0f, Math.min(0f, Math.max(-4.0f, fracVel * 0.45f)));
+            animateToFraction(0f);
         }
     }
 
@@ -408,7 +452,7 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
                 mDownY = ev.getRawY();
                 mLastRawY = mDownY;
                 mDragStartFrac = mOpenFraction;
-                stopSpring();
+                stopSlideAnim();
                 resetVelocity();
                 mVelTracker.addMovement(ev);
                 return true;
@@ -420,7 +464,6 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
                     mSwipingClose = true;
                     cancelPendingItemLongPress();
                     dismissActivePopup();
-                    setMotionLayer(true);
                     applyFraction(mDragStartFrac - (dy / drawerRangePx()));
                 }
                 return true;
@@ -442,9 +485,9 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
                     dismissActivePopup();
                     hideKeyboard();
                     mSearchBox.setText("");
-                    animateSpringTo(0f, Math.min(0f, Math.max(-4.0f, fracVel * 0.45f)));
+                    animateToFraction(0f);
                 } else {
-                    animateSpringTo(1f, Math.max(0f, fracVel * 0.4f));
+                    animateToFraction(1f);
                 }
                 mSwipingClose = false;
                 return true;
@@ -455,6 +498,7 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
     void setStatusBarPadding(int px) {
         mStatusBarPad = px;
         setPadding(0, mStatusBarPad + 4, 0, 0);
+        invalidateSheetBg();
     }
 
     void setApps(List<AppItem> apps) {
@@ -481,10 +525,12 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         mHandleBar.setBackground(hd);
 
         mAdapter.notifyDataSetChanged();
+        invalidateSheetBg();
         invalidate();
     }
 
     void refreshBlur() {
+        invalidateSheetBg();
         invalidate();
     }
 
@@ -504,9 +550,9 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
             mGrid.setSelection(0);
             setVisibility(VISIBLE);
             applyFraction(0f);
-            animateSpringTo(1f, 1.8f);
+            animateToFraction(1f);
         } else if (mOpenFraction < 0.99f) {
-            animateSpringTo(1f, 1.8f);
+            animateToFraction(1f);
         }
         if (focusSearch) {
             mSearchBox.postDelayed(new Runnable() {
@@ -530,7 +576,7 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         dismissActivePopup();
         hideKeyboard();
         mSearchBox.setText("");
-        animateSpringTo(0f, -1.6f);
+        animateToFraction(0f);
     }
 
     private void hideKeyboard() {
@@ -622,28 +668,10 @@ final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCa
         int w = getWidth();
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
-
-        float top = mStatusBarPad;
-        float r = 20f;
-        mRect.set(0.5f, top + 0.5f, w - 0.5f, h + r);
-
-        mClipPath.reset();
-        mClipPath.addRoundRect(mRect, r, r, Path.Direction.CW);
-
-        canvas.save();
-        canvas.clipPath(mClipPath);
-
-        Bitmap blurred = mTheme.drawerBlur ? mBlur.getBlurredWallpaper() : null;
-        if (blurred != null && !blurred.isRecycled()) {
-            mSrcRect.set(0, 0, blurred.getWidth(), blurred.getHeight());
-            mDstRect.set(0, 0, w, h);
-            canvas.drawBitmap(blurred, mSrcRect, mDstRect, mBgPaint);
-        } else {
-            canvas.drawRect(0, top, w, h, mScrimPaint);
+        ensureSheetBgCache(w, h);
+        if (mSheetBgCache != null && !mSheetBgCache.isRecycled()) {
+            canvas.drawBitmap(mSheetBgCache, 0f, 0f, null);
         }
-        canvas.restore();
-
-        canvas.drawRoundRect(mRect, r, r, mBorderPaint);
     }
 
     private final class DrawerAdapter extends BaseAdapter {

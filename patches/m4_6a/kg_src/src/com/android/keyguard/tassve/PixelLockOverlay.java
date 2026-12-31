@@ -5,6 +5,7 @@ import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
@@ -42,6 +43,26 @@ public final class PixelLockOverlay extends FrameLayout {
     private static final String KEY_CLOCK_STYLE = "tassve_lock_clock_style";
     private static final String KEY_LOCK_TINT = "tassve_lock_tint";
     private static final String KEY_ACCENT = "tassve_accent_color";
+    private static volatile int sLockTintPct = -1;
+
+    public static void drawHostBackgroundTint(View host, Canvas canvas) {
+        if (canvas == null) return;
+        if (sLockTintPct < 0 && host != null) {
+            try {
+                int v = Settings.System.getInt(host.getContext().getContentResolver(), KEY_LOCK_TINT, 0);
+                if (v < 0) v = 0;
+                if (v > 85) v = 85;
+                sLockTintPct = v;
+            } catch (Throwable ignored) {
+                sLockTintPct = 0;
+            }
+        }
+        int pct = sLockTintPct;
+        if (pct > 0) {
+            int alpha = Math.round((pct / 100f) * 255f);
+            canvas.drawColor(Color.argb(alpha, 0, 0, 0), PorterDuff.Mode.SRC);
+        }
+    }
 
     private final View mHost;
     private final float mDensity;
@@ -263,9 +284,11 @@ public final class PixelLockOverlay extends FrameLayout {
             mTintPct = 0;
         }
 
-        // Controllable wallpaper dark tint (0 = completely clear, zero black tint!) (#25)
-        int alpha = Math.round((mTintPct / 100f) * 255f);
-        setBackgroundColor(Color.argb(alpha, 0x08, 0x07, 0x0C));
+        // Full-screen wallpaper dark tint is drawn on ViewManagerHost behind status bar (0 = clear!)
+        sLockTintPct = mTintPct;
+        setBackgroundColor(0);
+        View root = getRootView();
+        if (root != null) root.invalidate();
 
         mStackedHour.setTextColor(mAccent);
         if ("bold".equals(mClockStyle)) {

@@ -59,6 +59,7 @@ import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Set;
+import java.util.WeakHashMap;
 
 /**
  * Self-contained Pixel Material 3 Notification Shade replacing KitKat's PanelView /
@@ -78,6 +79,12 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     };
 
     private static PixelShadeView sInstance;
+    private static final WeakHashMap<View, Boolean> sCompactCollapsed = new WeakHashMap<View, Boolean>();
+
+    public static boolean isCompactCollapsed(View row) {
+        Boolean b = sCompactCollapsed.get(row);
+        return Boolean.TRUE.equals(b);
+    }
 
     private final Context mCtx;
     private final PhoneStatusBar mBar;
@@ -311,7 +318,8 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
         // Reparent KitKat's LIVE mScrollView (with NotificationRowLayout latestItems) right here!
         mNotifSlot = new NotifCardsHost(ctx);
-        mNotifSlot.setClipChildren(false);
+        mNotifSlot.setClipChildren(true);
+        mNotifSlot.setClipToPadding(true);
         mContentCol.addView(mNotifSlot, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         reparentLiveNotificationScroll();
@@ -520,13 +528,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             float dy = mLastTouchY - mDownY;
             if (!mDraggingVertical && mTouchedNotifRow != null
                     && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
-                if (dy > dp(12) && !mTouchedNotifRow.isUserExpanded()) {
+                boolean expanded = isRowExpanded(mTouchedNotifRow);
+                if (dy > dp(12) && !expanded) {
                     setNotificationExpanded(mTouchedNotifRow, true);
                     mNotifGestureHandled = true;
                     mTracking = false;
                     recycleVelocity();
                     return true;
-                } else if (dy < -dp(12) && mTouchedNotifRow.isUserExpanded()) {
+                } else if (dy < -dp(12) && expanded) {
                     setNotificationExpanded(mTouchedNotifRow, false);
                     mNotifGestureHandled = true;
                     mTracking = false;
@@ -1918,9 +1927,15 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if (mNotifSlot != null) mNotifSlot.invalidate();
     }
 
+    private static boolean isRowExpanded(ExpandableNotificationRow row) {
+        if (row.isExpandable()) return row.isUserExpanded();
+        return !isCompactCollapsed(row);
+    }
+
     public static void toggleNotificationExpand(ExpandableNotificationRow row) {
-        if (sInstance == null || row == null || !row.isExpandable()) return;
-        sInstance.setNotificationExpanded(row, !row.isUserExpanded());
+        if (sInstance == null || row == null) return;
+        if (!row.isExpandable() && !MiniPixelController.hasCollapsibleBody(row)) return;
+        sInstance.setNotificationExpanded(row, !isRowExpanded(row));
     }
 
     private ExpandableNotificationRow findExpandableRowAt(float rawX, float rawY) {
@@ -1933,7 +1948,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             View ch = vg.getChildAt(i);
             if (!(ch instanceof ExpandableNotificationRow) || ch.getVisibility() != View.VISIBLE) continue;
             ExpandableNotificationRow row = (ExpandableNotificationRow) ch;
-            if (!row.isExpandable()) continue;
+            if (!row.isExpandable() && !MiniPixelController.hasCollapsibleBody(row)) continue;
             row.getLocationOnScreen(mNotifHitLoc);
             if (rawX >= mNotifHitLoc[0] && rawX <= mNotifHitLoc[0] + row.getWidth()
                     && rawY >= mNotifHitLoc[1] && rawY <= mNotifHitLoc[1] + row.getHeight()) {
@@ -1944,24 +1959,36 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     }
 
     private void setNotificationExpanded(final ExpandableNotificationRow row, final boolean expand) {
-        if (row == null || !row.isExpandable()) return;
-        final int startH = Math.max(dp(56), row.getHeight());
-        final int collapsedH = dp(70);
+        if (row == null) return;
+        final boolean nativeExp = row.isExpandable();
+        if (!nativeExp && !MiniPixelController.hasCollapsibleBody(row)) return;
+
+        final int collapsedH = nativeExp ? dp(70) : dp(50);
+        final int expandedCompactH = dp(70);
+        final int startH = Math.max(dp(44), row.getHeight());
         final int width = row.getWidth() > 0 ? row.getWidth() : getWidth();
         int targetH;
         row.setUserLocked(true);
-        if (expand) {
-            row.setUserExpanded(true);
-            row.setExpanded(true);
-            int wSpec = View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY);
-            int hSpec = View.MeasureSpec.makeMeasureSpec(dp(260), View.MeasureSpec.AT_MOST);
-            row.measure(wSpec, hSpec);
-            targetH = Math.max(collapsedH + dp(12), row.getMeasuredHeight());
+
+        if (nativeExp) {
+            if (expand) {
+                row.setUserExpanded(true);
+                row.setExpanded(true);
+                int wSpec = View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY);
+                int hSpec = View.MeasureSpec.makeMeasureSpec(dp(260), View.MeasureSpec.AT_MOST);
+                row.measure(wSpec, hSpec);
+                targetH = Math.max(collapsedH + dp(12), row.getMeasuredHeight());
+            } else {
+                row.setUserExpanded(false);
+                row.setExpanded(false);
+                targetH = collapsedH;
+            }
         } else {
-            row.setUserExpanded(false);
-            row.setExpanded(false);
-            targetH = collapsedH;
+            sCompactCollapsed.put(row, Boolean.valueOf(!expand));
+            MiniPixelController.setCompactBodyVisibility(row, expand ? View.VISIBLE : View.GONE);
+            targetH = expand ? expandedCompactH : collapsedH;
         }
+
         final View chev = row.findViewWithTag("mp_notif_chevron");
         if (chev != null) {
             chev.animate().rotation(expand ? 180f : 0f)
@@ -1972,7 +1999,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         final ViewGroup.LayoutParams lp = row.getLayoutParams();
         if (lp == null || Math.abs(targetH - startH) <= 2) {
             if (lp != null) {
-                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
+                lp.height = (nativeExp && expand) ? ViewGroup.LayoutParams.WRAP_CONTENT : targetH;
                 row.setLayoutParams(lp);
             }
             row.setUserLocked(false);
@@ -1994,7 +2021,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         va.addListener(new AnimatorListenerAdapter() {
             @Override
             public void onAnimationEnd(Animator animation) {
-                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
+                lp.height = (nativeExp && expand) ? ViewGroup.LayoutParams.WRAP_CONTENT : finalTargetH;
                 row.setLayoutParams(lp);
                 row.setUserLocked(false);
                 invalidateNotifCards();
@@ -2022,6 +2049,8 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
         @Override
         protected void dispatchDraw(Canvas canvas) {
+            int hostSaved = canvas.save();
+            canvas.clipRect(0, 0, getWidth(), getHeight());
             if (mNotifScroll != null && mNotifScroll.getVisibility() == View.VISIBLE) {
                 View pile = (mNotifScroll.getChildCount() > 0) ? mNotifScroll.getChildAt(0) : null;
                 if (pile instanceof ViewGroup) {
@@ -2057,6 +2086,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 }
             }
             super.dispatchDraw(canvas);
+            canvas.restoreToCount(hostSaved);
         }
     }
 
