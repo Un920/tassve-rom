@@ -1158,9 +1158,9 @@ public final class PixelRecentsView extends FrameLayout {
         removeTaskCompat(am, item.persistentId, 1);
 
         if (mTasks.isEmpty()) {
-            updateEmptyOrPopulatedUi();
-            mEmptyState.setAlpha(0f);
-            mEmptyState.animate().alpha(1f).setDuration(180L).start();
+            sForeground = false;
+            sVisible = false;
+            dismissAndGoHome();
             return;
         }
         int nextIdx = Math.min(index, mTasks.size() - 1);
