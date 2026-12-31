@@ -49,6 +49,7 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import com.android.systemui.statusbar.ExpandableNotificationRow;
 import com.android.systemui.statusbar.phone.PhoneStatusBar;
 
 import java.io.File;
@@ -138,6 +139,9 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private int mGestureStartStage = 0; // 0=closed, 1=Stage1, 2=Stage2
     private VelocityTracker mVelTracker;
     private final Rect mBrightHitRect = new Rect();
+    private ExpandableNotificationRow mTouchedNotifRow;
+    private boolean mNotifGestureHandled = false;
+    private final int[] mNotifHitLoc = new int[2];
 
     private static final class TileViews {
         String id;
@@ -487,6 +491,8 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             mGestureStartStage = (mExpansion >= 1.50f) ? 2 : (mExpansion >= 0.08f ? 1 : 0);
             mDraggingVertical = false;
             mTracking = false;
+            mTouchedNotifRow = null;
+            mNotifGestureHandled = false;
 
             // Don't hijack horizontal brightness pill scrubbing
             if (mExpansion > 1.05f && mBrightPill != null && mBrightPill.isShown()) {
@@ -495,17 +501,39 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                     return false;
                 }
             }
+            if (mGestureStartStage == 1) {
+                mTouchedNotifRow = findExpandableRowAt(ev.getRawX(), ev.getRawY());
+            }
             mTracking = true;
             cancelAnimations();
             resetVelocity();
             mVelTracker.addMovement(ev);
             return false;
         }
+        if (act == MotionEvent.ACTION_MOVE && mNotifGestureHandled) {
+            return true;
+        }
         if (act == MotionEvent.ACTION_MOVE && mTracking) {
             mVelTracker.addMovement(ev);
             mLastTouchY = ev.getRawY();
             float dx = ev.getRawX() - mDownX;
             float dy = mLastTouchY - mDownY;
+            if (!mDraggingVertical && mTouchedNotifRow != null
+                    && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
+                if (dy > dp(12) && !mTouchedNotifRow.isUserExpanded()) {
+                    setNotificationExpanded(mTouchedNotifRow, true);
+                    mNotifGestureHandled = true;
+                    mTracking = false;
+                    recycleVelocity();
+                    return true;
+                } else if (dy < -dp(12) && mTouchedNotifRow.isUserExpanded()) {
+                    setNotificationExpanded(mTouchedNotifRow, false);
+                    mNotifGestureHandled = true;
+                    mTracking = false;
+                    recycleVelocity();
+                    return true;
+                }
+            }
             if (!mDraggingVertical && Math.abs(dy) > mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.15f) {
                 boolean canPullDown = (mGestureStartStage == 0) ? (dy > 0f) : (mExpansion < 1.99f && dy > 0f);
                 boolean canPullUp = (mGestureStartStage > 0 && mExpansion > 0.01f && dy < 0f
@@ -523,6 +551,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             }
         }
         if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            if (mNotifGestureHandled) {
+                mNotifGestureHandled = false;
+                mTouchedNotifRow = null;
+                mTracking = false;
+                recycleVelocity();
+                return true;
+            }
+            mTouchedNotifRow = null;
             if (mDraggingVertical) {
                 finishDrag();
                 return true;
@@ -579,6 +615,14 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             }
         }
         if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+            if (mNotifGestureHandled) {
+                mNotifGestureHandled = false;
+                mTouchedNotifRow = null;
+                mTracking = false;
+                recycleVelocity();
+                return true;
+            }
+            mTouchedNotifRow = null;
             if (mDraggingVertical) {
                 finishDrag();
                 return true;
@@ -1872,6 +1916,91 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
     public void invalidateNotifCards() {
         if (mNotifSlot != null) mNotifSlot.invalidate();
+    }
+
+    public static void toggleNotificationExpand(ExpandableNotificationRow row) {
+        if (sInstance == null || row == null || !row.isExpandable()) return;
+        sInstance.setNotificationExpanded(row, !row.isUserExpanded());
+    }
+
+    private ExpandableNotificationRow findExpandableRowAt(float rawX, float rawY) {
+        if (mNotifScroll == null || mNotifScroll.getVisibility() != View.VISIBLE) return null;
+        if (mNotifScroll.getChildCount() == 0) return null;
+        View pile = mNotifScroll.getChildAt(0);
+        if (!(pile instanceof ViewGroup)) return null;
+        ViewGroup vg = (ViewGroup) pile;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View ch = vg.getChildAt(i);
+            if (!(ch instanceof ExpandableNotificationRow) || ch.getVisibility() != View.VISIBLE) continue;
+            ExpandableNotificationRow row = (ExpandableNotificationRow) ch;
+            if (!row.isExpandable()) continue;
+            row.getLocationOnScreen(mNotifHitLoc);
+            if (rawX >= mNotifHitLoc[0] && rawX <= mNotifHitLoc[0] + row.getWidth()
+                    && rawY >= mNotifHitLoc[1] && rawY <= mNotifHitLoc[1] + row.getHeight()) {
+                return row;
+            }
+        }
+        return null;
+    }
+
+    private void setNotificationExpanded(final ExpandableNotificationRow row, final boolean expand) {
+        if (row == null || !row.isExpandable()) return;
+        final int startH = Math.max(dp(56), row.getHeight());
+        final int collapsedH = dp(70);
+        final int width = row.getWidth() > 0 ? row.getWidth() : getWidth();
+        int targetH;
+        row.setUserLocked(true);
+        if (expand) {
+            row.setUserExpanded(true);
+            row.setExpanded(true);
+            int wSpec = View.MeasureSpec.makeMeasureSpec(Math.max(1, width), View.MeasureSpec.EXACTLY);
+            int hSpec = View.MeasureSpec.makeMeasureSpec(dp(260), View.MeasureSpec.AT_MOST);
+            row.measure(wSpec, hSpec);
+            targetH = Math.max(collapsedH + dp(12), row.getMeasuredHeight());
+        } else {
+            row.setUserExpanded(false);
+            row.setExpanded(false);
+            targetH = collapsedH;
+        }
+        final View chev = row.findViewWithTag("mp_notif_chevron");
+        if (chev != null) {
+            chev.animate().rotation(expand ? 180f : 0f)
+                    .setDuration(220L)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                    .start();
+        }
+        final ViewGroup.LayoutParams lp = row.getLayoutParams();
+        if (lp == null || Math.abs(targetH - startH) <= 2) {
+            if (lp != null) {
+                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
+                row.setLayoutParams(lp);
+            }
+            row.setUserLocked(false);
+            invalidateNotifCards();
+            return;
+        }
+        final int finalTargetH = targetH;
+        ValueAnimator va = ValueAnimator.ofInt(startH, finalTargetH);
+        va.setDuration(220L);
+        va.setInterpolator(PixelPathInterpolator.emphasizedDecel());
+        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator animation) {
+                lp.height = ((Integer) animation.getAnimatedValue()).intValue();
+                row.setLayoutParams(lp);
+                invalidateNotifCards();
+            }
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                lp.height = expand ? ViewGroup.LayoutParams.WRAP_CONTENT : collapsedH;
+                row.setLayoutParams(lp);
+                row.setUserLocked(false);
+                invalidateNotifCards();
+            }
+        });
+        va.start();
     }
 
     /**

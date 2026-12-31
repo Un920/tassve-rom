@@ -40,6 +40,9 @@ final class WorkspaceView extends View {
         void onLaunchApp(AppItem item, int iconLeft, int iconTop, int iconW, int iconH);
         void onLongPressEmpty();
         void onSwipeUpDrawer();
+        void onDrawerDragStart();
+        void onDrawerDragMove(float dyUpPx);
+        void onDrawerDragEnd(float vyPxPerSec);
         void onSwipeDownShade();
         void onScrollProgress(float pageOffset, int pageCount);
         void onLayoutModified();
@@ -68,6 +71,7 @@ final class WorkspaceView extends View {
     private boolean mDraggingHorizontal = false;
     private boolean mLongPressFired = false;
     private boolean mSwipeUpTriggered = false;
+    private boolean mDraggingDrawer = false;
 
     // Dragging icon OR widget
     private boolean mDraggingIcon = false;
@@ -878,6 +882,7 @@ final class WorkspaceView extends View {
                 mDraggingHorizontal = false;
                 mLongPressFired = false;
                 mSwipeUpTriggered = false;
+                mDraggingDrawer = false;
                 mHandler.removeCallbacks(mLongPressRunnable);
 
                 // Start real Pixel interactive drag-to-resize on any of the 4 edge pill handles
@@ -919,6 +924,10 @@ final class WorkspaceView extends View {
                 }
                 float dx = x - mDownX;
                 float dy = y - mDownY;
+                if (mDraggingDrawer) {
+                    if (mCallbacks != null) mCallbacks.onDrawerDragMove(-(y - mDownY));
+                    return true;
+                }
                 if (!mDraggingHorizontal && Math.abs(dy) > mTouchSlop * 1.5f && dy > 0 && Math.abs(dy) > Math.abs(dx) * 1.25f) {
                     mHandler.removeCallbacks(mLongPressRunnable);
                     if (!mSwipeUpTriggered && mCallbacks != null) {
@@ -927,11 +936,13 @@ final class WorkspaceView extends View {
                     }
                     return true;
                 }
-                if (!mDraggingHorizontal && Math.abs(dy) > mTouchSlop * 1.6f && dy < 0 && Math.abs(dy) > Math.abs(dx) * 1.3f) {
+                if (!mDraggingHorizontal && dy < -mTouchSlop && Math.abs(dy) > Math.abs(dx) * 1.25f) {
                     mHandler.removeCallbacks(mLongPressRunnable);
-                    if (!mSwipeUpTriggered && mCallbacks != null) {
-                        mSwipeUpTriggered = true;
-                        mCallbacks.onSwipeUpDrawer();
+                    mDraggingDrawer = true;
+                    mSwipeUpTriggered = true;
+                    if (mCallbacks != null) {
+                        mCallbacks.onDrawerDragStart();
+                        mCallbacks.onDrawerDragMove(-(y - mDownY));
                     }
                     return true;
                 }
@@ -969,6 +980,11 @@ final class WorkspaceView extends View {
                         mCallbacks.onDragOverlayChanged(false, 0f, 0f);
                     }
                     finishDrag(x, y);
+                } else if (mDraggingDrawer) {
+                    mDraggingDrawer = false;
+                    mVelocity.computeCurrentVelocity(1000);
+                    float vy = mVelocity.getYVelocity();
+                    if (mCallbacks != null) mCallbacks.onDrawerDragEnd(vy);
                 } else if (mDraggingHorizontal) {
                     mVelocity.computeCurrentVelocity(1000);
                     float vx = mVelocity.getXVelocity();
@@ -1015,6 +1031,9 @@ final class WorkspaceView extends View {
                     mDragWidget = null;
                     mDropOutlineInit = false;
                     invalidate();
+                } else if (mDraggingDrawer) {
+                    mDraggingDrawer = false;
+                    if (mCallbacks != null) mCallbacks.onDrawerDragEnd(0f);
                 } else if (mDraggingHorizontal) {
                     smoothScrollToPage(mCurrentPage);
                 }

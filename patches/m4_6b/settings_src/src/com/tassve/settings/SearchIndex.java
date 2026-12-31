@@ -124,7 +124,7 @@ final class SearchIndex {
         l.add(new Item("Font size", "Display", "font size text scale preview large small", R.drawable.ic_display, C_DISP, PAGE_DISPLAY));
         l.add(new Item("Lockscreen", "Display", "lockscreen clock style stacked bold minimal wallpaper dim tint owner pattern visible", R.drawable.ic_lock, C_DISP, PAGE_LOCKSCREEN));
         // Wallpaper & style
-        l.add(new Item("Wallpaper & style", "Colors, icons, drawer blur", "wallpaper style theme accent hex color lavender blue mint", R.drawable.ic_palette, accent, PAGE_STYLE));
+        l.add(new Item("Wallpaper & style", "Colors, icons, drawer blur", "wallpaper style theme accent hex color lavender blue mint lockscreen tint dim", R.drawable.ic_palette, accent, PAGE_STYLE));
         // Security
         l.add(new Item("Security", "Screen lock, auto-lock, admins", "security lock pin password pattern auto lock timeout", R.drawable.ic_security, C_SEC, PAGE_SECURITY));
         l.add(new Item("Screen lock (PIN / Pattern / Password)", "Security", "screen lock pin pattern password swipe none", R.drawable.ic_lock, C_SEC, PAGE_SCREEN_LOCK));

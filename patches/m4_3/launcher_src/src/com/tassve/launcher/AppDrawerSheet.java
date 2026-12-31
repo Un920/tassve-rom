@@ -17,8 +17,10 @@ import android.text.Editable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.MotionEvent;
+import android.view.VelocityTracker;
 import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.ViewGroup;
@@ -48,7 +50,7 @@ import java.util.Locale;
  *  - Long-press without drag: Pixel-style floating rounded pill menu anchored next to icon
  *  - Long-press WITH drag: closes drawer smoothly & drags icon straight onto Home/Dock
  */
-final class AppDrawerSheet extends LinearLayout {
+final class AppDrawerSheet extends LinearLayout implements Choreographer.FrameCallback {
     interface Callbacks {
         void onLaunchApp(AppItem item, View anchor);
         void onAddToHome(AppItem item);
@@ -88,8 +90,19 @@ final class AppDrawerSheet extends LinearLayout {
     private int mStatusBarPad = 19;
 
     private float mDownY = 0f;
+    private float mLastRawY = 0f;
+    private float mDragStartFrac = 1f;
     private boolean mSwipingClose = false;
     private final int mTouchSlop;
+    private VelocityTracker mVelTracker;
+
+    // 60Hz Choreographer spring physics (matches PixelShadeView smoothness)
+    private float mOpenFraction = 0f;
+    private float mSpringTarget = 0f;
+    private float mSpringVel = 0f;
+    private boolean mSpringRunning = false;
+    private long mLastFrameNs = 0L;
+    private boolean mMotionLayerActive = false;
 
     // Drag-out vs anchor-popup state
     private final Handler mHandler = new Handler();
@@ -226,6 +239,113 @@ final class AppDrawerSheet extends LinearLayout {
         }
     }
 
+    private float drawerRangePx() {
+        return Math.max(240f, getHeight() > 0 ? getHeight() : 320f);
+    }
+
+    private void setMotionLayer(boolean active) {
+        if (mMotionLayerActive == active) return;
+        mMotionLayerActive = active;
+        setLayerType(active ? View.LAYER_TYPE_SOFTWARE : View.LAYER_TYPE_NONE, null);
+    }
+
+    private void stopSpring() {
+        if (mSpringRunning) {
+            mSpringRunning = false;
+            Choreographer.getInstance().removeFrameCallback(this);
+        }
+        mLastFrameNs = 0L;
+    }
+
+    private void applyFraction(float frac) {
+        float c = frac < 0f ? 0f : (frac > 1f ? 1f : frac);
+        mOpenFraction = c;
+        float range = drawerRangePx();
+        setTranslationY((1f - c) * range);
+        float a = c * 1.45f;
+        setAlpha(a > 1f ? 1f : a);
+        emitProgress(c);
+    }
+
+    private void animateSpringTo(float target, float initVelFracPerSec) {
+        stopSpring();
+        mSpringTarget = target < 0f ? 0f : (target > 1f ? 1f : target);
+        mSpringVel = initVelFracPerSec;
+        mSpringRunning = true;
+        mLastFrameNs = 0L;
+        setMotionLayer(true);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    @Override
+    public void doFrame(long frameTimeNanos) {
+        if (!mSpringRunning) return;
+        float dt = (mLastFrameNs == 0L) ? (1f / 60f) : ((frameTimeNanos - mLastFrameNs) / 1e9f);
+        mLastFrameNs = frameTimeNanos;
+        if (dt > 0.05f) dt = 0.05f;
+
+        float stiffness = 320f;
+        float damping = 32f;
+        float disp = mOpenFraction - mSpringTarget;
+        float accel = -stiffness * disp - damping * mSpringVel;
+        mSpringVel += accel * dt;
+        float next = mOpenFraction + mSpringVel * dt;
+
+        if (Math.abs(next - mSpringTarget) < 0.004f && Math.abs(mSpringVel) < 0.03f) {
+            mSpringRunning = false;
+            applyFraction(mSpringTarget);
+            setMotionLayer(false);
+            if (mSpringTarget <= 0.001f && !mOpen) {
+                setVisibility(GONE);
+                setTranslationY(0f);
+                setAlpha(1f);
+            }
+            return;
+        }
+        applyFraction(next);
+        Choreographer.getInstance().postFrameCallback(this);
+    }
+
+    void beginInteractiveOpen() {
+        stopSpring();
+        mOpen = true;
+        mItemLongPressed = false;
+        mDraggingOut = false;
+        mGrid.setSelection(0);
+        if (getVisibility() != VISIBLE) setVisibility(VISIBLE);
+        setMotionLayer(true);
+        applyFraction(mOpenFraction);
+    }
+
+    void updateInteractiveOpen(float dragUpPx) {
+        float next = dragUpPx / drawerRangePx();
+        applyFraction(next);
+    }
+
+    void finishInteractiveOpen(float vyPxPerSec) {
+        float range = drawerRangePx();
+        float fracVel = (-vyPxPerSec) / range;
+        if (mOpenFraction >= 0.22f || fracVel >= 1.2f) {
+            mOpen = true;
+            animateSpringTo(1f, Math.max(0f, Math.min(4.0f, fracVel * 0.45f)));
+        } else {
+            mOpen = false;
+            animateSpringTo(0f, Math.min(0f, Math.max(-4.0f, fracVel * 0.45f)));
+        }
+    }
+
+    private void resetVelocity() {
+        if (mVelTracker == null) mVelTracker = VelocityTracker.obtain();
+        else mVelTracker.clear();
+    }
+
+    private void recycleVelocity() {
+        if (mVelTracker != null) {
+            mVelTracker.recycle();
+            mVelTracker = null;
+        }
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent ev) {
         if (mDraggingOut && mPendingItem != null) {
@@ -286,31 +406,45 @@ final class AppDrawerSheet extends LinearLayout {
         switch (act) {
             case MotionEvent.ACTION_DOWN:
                 mDownY = ev.getRawY();
+                mLastRawY = mDownY;
+                mDragStartFrac = mOpenFraction;
+                stopSpring();
+                resetVelocity();
+                mVelTracker.addMovement(ev);
                 return true;
             case MotionEvent.ACTION_MOVE:
-                float dy = ev.getRawY() - mDownY;
+                if (mVelTracker != null) mVelTracker.addMovement(ev);
+                mLastRawY = ev.getRawY();
+                float dy = mLastRawY - mDownY;
                 if (dy > 0) {
                     mSwipingClose = true;
                     cancelPendingItemLongPress();
                     dismissActivePopup();
-                    setTranslationY(dy);
-                    float h = Math.max(240f, getHeight());
-                    float frac = Math.max(0f, 1f - (dy / h));
-                    setAlpha(Math.max(0.25f, frac));
-                    emitProgress(frac);
+                    setMotionLayer(true);
+                    applyFraction(mDragStartFrac - (dy / drawerRangePx()));
                 }
                 return true;
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                float vy = 0f;
+                if (mVelTracker != null) {
+                    mVelTracker.computeCurrentVelocity(1000);
+                    vy = mVelTracker.getYVelocity();
+                    recycleVelocity();
+                }
                 float pulled = ev.getRawY() - mDownY;
-                if (mSwipingClose && pulled > 55f) {
-                    close();
+                float fracVel = (-vy) / drawerRangePx();
+                if (mSwipingClose && (pulled > 55f || fracVel < -1.2f)) {
+                    mOpen = false;
+                    mSwipingClose = false;
+                    mItemLongPressed = false;
+                    cancelPendingItemLongPress();
+                    dismissActivePopup();
+                    hideKeyboard();
+                    mSearchBox.setText("");
+                    animateSpringTo(0f, Math.min(0f, Math.max(-4.0f, fracVel * 0.45f)));
                 } else {
-                    animate().translationY(0f).alpha(1f)
-                            .setDuration(180)
-                            .setInterpolator(new DecelerateInterpolator(2.0f))
-                            .start();
-                    emitProgress(1f);
+                    animateSpringTo(1f, Math.max(0f, fracVel * 0.4f));
                 }
                 mSwipingClose = false;
                 return true;
@@ -369,20 +503,10 @@ final class AppDrawerSheet extends LinearLayout {
             mDraggingOut = false;
             mGrid.setSelection(0);
             setVisibility(VISIBLE);
-            setTranslationY(Math.max(240f, getHeight() > 0 ? getHeight() : 320f));
-            setAlpha(0.35f);
-            emitProgress(0f);
-            invalidate();
-            animate().translationY(0f).alpha(1f)
-                    .setDuration(230)
-                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
-                    .setUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                        @Override
-                        public void onAnimationUpdate(android.animation.ValueAnimator animation) {
-                            emitProgress(animation.getAnimatedFraction());
-                        }
-                    })
-                    .start();
+            applyFraction(0f);
+            animateSpringTo(1f, 1.8f);
+        } else if (mOpenFraction < 0.99f) {
+            animateSpringTo(1f, 1.8f);
         }
         if (focusSearch) {
             mSearchBox.postDelayed(new Runnable() {
@@ -398,7 +522,7 @@ final class AppDrawerSheet extends LinearLayout {
     }
 
     void close() {
-        if (!mOpen) return;
+        if (!mOpen && getVisibility() != VISIBLE) return;
         mOpen = false;
         mSwipingClose = false;
         mItemLongPressed = false;
@@ -406,26 +530,7 @@ final class AppDrawerSheet extends LinearLayout {
         dismissActivePopup();
         hideKeyboard();
         mSearchBox.setText("");
-        float targetY = Math.max(240f, getHeight() > 0 ? getHeight() : 320f);
-        animate().translationY(targetY).alpha(0f)
-                .setDuration(190)
-                .setUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
-                    @Override
-                    public void onAnimationUpdate(android.animation.ValueAnimator animation) {
-                        emitProgress(1f - animation.getAnimatedFraction());
-                    }
-                })
-                .withEndAction(new Runnable() {
-                    @Override
-                    public void run() {
-                        if (!mOpen) {
-                            setVisibility(GONE);
-                            setTranslationY(0f);
-                            setAlpha(1f);
-                            emitProgress(0f);
-                        }
-                    }
-                }).start();
+        animateSpringTo(0f, -1.6f);
     }
 
     private void hideKeyboard() {

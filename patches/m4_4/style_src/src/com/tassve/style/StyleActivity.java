@@ -61,6 +61,7 @@ public final class StyleActivity extends Activity {
     private M3Switch mBlurSwitch;
     private TextView mTintSub;
     private M3Switch mSearchSwitch;
+    private M3Switch mLockTintSwitch;
 
     private TextView mAnimSub;
     private TextView mResetBtn;
@@ -259,6 +260,14 @@ public final class StyleActivity extends Activity {
                 mStore.setShowSearchBar(next);
                 mSearchSwitch.setChecked(next, true);
                 mPreview.update(mStore);
+            }
+        });
+        addThinDivider(homeCard);
+        mLockTintSwitch = makeToggleRow(homeCard, "Lockscreen dark tint", mStore.lockTint > 0, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                boolean next = !(mStore.lockTint > 0);
+                mStore.setLockTint(next ? 40 : 0);
+                mLockTintSwitch.setChecked(next, true);
             }
         });
         content.addView(homeCard, cardLp());
@@ -540,6 +549,7 @@ public final class StyleActivity extends Activity {
         mThemedSwitch.setChecked(mStore.themedIcons, animate);
         mBlurSwitch.setChecked(mStore.drawerBlur, animate);
         mSearchSwitch.setChecked(mStore.showSearchBar, animate);
+        mLockTintSwitch.setChecked(mStore.lockTint > 0, animate);
         updateSubtitles();
     }
 
@@ -581,6 +591,7 @@ public final class StyleActivity extends Activity {
         mThemedSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
         mBlurSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
         mSearchSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
+        mLockTintSwitch.setColors(mDisplayAccent, mStore.accentOnColor);
     }
 
     private void openWallpaperPicker() {

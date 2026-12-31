@@ -20,6 +20,7 @@ final class StyleStore {
     static final String KEY_SHOW_SEARCH_BAR = "tassve_show_search_bar";
     static final String KEY_DRAWER_BLUR = "tassve_drawer_blur";
     static final String KEY_BLUR_TINT = "tassve_blur_tint";
+    static final String KEY_LOCK_TINT = "tassve_lock_tint";
     static final String KEY_CLOCK_STYLE = "tassve_clock_widget_style";
     static final String KEY_QS_TILES = "tassve_qs_compact_tiles";
     static final String KEY_ANIM_SCALE = "tassve_anim_scale";
@@ -76,6 +77,7 @@ final class StyleStore {
     boolean showSearchBar = false;
     boolean drawerBlur = true;
     int blurTint = 0; // 0, 20, 40, 60 (default 0 = pure blur only)
+    int lockTint = 0; // 0 = off, 40 = on
     String clockWidgetStyle = DEFAULT_CLOCK;
     float animScale = DEFAULT_ANIM;
 
@@ -95,6 +97,7 @@ final class StyleStore {
         showSearchBar = getInt(cr, KEY_SHOW_SEARCH_BAR, 0) != 0;
         drawerBlur = getInt(cr, KEY_DRAWER_BLUR, 1) != 0;
         blurTint = Math.max(0, Math.min(80, getInt(cr, KEY_BLUR_TINT, 0)));
+        lockTint = Math.max(0, Math.min(85, getInt(cr, KEY_LOCK_TINT, 0)));
         clockWidgetStyle = sanitizeClock(getStr(cr, KEY_CLOCK_STYLE, DEFAULT_CLOCK));
         animScale = getFloat(cr, KEY_ANIM_SCALE, DEFAULT_ANIM);
 
@@ -210,6 +213,15 @@ final class StyleStore {
         putInt(KEY_BLUR_TINT, clamped);
         Intent b = new Intent(ACTION_THEME_CHANGED);
         b.putExtra("blur_tint", clamped);
+        mContext.sendBroadcast(b);
+    }
+
+    void setLockTint(int tintPct) {
+        int clamped = Math.max(0, Math.min(85, tintPct));
+        lockTint = clamped;
+        putInt(KEY_LOCK_TINT, clamped);
+        Intent b = new Intent(ACTION_THEME_CHANGED);
+        b.putExtra("lock_tint", clamped);
         mContext.sendBroadcast(b);
     }
 

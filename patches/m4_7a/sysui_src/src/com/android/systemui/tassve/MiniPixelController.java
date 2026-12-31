@@ -19,6 +19,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import com.android.systemui.statusbar.ExpandableNotificationRow;
 import com.android.systemui.statusbar.phone.PhoneStatusBar;
 
 /**
@@ -173,6 +174,48 @@ public final class MiniPixelController {
                     textId, text2Id, infoId, inbox0, inbox1, inbox2, bigText,
                     actionsId, actionDivId, overflowDivId, line1Id, line3Id, rightIconId,
                     contentId, adaptiveId, badgeSize, badgePad, iconLeft, textLeft, false);
+
+            // Attach or update M3 expand/collapse chevron on expandable notification rows
+            if (row instanceof ExpandableNotificationRow) {
+                final ExpandableNotificationRow exRow = (ExpandableNotificationRow) row;
+                View existing = exRow.findViewWithTag("mp_notif_chevron");
+                if (exRow.isExpandable()) {
+                    ImageView chev;
+                    if (existing instanceof ImageView) {
+                        chev = (ImageView) existing;
+                    } else {
+                        chev = new ImageView(sCtx);
+                        chev.setTag("mp_notif_chevron");
+                        chev.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        int downId = sCtx.getResources().getIdentifier("mp_ic_down", "drawable", sCtx.getPackageName());
+                        if (downId != 0) chev.setImageResource(downId);
+                        chev.setColorFilter(0xFFC4BFCF, PorterDuff.Mode.SRC_IN);
+                        int p = dp(4);
+                        chev.setPadding(p, p, p, p);
+                        GradientDrawable bg = new GradientDrawable();
+                        bg.setShape(GradientDrawable.OVAL);
+                        bg.setColor(0xFF2B2933);
+                        chev.setBackground(bg);
+                        chev.setClickable(true);
+                        chev.setOnClickListener(new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                PixelShadeView.toggleNotificationExpand(exRow);
+                            }
+                        });
+                        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(
+                                dp(18), dp(18), Gravity.TOP | Gravity.END);
+                        clp.rightMargin = dp(18);
+                        clp.topMargin = dp(34);
+                        exRow.addView(chev, clp);
+                    }
+                    chev.setVisibility(View.VISIBLE);
+                    chev.setRotation(exRow.isUserExpanded() ? 180f : 0f);
+                    chev.bringToFront();
+                } else if (existing != null) {
+                    existing.setVisibility(View.GONE);
+                }
+            }
         } catch (Throwable ignored) {}
     }
 

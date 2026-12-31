@@ -199,6 +199,21 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             }
 
             @Override
+            public void onDrawerDragStart() {
+                mDrawer.beginInteractiveOpen();
+            }
+
+            @Override
+            public void onDrawerDragMove(float dyUpPx) {
+                mDrawer.updateInteractiveOpen(dyUpPx);
+            }
+
+            @Override
+            public void onDrawerDragEnd(float vyPxPerSec) {
+                mDrawer.finishInteractiveOpen(vyPxPerSec);
+            }
+
+            @Override
             public void onSwipeDownShade() {
                 expandNotificationShade();
             }
@@ -457,11 +472,9 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             @Override
             public void onDrawerProgress(float openFraction) {
                 if (mHomeLayer != null) {
-                    float a = 1f - openFraction;
+                    float a = 1f - openFraction * 1.4f;
                     mHomeLayer.setAlpha(a < 0f ? 0f : (a > 1f ? 1f : a));
-                    float sc = 1f - 0.04f * openFraction;
-                    mHomeLayer.setScaleX(sc);
-                    mHomeLayer.setScaleY(sc);
+                    mHomeLayer.setTranslationY(-12f * openFraction);
                 }
             }
 

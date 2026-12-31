@@ -588,6 +588,12 @@ final class MediaDisplayPages {
                         preview.update(act.mStore);
                     }
                 }));
+        ih.add(M3Ui.makeToggleRow(act, "Lockscreen dark tint", "Dim wallpaper behind lockscreen clock",
+                act.mStore.lockTint > 0, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        act.mStore.setInt(SettingsStore.KEY_LOCK_TINT, on ? 40 : 0);
+                    }
+                }));
         M3Ui.addGroup(content, ih);
 
         // 5. Reset defaults
