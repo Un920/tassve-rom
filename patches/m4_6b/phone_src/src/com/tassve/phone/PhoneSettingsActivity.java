@@ -812,16 +812,18 @@ public final class PhoneSettingsActivity extends Activity {
 
         @Override protected void onDraw(Canvas cv) {
             float w = getWidth(), h = getHeight();
-            float r = h * 0.5f;
+            float inset = 1.5f;
+            float innerH = h - 2f * inset;
+            float r = innerH * 0.5f;
             mP.setColor(mix(PILL, mAccent, mPos));
-            mR.set(0.6f, 0.6f, w - 0.6f, h - 0.6f);
+            mR.set(inset, inset, w - inset, h - inset);
             cv.drawRoundRect(mR, r, r, mP);
             if (mPos < 0.99f) {
                 mS.setColor(Color.argb(Math.round((1f - mPos) * 255f), Color.red(OUTLINE), Color.green(OUTLINE), Color.blue(OUTLINE)));
                 cv.drawRoundRect(mR, r, r, mS);
             }
-            float thumbR = (h * 0.28f) + mPos * (h * 0.11f);
-            float cx = r + mPos * (w - h);
+            float thumbR = (innerH * 0.27f) + mPos * (innerH * 0.13f);
+            float cx = (inset + r) + mPos * (w - 2f * inset - innerH);
             mP.setColor(mix(0xFF938F99, mAccentOn, mPos));
             cv.drawCircle(cx, h * 0.5f, thumbR, mP);
         }

@@ -79,9 +79,10 @@ final class M3Switch extends View {
         float w = getWidth(), h = getHeight();
         if (w <= 0f || h <= 0f) return;
         float t = Math.max(0f, Math.min(1f, mProgress));
-        float sw = 1.4f, half = sw * 0.5f;
-        mRect.set(half, half, w - half, h - half);
-        float r = (h - sw) * 0.5f;
+        float sw = 1.4f, inset = sw * 0.5f + 0.8f;
+        mRect.set(inset, inset, w - inset, h - inset);
+        float innerH = h - 2f * inset;
+        float r = innerH * 0.5f;
 
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setColor(blend(TRACK_OFF_FILL, mAccent, t));
@@ -94,9 +95,9 @@ final class M3Switch extends View {
             c.drawRoundRect(mRect, r, r, mPaint);
         }
 
-        float cy = h * 0.5f, minX = cy, maxX = w - cy;
+        float cy = h * 0.5f, minX = inset + r, maxX = w - inset - r;
         float cx = minX + (maxX - minX) * mProgress;
-        float thumbR = h * 0.24f + (h * 0.37f - h * 0.24f) * t;
+        float thumbR = innerH * 0.27f + (innerH * 0.40f - innerH * 0.27f) * t;
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setColor(blend(THUMB_OFF, mAccentOn, t));
         c.drawCircle(cx, cy, thumbR, mPaint);

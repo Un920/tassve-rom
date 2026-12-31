@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, **fix(recents)**, **fix(calc)**, **fix(calendar)**, **fix(ui)**, **fix(ui2)**, and **fix(notif)** (reverted compact collapse chevron on non-expandable rows like Missed calls, centered notification icon bubbles via `Gravity.CENTER_VERTICAL | Gravity.START`; `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, **fix(recents)**, **fix(calc)**, **fix(calendar)**, **fix(ui)**, **fix(ui2)**, **fix(notif)**, and **fix(switch)** (fixed `M3Switch` top/bottom OFF-pill stroke clipping across `Style`, `Settings`, `Clock`, `Contacts`, `Phone` via `inset=1.5f` + `StyleActivity` row `28->32` + `Settings` `38x22`; `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 

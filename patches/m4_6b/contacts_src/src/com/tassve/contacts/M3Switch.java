@@ -73,17 +73,19 @@ final class M3Switch extends View {
     protected void onDraw(Canvas canvas) {
         float w = getWidth(), h = getHeight();
         if (w <= 0 || h <= 0) return;
-        float r = h * 0.5f;
-        mRect.set(0.6f, 0.6f, w - 0.6f, h - 0.6f);
+        float inset = 1.5f;
+        float innerH = h - 2f * inset;
+        float r = innerH * 0.5f;
+        mRect.set(inset, inset, w - inset, h - inset);
         mPaint.setColor(blend(TRACK_OFF, mAccent, mPos));
         canvas.drawRoundRect(mRect, r, r, mPaint);
         if (mPos < 0.99f) {
             mStroke.setColor(blend(OUTLINE_OFF, mAccent, mPos));
             canvas.drawRoundRect(mRect, r, r, mStroke);
         }
-        float thumbR = (h * 0.25f) + mPos * (h * 0.13f);
-        float startX = r;
-        float endX = w - r;
+        float thumbR = (innerH * 0.27f) + mPos * (innerH * 0.13f);
+        float startX = inset + r;
+        float endX = w - inset - r;
         float cx = startX + (endX - startX) * mPos;
         mPaint.setColor(blend(THUMB_OFF, mAccentOn, mPos));
         canvas.drawCircle(cx, h * 0.5f, thumbR, mPaint);

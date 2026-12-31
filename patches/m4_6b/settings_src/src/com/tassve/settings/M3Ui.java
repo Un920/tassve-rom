@@ -316,7 +316,7 @@ final class M3Ui {
 
         final M3Switch sw = new M3Switch(ctx, checked, store.accent, store.accentOn);
         sw.setAnimDuration(store.animMs(260L));
-        r.addView(sw, new LinearLayout.LayoutParams(36, 21));
+        r.addView(sw, new LinearLayout.LayoutParams(38, 22));
         r.setTag(sw);
 
         r.setOnClickListener(new View.OnClickListener() {

@@ -409,7 +409,7 @@ public final class StyleActivity extends Activity {
         row.addView(sw, new LinearLayout.LayoutParams(38, 22));
 
         parent.addView(row, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 28));
+                LinearLayout.LayoutParams.MATCH_PARENT, 32));
         return sw;
     }
 

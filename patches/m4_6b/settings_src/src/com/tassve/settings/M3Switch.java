@@ -94,7 +94,7 @@ final class M3Switch extends View {
 
     @Override
     protected void onMeasure(int wSpec, int hSpec) {
-        setMeasuredDimension(resolveSize(36, wSpec), resolveSize(21, hSpec));
+        setMeasuredDimension(resolveSize(38, wSpec), resolveSize(22, hSpec));
     }
 
     @Override
@@ -105,9 +105,10 @@ final class M3Switch extends View {
 
         float t = Math.max(0f, Math.min(1f, mProgress));
         float strokeW = 1.4f;
-        float half = strokeW * 0.5f;
-        mRect.set(half, half, w - half, h - half);
-        float radius = (h - strokeW) * 0.5f;
+        float inset = strokeW * 0.5f + 0.8f;
+        mRect.set(inset, inset, w - inset, h - inset);
+        float innerH = h - 2f * inset;
+        float radius = innerH * 0.5f;
 
         mPaint.setStyle(Paint.Style.FILL);
         mPaint.setColor(blend(TRACK_OFF_FILL, mAccent, t));
@@ -122,11 +123,11 @@ final class M3Switch extends View {
         }
 
         float cy = h * 0.5f;
-        float minX = h * 0.5f;
-        float maxX = w - h * 0.5f;
+        float minX = inset + radius;
+        float maxX = w - inset - radius;
         float cx = minX + (maxX - minX) * mProgress;
-        float offR = h * 0.24f;
-        float onR = h * 0.37f;
+        float offR = innerH * 0.27f;
+        float onR = innerH * 0.40f;
         float thumbR = offR + (onR - offR) * t;
 
         mPaint.setStyle(Paint.Style.FILL);
