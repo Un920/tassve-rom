@@ -405,6 +405,12 @@ final class SystemPages {
                         act.mStore.putSysInt("show_touches", on ? 1 : 0);
                     }
                 }));
+        dbg.add(M3Ui.makeRow(act, "Default USB configuration",
+                SettingsStore.getProp("persist.sys.usb.config", "mtp,adb"),
+                R.drawable.ic_usb, act.mStore.accent, act.mBold, act.mNorm, true,
+                new View.OnClickListener() {
+                    @Override public void onClick(View v) { ConnectivityPages.showUsbModeDialog(act); }
+                }));
         M3Ui.addGroup(content, dbg);
 
         // Live animation scales calling IWindowManager.setAnimationScales(float[])

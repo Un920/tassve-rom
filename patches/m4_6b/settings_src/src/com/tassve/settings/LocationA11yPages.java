@@ -127,12 +127,51 @@ final class LocationA11yPages {
                     }
                 }
                 if (!usesLoc) continue;
+                if ("com.android.settings".equals(pi.packageName)) continue;
                 String lbl = pi.packageName;
                 try { lbl = pm.getApplicationLabel(pi.applicationInfo).toString(); } catch (Throwable ignored) {}
-                appsG.add(M3Ui.makeRow(act, lbl, pi.packageName, R.drawable.ic_apps, M3Ui.INK2,
-                        act.mBold, act.mNorm, true, new View.OnClickListener() {
-                            @Override public void onClick(View v) { act.openAppInfo(pi.packageName); }
-                        }));
+                android.graphics.drawable.Drawable appIcon = null;
+                try { appIcon = pm.getApplicationIcon(pi.applicationInfo); } catch (Throwable ignored) {}
+
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(10, 7, 10, 7);
+                row.setClickable(true);
+                M3Dialog.attachPressScale(row);
+                row.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.openAppInfo(pi.packageName); }
+                });
+                android.widget.ImageView iv = new android.widget.ImageView(act);
+                if (appIcon != null) iv.setImageDrawable(appIcon);
+                else iv.setImageResource(R.drawable.ic_apps);
+                iv.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+                row.addView(iv, new LinearLayout.LayoutParams(24, 24));
+                LinearLayout tc = new LinearLayout(act);
+                tc.setOrientation(LinearLayout.VERTICAL);
+                tc.setPadding(9, 0, 4, 0);
+                TextView t1 = new TextView(act);
+                t1.setText(lbl);
+                t1.setTypeface(act.mBold);
+                t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.4f);
+                t1.setTextColor(M3Ui.INK);
+                t1.setSingleLine(true);
+                t1.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tc.addView(t1);
+                TextView t2 = new TextView(act);
+                t2.setText(pi.packageName);
+                t2.setTypeface(act.mNorm);
+                t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+                t2.setTextColor(M3Ui.INK2);
+                t2.setSingleLine(true);
+                t2.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                tc.addView(t2);
+                row.addView(tc, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                android.widget.ImageView ch = new android.widget.ImageView(act);
+                ch.setImageResource(R.drawable.ic_chevron);
+                ch.setColorFilter(M3Ui.HINT, android.graphics.PorterDuff.Mode.SRC_IN);
+                row.addView(ch, new LinearLayout.LayoutParams(11, 11));
+                appsG.add(row);
                 shown++;
                 if (shown >= 12) break;
             }

@@ -36,6 +36,10 @@ final class SearchIndex {
     static final int PAGE_RUNNING_SERVICES = 27;
     static final int PAGE_DICTIONARY = 28;
     static final int PAGE_SCREEN_LOCK = 29;
+    static final int PAGE_WIFI = 30;
+    static final int PAGE_MOBILE = 31;
+    static final int PAGE_HOTSPOT = 32;
+    static final int PAGE_BT_DETAIL = 33;
 
     static final class Item {
         final String title, sub, keywords;
@@ -77,18 +81,18 @@ final class SearchIndex {
     private static List<Item> build(int accent) {
         List<Item> l = new ArrayList<Item>();
         // Network & internet
-        l.add(new Item("Network & internet", "Wi-Fi, mobile, VPN, hotspot", "network internet connection", R.drawable.ic_wifi, C_NET, PAGE_NET));
-        l.add(new Item("Wi-Fi", "Network & internet", "wifi wireless scan password saved network ssid hidden static ip proxy", R.drawable.ic_wifi, C_NET, PAGE_NET));
-        l.add(new Item("Wi-Fi Direct", "Network & internet", "wifi direct p2p peer", R.drawable.ic_wifi, C_NET, PAGE_WIFI_DIRECT));
-        l.add(new Item("Notify for public networks", "Network & internet", "wifi public open notification", R.drawable.ic_wifi, C_NET, PAGE_NET));
-        l.add(new Item("Mobile network & operators", "Network & internet", "mobile data cellular roaming 2g 3g preferred operator carrier", R.drawable.ic_cell, C_NET, PAGE_NET));
-        l.add(new Item("Access Point Names (APN)", "Network & internet", "apn carrier mobile data mms proxy", R.drawable.ic_sim, C_NET, PAGE_APN));
+        l.add(new Item("Network & internet", "Wi-Fi, mobile, hotspot, VPN", "network internet connection", R.drawable.ic_wifi, C_NET, PAGE_NET));
+        l.add(new Item("Wi-Fi", "Network & internet", "wifi wireless scan password saved network ssid hidden", R.drawable.ic_wifi, C_NET, PAGE_WIFI));
+        l.add(new Item("Wi-Fi Direct", "Wi-Fi", "wifi direct p2p peer", R.drawable.ic_wifi, C_NET, PAGE_WIFI_DIRECT));
+        l.add(new Item("Notify for public networks", "Wi-Fi", "wifi public open notification", R.drawable.ic_wifi, C_NET, PAGE_WIFI));
+        l.add(new Item("Mobile network", "Network & internet", "mobile data cellular roaming 2g 3g preferred", R.drawable.ic_cell, C_NET, PAGE_MOBILE));
+        l.add(new Item("Access Point Names (APN)", "Mobile network", "apn carrier mobile data mms proxy", R.drawable.ic_sim, C_NET, PAGE_APN));
         l.add(new Item("VPN", "Network & internet", "vpn pptp l2tp ipsec profile tunnel", R.drawable.ic_vpn, C_NET, PAGE_VPN));
         l.add(new Item("Airplane mode", "Network & internet", "airplane flight mode offline radios", R.drawable.ic_airplane, C_NET, PAGE_NET));
-        l.add(new Item("Hotspot & tethering", "Network & internet", "hotspot tethering usb bluetooth wifi ap ssid wpa2 password", R.drawable.ic_hotspot, C_NET, PAGE_NET));
+        l.add(new Item("Hotspot & tethering", "Network & internet", "hotspot tethering usb bluetooth wifi ap ssid wpa2 password", R.drawable.ic_hotspot, C_NET, PAGE_HOTSPOT));
         // Connected devices
         l.add(new Item("Connected devices", "Bluetooth, USB mode", "connected devices bluetooth usb mtp ptp ums", R.drawable.ic_bt, C_BT, PAGE_BT));
-        l.add(new Item("Bluetooth", "Connected devices", "bluetooth bt pair scan paired rename discoverable send receive file a2dp hfp", R.drawable.ic_bt, C_BT, PAGE_BT));
+        l.add(new Item("Bluetooth", "Connected devices", "bluetooth bt pair scan paired rename discoverable send receive file a2dp hfp", R.drawable.ic_bt, C_BT, PAGE_BT_DETAIL));
         l.add(new Item("USB mode", "Connected devices", "usb mtp ptp mass storage charging cable mode", R.drawable.ic_usb, C_BT, PAGE_BT));
         // Apps
         l.add(new Item("Apps", "Default apps, permissions, cache", "apps applications uninstall force stop cache data permissions app info disable move sd", R.drawable.ic_apps, C_APPS, PAGE_APPS));

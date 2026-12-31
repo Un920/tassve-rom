@@ -86,10 +86,12 @@ final class SettingsStore {
         qsTiles = getStr(cr, KEY_QS_TILES, DEFAULT_QS);
         sbHide = getStr(cr, KEY_SB_HIDE, "");
         try {
-            animScale = Float.parseFloat(getStr(cr, KEY_ANIM, "0.5"));
+            animScale = Settings.Global.getFloat(cr, Settings.Global.ANIMATOR_DURATION_SCALE,
+                    Float.parseFloat(getStr(cr, KEY_ANIM, "0.5")));
         } catch (Throwable ignored) {
             animScale = 0.5f;
         }
+        applyInProcessDurationScale(animScale);
         if (extra != null) {
             String ea = extra.getStringExtra("accent_color");
             String eo = extra.getStringExtra("accent_on_color");
@@ -176,6 +178,7 @@ final class SettingsStore {
     }
 
     static boolean applyLiveAnimScales(float windowS, float transS, float animS) {
+        applyInProcessDurationScale(animS);
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
             Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
@@ -191,24 +194,61 @@ final class SettingsStore {
         }
     }
 
+    static void applyInProcessDurationScale(float scale) {
+        try {
+            Class.forName("android.animation.ValueAnimator")
+                    .getMethod("setDurationScale", float.class)
+                    .invoke(null, Math.max(0.0f, scale));
+        } catch (Throwable ignored) {}
+    }
+
+    void setBatterySaver(boolean on) {
+        if (on) {
+            float cur = getAnimScale(2);
+            if (cur > 0.26f) putSysStr("tassve_anim_scale_prev", formatScale(cur));
+            putSysInt(KEY_BATTERY_SAVER, 1);
+            // Keep animator at 0.25f so M3 switches & pill feedback stay smooth while heavy window/transition anims stop
+            animScale = 0.25f;
+            putSysStr(KEY_ANIM, "0.25");
+            putGlobalFloat(Settings.Global.WINDOW_ANIMATION_SCALE, 0.0f);
+            putGlobalFloat(Settings.Global.TRANSITION_ANIMATION_SCALE, 0.0f);
+            putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, 0.25f);
+            applyLiveAnimScales(0.0f, 0.0f, 0.25f);
+        } else {
+            float prev = 0.5f;
+            try {
+                prev = Float.parseFloat(getStr(cr(), "tassve_anim_scale_prev", "0.5"));
+            } catch (Throwable ignored) {}
+            if (prev <= 0.26f) prev = 0.5f;
+            putSysInt(KEY_BATTERY_SAVER, 0);
+            animScale = prev;
+            putSysStr(KEY_ANIM, formatScale(prev));
+            putGlobalFloat(Settings.Global.WINDOW_ANIMATION_SCALE, prev);
+            putGlobalFloat(Settings.Global.TRANSITION_ANIMATION_SCALE, prev);
+            putGlobalFloat(Settings.Global.ANIMATOR_DURATION_SCALE, prev);
+            applyLiveAnimScales(prev, prev, prev);
+        }
+        broadcast();
+    }
+
     boolean setAutoRotate(boolean on) {
         putSysInt(Settings.System.ACCELEROMETER_ROTATION, on ? 1 : 0);
+        boolean ok = false;
         try {
             Class<?> sm = Class.forName("android.os.ServiceManager");
             Object binder = sm.getMethod("getService", String.class).invoke(null, "window");
-            if (binder == null) return false;
-            Class<?> stub = Class.forName("android.view.IWindowManager$Stub");
-            Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
-            if (wm == null) return false;
-            if (on) {
-                wm.getClass().getMethod("thawRotation").invoke(wm);
-            } else {
-                wm.getClass().getMethod("freezeRotation", int.class).invoke(wm, -1);
+            if (binder != null) {
+                Class<?> stub = Class.forName("android.view.IWindowManager$Stub");
+                Object wm = stub.getMethod("asInterface", android.os.IBinder.class).invoke(null, binder);
+                if (wm != null) {
+                    if (on) wm.getClass().getMethod("thawRotation").invoke(wm);
+                    else wm.getClass().getMethod("freezeRotation", int.class).invoke(wm, -1);
+                    ok = true;
+                }
             }
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
+        } catch (Throwable ignored) {}
+        try { mCtx.sendBroadcast(new Intent("com.tassve.ACTION_QS_SYNC")); } catch (Throwable ignored) {}
+        return ok;
     }
 
     void setPowerEndsCall(boolean on) {
@@ -299,7 +339,7 @@ final class SettingsStore {
 
     long animMs(long baseMs) {
         if (animScale <= 0.01f) return 0L;
-        return Math.max(40L, Math.round(baseMs * Math.min(2.0f, Math.max(0.4f, animScale + 0.35f))));
+        return Math.max(100L, Math.round(baseMs * Math.min(2.0f, Math.max(0.45f, animScale + 0.35f))));
     }
 
     void resetDefaults() {

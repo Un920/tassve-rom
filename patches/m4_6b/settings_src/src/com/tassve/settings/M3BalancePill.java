@@ -8,15 +8,15 @@ import android.view.MotionEvent;
 import android.view.View;
 
 /**
- * Pixel UI style centered audio balance pill slider (-100 = full Left, 0 = dead Center, +100 = full Right).
- * Pill thumb sits dead center at 0 and fills outward left or right from the midpoint.
+ * Material 3 Expressive centered audio balance pill slider matching M3SeekPill 1:1.
+ * -100 = Left, 0 = dead Center, +100 = Right.
  */
 final class M3BalancePill extends View {
     interface OnChange { void onValue(int val, boolean done); }
 
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF mRect = new RectF();
-    private int mVal = 0; // -100..+100
+    private int mVal = 0;
     private int mAccent = 0xFFD0BCFF;
     private int mTrack = 0xFF2B2933;
     private int mOnAccent = 0xFF381E72;
@@ -53,38 +53,48 @@ final class M3BalancePill extends View {
         float r = h * 0.5f;
         float cx = w * 0.5f;
 
-        // 1. Full capsule track
+        // 1. Full capsule track (identical to M3SeekPill)
         mRect.set(0f, 0f, w, h);
         mPaint.setColor(mTrack);
         c.drawRoundRect(mRect, r, r, mPaint);
 
-        // 2. Active accent bar extending left or right from dead center
-        float halfUsable = Math.max(1f, cx - r * 0.5f);
-        float px = cx + (mVal / 100f) * halfUsable;
-        if (Math.abs(mVal) >= 2) {
-            float left = Math.min(cx, px);
-            float right = Math.max(cx, px);
-            mRect.set(left - 2f, 2f, right + 2f, h - 2f);
-            mPaint.setColor(M3Ui.withAlpha(mAccent, 180));
-            c.drawRoundRect(mRect, (h - 4f) * 0.5f, (h - 4f) * 0.5f, mPaint);
+        // 2. End stop dots matching M3SeekPill
+        mPaint.setColor(mAccent);
+        c.drawCircle(6f, r, 1.8f, mPaint);
+        c.drawCircle(w - 6f, r, 1.8f, mPaint);
+
+        // 3. Full-height thick accent capsule expanding left/right from dead center
+        float halfSpan = Math.max(1f, cx - r);
+        float px = cx + (mVal / 100f) * halfSpan;
+        float left, right;
+        if (mVal == 0) {
+            left = cx - r;
+            right = cx + r;
+        } else if (mVal < 0) {
+            left = Math.min(cx - r, px - r);
+            right = cx + r * 0.25f;
+        } else {
+            left = cx - r * 0.25f;
+            right = Math.max(cx + r, px + r);
+        }
+        mRect.set(left, 0f, right, h);
+        mPaint.setColor(mAccent);
+        c.drawRoundRect(mRect, r, r, mPaint);
+
+        // 4. Subtle center reference tick when offset
+        if (mVal != 0) {
+            mPaint.setColor(M3Ui.withAlpha(mOnAccent, 130));
+            mRect.set(cx - 0.8f, h * 0.30f, cx + 0.8f, h * 0.70f);
+            c.drawRoundRect(mRect, 0.8f, 0.8f, mPaint);
         }
 
-        // 3. Subtle center notch tick
-        mPaint.setColor(M3Ui.HINT);
-        mRect.set(cx - 0.8f, 3f, cx + 0.8f, h - 3f);
-        c.drawRoundRect(mRect, 0.8f, 0.8f, mPaint);
-
-        // 4. Pill thumb (dead center at 0)
-        float thumbW = Math.max(10f, h * 0.42f);
-        float thumbH = h - 4f;
-        mRect.set(px - thumbW * 0.5f, 2f, px + thumbW * 0.5f, 2f + thumbH);
-        mPaint.setColor(mAccent);
-        c.drawRoundRect(mRect, thumbW * 0.5f, thumbW * 0.5f, mPaint);
-
-        // Inner grip line on thumb
+        // 5. Crisp vertical thumb indicator bar matching M3SeekPill
+        float barW = 2.6f;
+        float barH = h * 0.42f;
+        float bx = (mVal == 0) ? cx : (mVal < 0 ? left + 8.5f : right - 8.5f);
         mPaint.setColor(mOnAccent);
-        mRect.set(px - 1f, h * 0.30f, px + 1f, h * 0.70f);
-        c.drawRoundRect(mRect, 1f, 1f, mPaint);
+        mRect.set(bx - barW * 0.5f, (h - barH) * 0.5f, bx + barW * 0.5f, (h + barH) * 0.5f);
+        c.drawRoundRect(mRect, 1.3f, 1.3f, mPaint);
     }
 
     @Override
@@ -95,8 +105,7 @@ final class M3BalancePill extends View {
             float w = Math.max(1f, getWidth());
             float f = Math.max(0f, Math.min(1f, ev.getX() / w));
             int next = Math.round((f * 2f - 1f) * 100f);
-            // Soft snap to dead center within +/-4
-            if (Math.abs(next) <= 4) next = 0;
+            if (Math.abs(next) <= 5) next = 0;
             next = clamp(next);
             if (next != mVal || a == MotionEvent.ACTION_UP) {
                 mVal = next;

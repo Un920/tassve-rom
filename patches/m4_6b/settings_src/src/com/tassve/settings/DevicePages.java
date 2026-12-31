@@ -46,7 +46,7 @@ import java.util.Locale;
 final class DevicePages {
     private static final Handler UI = new Handler(Looper.getMainLooper());
     private static final String[] ALL_QS = { "wifi", "data", "sound", "rotate", "bt", "airplane", "battery", "settings" };
-    private static final String[] SB_ICONS = { "alarm", "bluetooth", "volume", "wifi", "mobile" };
+    private static final String[] SB_ICONS = { "alarm", "bluetooth", "wifi", "mobile" };
 
     static final class AppRow {
         final String pkg, label;
@@ -393,7 +393,6 @@ final class DevicePages {
     static void renderNotifications(final SettingsActivity act, LinearLayout content) {
         boolean peek = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_PEEK, 1) != 0;
         boolean lock = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_LOCK, 1) != 0;
-        boolean led = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_NOTIF_LED, 1) != 0;
 
         // App Notifications + Behavior
         M3Ui.Group appNG = new M3Ui.Group(act);
@@ -417,12 +416,6 @@ final class DevicePages {
                 lock, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
                         act.mStore.setInt(SettingsStore.KEY_NOTIF_LOCK, on ? 1 : 0);
-                    }
-                }));
-        beh.add(M3Ui.makeToggleRow(act, "Blink notification light", "Pulse indicator on new alert",
-                led, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
-                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
-                        act.mStore.setInt(SettingsStore.KEY_NOTIF_LED, on ? 1 : 0);
                     }
                 }));
         M3Ui.addGroup(content, beh);
@@ -590,13 +583,12 @@ final class DevicePages {
                         act.toast(on ? "Battery % shown" : "Battery % hidden");
                     }
                 }));
-        saverG.add(M3Ui.makeToggleRow(act, "Battery saver", saver ? "Active · animations 0x" : "Limits animations to save power",
+        saverG.add(M3Ui.makeToggleRow(act, "Battery saver", saver ? "Active · leaf shown in status bar" : "Reduces window & transition animations",
                 R.drawable.ic_battery_chg, 0xFFA6DA95, saver, act.mStore, act.mBold, act.mNorm,
                 new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
-                        act.mStore.setInt(SettingsStore.KEY_BATTERY_SAVER, on ? 1 : 0);
-                        act.mStore.setAnim(on ? 0.0f : 0.5f);
-                        s.setText(on ? "Active · animations 0x" : "Limits animations to save power");
+                        act.mStore.setBatterySaver(on);
+                        s.setText(on ? "Active · leaf shown in status bar" : "Reduces window & transition animations");
                     }
                 }));
         final View schRow = M3Ui.makeRow(act, "Battery saver schedule", schedLbls[sIdx],

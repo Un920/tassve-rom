@@ -123,7 +123,7 @@ final class ExtraDevicePages {
         catch (Throwable ignored) { return pkg; }
     }
 
-    // ---------------- Item 12: Device Care ----------------
+    // ---------------- Item 12: Rich Animated M3 Device Care ----------------
     @SuppressWarnings("deprecation")
     static void renderDeviceCare(final SettingsActivity act, LinearLayout content) {
         Intent bi = act.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
@@ -131,36 +131,61 @@ final class ExtraDevicePages {
         int sc = bi != null ? bi.getIntExtra(BatteryManager.EXTRA_SCALE, 100) : 100;
         int battPct = lvl >= 0 && sc > 0 ? Math.round(lvl * 100f / sc) : 0;
 
-        long freeDataMb = 0;
+        long freeDataMb = 0, totalDataMb = 1;
         try {
             StatFs sf = new StatFs(Environment.getDataDirectory().getAbsolutePath());
-            freeDataMb = (sf.getAvailableBlocks() * (long) sf.getBlockSize()) / (1024L * 1024L);
+            long bs = sf.getBlockSize();
+            freeDataMb = (sf.getAvailableBlocks() * bs) / (1024L * 1024L);
+            totalDataMb = Math.max(1L, (sf.getBlockCount() * bs) / (1024L * 1024L));
         } catch (Throwable ignored) {}
+        int storUsedPct = Math.max(4, Math.min(100, Math.round((totalDataMb - freeDataMb) * 100f / totalDataMb)));
 
-        LinearLayout hero = (LinearLayout) M3Ui.makeCustomCard(act, 14, 14, M3Ui.R_OUTER);
-        TextView hTitle = new TextView(act);
-        hTitle.setText("Device care");
-        hTitle.setTypeface(act.mBold);
-        hTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
-        hTitle.setTextColor(act.mStore.accent);
-        hero.addView(hTitle);
-        TextView hSub = new TextView(act);
-        hSub.setText("Battery " + battPct + "% · " + DevicePages.readRamSummary() + " · " + freeDataMb + " MB free");
-        hSub.setTypeface(act.mNorm);
-        hSub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.2f);
-        hSub.setTextColor(M3Ui.INK2);
-        hSub.setPadding(0, 3, 0, 10);
-        hero.addView(hSub);
+        int ramAvailMb = 120, ramCapMb = 270;
+        try {
+            ActivityManager am = (ActivityManager) act.getSystemService(Context.ACTIVITY_SERVICE);
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            if (am != null) {
+                am.getMemoryInfo(mi);
+                ramAvailMb = (int) (mi.availMem / (1024L * 1024L));
+            }
+        } catch (Throwable ignored) {}
+        int ramUsedMb = Math.max(20, ramCapMb - Math.min(ramCapMb, ramAvailMb));
+        int ramUsedPct = Math.max(5, Math.min(100, Math.round(ramUsedMb * 100f / ramCapMb)));
+
+        int score = Math.max(50, Math.min(100, Math.round(
+                (100 - ramUsedPct) * 0.45f + (100 - storUsedPct) * 0.30f + Math.max(40, battPct) * 0.25f + 18)));
+        String grade = score >= 88 ? "Great" : (score >= 70 ? "Good" : "Needs care");
+
+        LinearLayout hero = (LinearLayout) M3Ui.makeCustomCard(act, 12, 12, M3Ui.R_OUTER);
+        LinearLayout topRow = new LinearLayout(act);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final HealthRingView ring = new HealthRingView(act, score, grade, act.mStore.accent, act.mBold, act.mNorm);
+        ring.setAnimDuration(act.mStore.animMs(520L));
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(78, 78);
+        rLp.rightMargin = 11;
+        topRow.addView(ring, rLp);
+
+        LinearLayout bars = new LinearLayout(act);
+        bars.setOrientation(LinearLayout.VERTICAL);
+        bars.addView(makeCareBar(act, "Battery", battPct + "%", battPct, C_BATT));
+        bars.addView(makeCareBar(act, "RAM", ramUsedMb + "/" + ramCapMb + " MB", ramUsedPct, 0xFF8AB4F8));
+        bars.addView(makeCareBar(act, "Storage", (totalDataMb - freeDataMb) + "/" + totalDataMb + " MB", storUsedPct, C_STOR));
+        topRow.addView(bars, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        hero.addView(topRow);
 
         TextView optBtn = M3Ui.makePillBtn(act, "Optimize now", true, act.mStore.accent, act.mStore.accentOn,
                 act.mBold, new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         int killed = freeBackgroundRam(act);
-                        act.toast("Freed background memory (" + killed + " apps)");
-                        act.renderKeepScroll();
+                        act.toast("Optimized · freed " + killed + " background apps");
+                        ring.pulseScore(Math.min(100, ring.mScore + 3));
                     }
                 });
-        hero.addView(optBtn, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30));
+        LinearLayout.LayoutParams oLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28);
+        oLp.topMargin = 10;
+        hero.addView(optBtn, oLp);
         LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hlp.bottomMargin = 10;
         content.addView(hero, hlp);
@@ -170,7 +195,7 @@ final class ExtraDevicePages {
                 C_BATT, act.mBold, act.mNorm, true, new View.OnClickListener() {
                     @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_BATTERY, true); }
                 }));
-        g.add(M3Ui.makeRow(act, "Memory (RAM)", DevicePages.readRamSummary(), R.drawable.ic_memory,
+        g.add(M3Ui.makeRow(act, "Memory (RAM)", ramUsedMb + " MB used · " + ramAvailMb + " MB free", R.drawable.ic_memory,
                 0xFF8AB4F8, act.mBold, act.mNorm, true, new View.OnClickListener() {
                     @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_RUNNING_SERVICES, true); }
                 }));
@@ -179,6 +204,130 @@ final class ExtraDevicePages {
                     @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_STORAGE, true); }
                 }));
         M3Ui.addGroup(content, g);
+    }
+
+    private static View makeCareBar(SettingsActivity act, String label, String val, final int pct, final int col) {
+        LinearLayout wrap = new LinearLayout(act);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams wlp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wlp.bottomMargin = 5;
+        wrap.setLayoutParams(wlp);
+
+        LinearLayout row = new LinearLayout(act);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView t1 = new TextView(act);
+        t1.setText(label);
+        t1.setTypeface(act.mBold);
+        t1.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+        t1.setTextColor(M3Ui.INK);
+        row.addView(t1, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView t2 = new TextView(act);
+        t2.setText(val);
+        t2.setTypeface(act.mNorm);
+        t2.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.0f);
+        t2.setTextColor(M3Ui.INK2);
+        row.addView(t2);
+        wrap.addView(row);
+
+        final float target = Math.max(0.06f, Math.min(1f, pct / 100f));
+        View bar = new View(act) {
+            private final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+            private final android.graphics.RectF r = new android.graphics.RectF();
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                float w = getWidth(), h = getHeight(), rad = h * 0.5f;
+                r.set(0f, 0f, w, h);
+                p.setColor(M3Ui.PILL);
+                c.drawRoundRect(r, rad, rad, p);
+                r.set(0f, 0f, Math.max(h, w * target), h);
+                p.setColor(col);
+                c.drawRoundRect(r, rad, rad, p);
+            }
+        };
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 7);
+        blp.topMargin = 2;
+        wrap.addView(bar, blp);
+        return wrap;
+    }
+
+    private static final class HealthRingView extends View {
+        private final android.graphics.Paint mTrack = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint mArc = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint mNum = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint mLbl = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF mRect = new android.graphics.RectF();
+        int mScore;
+        private float mSweep;
+        private final String mGrade;
+        private long mDur = 520L;
+
+        HealthRingView(Context c, int score, String grade, int accent, android.graphics.Typeface bold, android.graphics.Typeface norm) {
+            super(c);
+            mScore = score;
+            mGrade = grade;
+            mTrack.setStyle(android.graphics.Paint.Style.STROKE);
+            mTrack.setStrokeWidth(7f);
+            mTrack.setColor(M3Ui.PILL);
+            mArc.setStyle(android.graphics.Paint.Style.STROKE);
+            mArc.setStrokeWidth(7f);
+            mArc.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            mArc.setColor(accent);
+            mNum.setTypeface(bold);
+            mNum.setTextAlign(android.graphics.Paint.Align.CENTER);
+            mNum.setColor(M3Ui.INK);
+            mNum.setTextSize(20f);
+            mLbl.setTypeface(norm);
+            mLbl.setTextAlign(android.graphics.Paint.Align.CENTER);
+            mLbl.setColor(M3Ui.INK2);
+            mLbl.setTextSize(8.5f);
+            mSweep = score * 3.6f;
+        }
+
+        void setAnimDuration(long d) { mDur = d; }
+
+        @Override protected void onAttachedToWindow() {
+            super.onAttachedToWindow();
+            if (mDur > 0L) {
+                android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(0f, mScore * 3.6f);
+                va.setDuration(mDur);
+                va.setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f));
+                va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                        mSweep = (Float) a.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                va.start();
+            }
+        }
+
+        void pulseScore(int next) {
+            mScore = next;
+            if (mDur > 0L) {
+                android.animation.ValueAnimator va = android.animation.ValueAnimator.ofFloat(mSweep, next * 3.6f);
+                va.setDuration(300L);
+                va.addUpdateListener(new android.animation.ValueAnimator.AnimatorUpdateListener() {
+                    @Override public void onAnimationUpdate(android.animation.ValueAnimator a) {
+                        mSweep = (Float) a.getAnimatedValue();
+                        invalidate();
+                    }
+                });
+                va.start();
+            } else {
+                mSweep = next * 3.6f;
+                invalidate();
+            }
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas c) {
+            float pad = 6f;
+            float w = getWidth(), h = getHeight();
+            mRect.set(pad, pad, w - pad, h - pad);
+            c.drawArc(mRect, 0f, 360f, false, mTrack);
+            c.drawArc(mRect, -90f, mSweep, false, mArc);
+            float cx = w * 0.5f, cy = h * 0.5f;
+            c.drawText(String.valueOf(mScore), cx, cy + 4f, mNum);
+            c.drawText(mGrade, cx, cy + 15f, mLbl);
+        }
     }
 
     private static int freeBackgroundRam(Context ctx) {

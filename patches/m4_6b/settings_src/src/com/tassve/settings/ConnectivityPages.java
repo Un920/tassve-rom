@@ -344,41 +344,125 @@ final class ConnectivityPages {
         M3Ui.addGroup(content, g);
     }
 
-    // ---------------- Item 7: Hotspot Config & Tethering ----------------
+    // ---------------- Item 7: Unified M3 Hotspot Config Dialog ----------------
     static void showHotspotConfigDialog(final SettingsActivity act, final WifiManager wm) {
         if (wm == null) { act.toast("Wi-Fi service unavailable"); return; }
         WifiConfiguration cur = null;
         try {
             cur = (WifiConfiguration) wm.getClass().getMethod("getWifiApConfiguration").invoke(wm);
         } catch (Throwable ignored) {}
-        final String curSsid = (cur != null && cur.SSID != null) ? cur.SSID : "TassVE-Hotspot";
+        final String curSsid = (cur != null && cur.SSID != null && cur.SSID.length() > 0) ? cur.SSID : "TassVE-Hotspot";
         final String curPwd = (cur != null && cur.preSharedKey != null) ? cur.preSharedKey : "";
-        M3Dialog.showTextInput(act, "Hotspot name (SSID)", "Network name", curSsid, false, "Next",
-                act.mStore.accent, new M3Dialog.OnText() {
-                    @Override public void onSubmit(final String ssid) {
-                        final String s = ssid.trim();
+        final boolean[] isWpa = { cur == null || cur.allowedKeyManagement.get(WifiConfiguration.KeyMgmt.WPA_PSK) || curPwd.length() > 0 };
+
+        android.widget.LinearLayout box = new android.widget.LinearLayout(act);
+        box.setOrientation(android.widget.LinearLayout.VERTICAL);
+        box.setPadding(14, 8, 14, 4);
+
+        final TextView ssidLbl = new TextView(act);
+        ssidLbl.setText("Hotspot name (SSID)");
+        ssidLbl.setTextColor(M3Ui.INK2);
+        ssidLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
+        ssidLbl.setPadding(2, 0, 0, 3);
+        box.addView(ssidLbl);
+
+        final android.widget.EditText ssidEt = new android.widget.EditText(act);
+        ssidEt.setSingleLine(true);
+        ssidEt.setText(curSsid);
+        ssidEt.setTextColor(M3Ui.INK);
+        ssidEt.setHint("Network name");
+        ssidEt.setHintTextColor(M3Ui.HINT);
+        ssidEt.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.6f);
+        ssidEt.setBackground(M3Ui.roundRect(M3Ui.CARD, 10f));
+        ssidEt.setPadding(10, 6, 10, 6);
+        box.addView(ssidEt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28));
+
+        final TextView secLbl = new TextView(act);
+        secLbl.setText("Security");
+        secLbl.setTextColor(M3Ui.INK2);
+        secLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
+        secLbl.setPadding(2, 8, 0, 4);
+        box.addView(secLbl);
+
+        LinearLayout seg = new LinearLayout(act);
+        seg.setOrientation(LinearLayout.HORIZONTAL);
+        final TextView[] btns = new TextView[2];
+        final android.widget.EditText pwdEt = new android.widget.EditText(act);
+        final TextView pwdLbl = new TextView(act);
+
+        final Runnable syncSec = new Runnable() {
+            @Override public void run() {
+                for (int j = 0; j < 2; j++) {
+                    boolean active = (j == 0) == isWpa[0];
+                    btns[j].setBackground(M3Ui.pillBg(active ? act.mStore.accent : M3Ui.PILL,
+                            active ? M3Ui.mix(act.mStore.accent, M3Ui.INK, 0.2f) : M3Ui.CARD_PRESS, 12f));
+                    btns[j].setTextColor(active ? act.mStore.accentOn : M3Ui.INK);
+                }
+                int vis = isWpa[0] ? View.VISIBLE : View.GONE;
+                pwdLbl.setVisibility(vis);
+                pwdEt.setVisibility(vis);
+            }
+        };
+        btns[0] = M3Ui.makePillBtn(act, "WPA2 PSK", isWpa[0], act.mStore.accent, act.mStore.accentOn, act.mBold,
+                new View.OnClickListener() { @Override public void onClick(View v) { isWpa[0] = true; syncSec.run(); } });
+        btns[1] = M3Ui.makePillBtn(act, "Open", !isWpa[0], act.mStore.accent, act.mStore.accentOn, act.mBold,
+                new View.OnClickListener() { @Override public void onClick(View v) { isWpa[0] = false; syncSec.run(); } });
+        LinearLayout.LayoutParams lp0 = new LinearLayout.LayoutParams(0, 26, 1f);
+        lp0.rightMargin = 5;
+        seg.addView(btns[0], lp0);
+        seg.addView(btns[1], new LinearLayout.LayoutParams(0, 26, 1f));
+        box.addView(seg);
+
+        pwdLbl.setText("Password (min 8 chars)");
+        pwdLbl.setTextColor(M3Ui.INK2);
+        pwdLbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
+        pwdLbl.setPadding(2, 8, 0, 3);
+        box.addView(pwdLbl);
+
+        pwdEt.setSingleLine(true);
+        pwdEt.setText(curPwd);
+        pwdEt.setTextColor(M3Ui.INK);
+        pwdEt.setHint("Enter password");
+        pwdEt.setHintTextColor(M3Ui.HINT);
+        pwdEt.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.6f);
+        pwdEt.setBackground(M3Ui.roundRect(M3Ui.CARD, 10f));
+        pwdEt.setPadding(10, 6, 10, 6);
+        box.addView(pwdEt, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28));
+        syncSec.run();
+
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(act)
+                .setTitle("Configure hotspot")
+                .setView(box)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Save", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        String s = ssidEt.getText() != null ? ssidEt.getText().toString().trim() : "";
+                        String pwd = pwdEt.getText() != null ? pwdEt.getText().toString() : "";
                         if (s.length() == 0) { act.toast("SSID required"); return; }
-                        M3Dialog.showTextInput(act, "WPA2 password", "Min 8 chars (empty = Open)",
-                                curPwd, true, "Save", act.mStore.accent, new M3Dialog.OnText() {
-                                    @Override public void onSubmit(String pwd) {
-                                        try {
-                                            WifiConfiguration nc = new WifiConfiguration();
-                                            nc.SSID = s;
-                                            if (pwd != null && pwd.length() >= 8) {
-                                                nc.preSharedKey = pwd;
-                                                nc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
-                                            } else {
-                                                nc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
-                                            }
-                                            wm.getClass().getMethod("setWifiApConfiguration", WifiConfiguration.class).invoke(wm, nc);
-                                            act.toast("Hotspot saved: " + s);
-                                        } catch (Throwable e) {
-                                            act.toast("Hotspot config requires system permission");
-                                        }
-                                    }
-                                });
+                        if (isWpa[0] && pwd.length() < 8) { act.toast("WPA2 password needs 8+ chars"); return; }
+                        try {
+                            WifiConfiguration nc = new WifiConfiguration();
+                            nc.SSID = s;
+                            if (isWpa[0]) {
+                                nc.preSharedKey = pwd;
+                                nc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.WPA_PSK);
+                            } else {
+                                nc.allowedKeyManagement.set(WifiConfiguration.KeyMgmt.NONE);
+                            }
+                            wm.getClass().getMethod("setWifiApConfiguration", WifiConfiguration.class).invoke(wm, nc);
+                            act.toast("Hotspot saved: " + s);
+                            act.renderKeepScroll();
+                        } catch (Throwable e) {
+                            act.toast("Hotspot config requires system permission");
+                        }
                     }
-                });
+                })
+                .create();
+        d.show();
+        android.widget.Button p = d.getButton(android.app.AlertDialog.BUTTON_POSITIVE);
+        android.widget.Button n = d.getButton(android.app.AlertDialog.BUTTON_NEGATIVE);
+        if (p != null) p.setTextColor(act.mStore.accent);
+        if (n != null) n.setTextColor(act.mStore.accent);
     }
 
     static boolean setUsbTethering(ConnectivityManager cm, boolean on) {

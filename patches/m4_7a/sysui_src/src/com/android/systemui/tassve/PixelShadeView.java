@@ -9,6 +9,8 @@ import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -19,6 +21,9 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
+import android.net.wifi.ScanResult;
+import android.net.wifi.WifiConfiguration;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.PowerManager;
@@ -80,6 +85,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
     private View mScrimView;
     private View mStatusBarView;
+    private ImageView mBatterySaverIcon;
     private LinearLayout mContentCol;
     private LinearLayout mHeaderRow;
     private TextView mHeaderDate;
@@ -181,6 +187,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         try {
             IntentFilter f = new IntentFilter();
             f.addAction("com.tassve.ACTION_THEME_CHANGED");
+            f.addAction("com.tassve.ACTION_QS_SYNC");
             f.addAction(Intent.ACTION_BATTERY_CHANGED);
             f.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
             f.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
@@ -192,6 +199,50 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             Intent sticky = ctx.registerReceiver(new MiniPixelReceiver(), f);
             if (sticky != null) shade.onBatteryIntent(sticky);
         } catch (Throwable ignored) {
+        }
+        shade.attachBatterySaverIcon();
+        shade.updateBatterySaverIcon();
+    }
+
+    private void attachBatterySaverIcon() {
+        try {
+            if (mStatusBarView == null || mBatterySaverIcon != null) return;
+            int clusterId = mCtx.getResources().getIdentifier("signal_battery_cluster", "id", mCtx.getPackageName());
+            int battId = mCtx.getResources().getIdentifier("battery", "id", mCtx.getPackageName());
+            if (clusterId == 0 || battId == 0) return;
+            View cluster = mStatusBarView.findViewById(clusterId);
+            if (!(cluster instanceof ViewGroup)) return;
+            ViewGroup vg = (ViewGroup) cluster;
+            View batt = vg.findViewById(battId);
+            int idx = batt != null ? vg.indexOfChild(batt) : vg.getChildCount();
+
+            ImageView iv = new ImageView(mCtx);
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            try {
+                java.io.InputStream is = mCtx.getAssets().open("mp_ic_battery_saver.png");
+                Bitmap bm = BitmapFactory.decodeStream(is);
+                is.close();
+                if (bm != null) iv.setImageBitmap(bm);
+            } catch (Throwable ignored) {}
+            iv.setColorFilter(0xFFA6DA95, PorterDuff.Mode.SRC_IN);
+            iv.setVisibility(View.GONE);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(11), dp(11));
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            lp.leftMargin = dp(3);
+            vg.addView(iv, idx, lp);
+            mBatterySaverIcon = iv;
+        } catch (Throwable ignored) {}
+    }
+
+    private void updateBatterySaverIcon() {
+        if (mBatterySaverIcon == null) return;
+        boolean on = false;
+        try {
+            on = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver", 0) != 0;
+        } catch (Throwable ignored) {}
+        int target = on ? View.VISIBLE : View.GONE;
+        if (mBatterySaverIcon.getVisibility() != target) {
+            mBatterySaverIcon.setVisibility(target);
         }
     }
 
@@ -855,14 +906,37 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             boolean autoOff = Settings.System.getInt(mCtx.getContentResolver(), "tassve_battery_saver_auto_off", 1) != 0;
             if (sched > 0 && !mBatteryCharging && mBatteryPct <= sched && curSaver == 0) {
                 Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 1);
-                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.0");
+                Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.25");
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, 0.0f);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, 0.0f);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0.25f);
+                applySafeAnimScales(0.0f, 0.0f, 0.25f);
+                mCtx.sendBroadcast(new Intent("com.tassve.ACTION_THEME_CHANGED"));
             } else if (autoOff && mBatteryCharging && mBatteryPct >= 90 && curSaver != 0) {
                 Settings.System.putInt(mCtx.getContentResolver(), "tassve_battery_saver", 0);
                 Settings.System.putString(mCtx.getContentResolver(), "tassve_anim_scale", "0.5");
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.WINDOW_ANIMATION_SCALE, 0.5f);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.TRANSITION_ANIMATION_SCALE, 0.5f);
+                Settings.Global.putFloat(mCtx.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 0.5f);
+                applySafeAnimScales(0.5f, 0.5f, 0.5f);
+                mCtx.sendBroadcast(new Intent("com.tassve.ACTION_THEME_CHANGED"));
             }
         } catch (Throwable ignored) {}
+        updateBatterySaverIcon();
         updateHeaderDateAndStatus();
         refreshTilesInternal();
+    }
+
+    private static void applySafeAnimScales(float w, float t, float a) {
+        try {
+            Class<?> sm = Class.forName("android.os.ServiceManager");
+            Object b = sm.getMethod("getService", String.class).invoke(null, "window");
+            Object wm = Class.forName("android.view.IWindowManager$Stub").getMethod("asInterface", android.os.IBinder.class).invoke(null, b);
+            wm.getClass().getMethod("setAnimationScales", float[].class).invoke(wm, (Object) new float[] { w, t, a });
+        } catch (Throwable ignored) {}
+        try {
+            Class.forName("android.animation.ValueAnimator").getMethod("setDurationScale", float.class).invoke(null, a);
+        } catch (Throwable ignored) {}
     }
 
     public void setHasClearable(boolean hasClearable) {
@@ -901,6 +975,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             mClearPill.setBackground(cb);
             mClearPill.setTextColor(mAccentColor);
         }
+        updateBatterySaverIcon();
         refreshTilesInternal();
         updateClearPillVisibility();
     }
@@ -1110,9 +1185,13 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
                 if (next) wm.getClass().getMethod("thawRotation").invoke(wm);
                 else wm.getClass().getMethod("freezeRotation", int.class).invoke(wm, -1);
             } catch (Throwable ignored) {}
+            try { mCtx.sendBroadcast(new Intent("com.tassve.ACTION_QS_SYNC")); } catch (Throwable ignored) {}
         } else if ("bt".equals(id)) {
-            showBluetoothQuickDialog();
-            return;
+            BluetoothAdapter ba = safeBtAdapter();
+            if (ba == null) Toast.makeText(mCtx, "No Bluetooth hardware", Toast.LENGTH_SHORT).show();
+            else {
+                try { if (ba.isEnabled()) ba.disable(); else ba.enable(); } catch (Throwable ignored) {}
+            }
         } else if ("airplane".equals(id)) {
             boolean next = Settings.Global.getInt(mCtx.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) == 0;
             try {
@@ -1132,8 +1211,8 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     }
 
     private void onTileLongClick(String id) {
-        if ("wifi".equals(id)) launchSettings(Settings.ACTION_WIFI_SETTINGS);
-        else if ("bt".equals(id)) launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS);
+        if ("wifi".equals(id)) { showWifiQuickDialog(); return; }
+        else if ("bt".equals(id)) { showBluetoothQuickDialog(); return; }
         else if ("data".equals(id)) launchSettings(Settings.ACTION_DATA_ROAMING_SETTINGS);
         else if ("sound".equals(id)) launchSettings(Settings.ACTION_SOUND_SETTINGS);
         else if ("rotate".equals(id)) launchSettings(Settings.ACTION_DISPLAY_SETTINGS);
@@ -1171,13 +1250,169 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         Window w = d.getWindow();
         if (w != null) w.setLayout(dp(276), ViewGroup.LayoutParams.WRAP_CONTENT);
         card.setAlpha(0f);
-        card.setScaleX(0.92f);
-        card.setScaleY(0.92f);
+        card.setScaleX(0.86f);
+        card.setScaleY(0.86f);
+        card.setTranslationY(-dp(8));
         d.show();
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f)
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
                 .setDuration(260)
                 .setInterpolator(PixelPathInterpolator.emphasizedDecel())
                 .start();
+    }
+
+    private void dismissM3Animated(final Dialog d, final View card, final Runnable after) {
+        if (card == null) { d.dismiss(); if (after != null) after.run(); return; }
+        card.animate().alpha(0f).scaleX(0.90f).scaleY(0.90f).translationY(-dp(6))
+                .setDuration(160)
+                .setListener(new AnimatorListenerAdapter() {
+                    @Override public void onAnimationEnd(Animator a) {
+                        try { d.dismiss(); } catch (Throwable ignored) {}
+                        if (after != null) after.run();
+                    }
+                }).start();
+    }
+
+    private void showWifiQuickDialog() {
+        try {
+            final LinearLayout card = new LinearLayout(mCtx);
+            final Dialog d = buildM3Modal(card);
+            final WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
+            final boolean hasNic = new File("/sys/class/net/wlan0").exists();
+
+            LinearLayout header = new LinearLayout(mCtx);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            TextView title = new TextView(mCtx);
+            title.setText("Wi-Fi");
+            PixelFont.applyMedium(title);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(16.5f));
+            title.setTextColor(0xFFF4EFF4);
+            header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            final TextView toggle = new TextView(mCtx);
+            PixelFont.applyMedium(toggle);
+            toggle.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+            toggle.setGravity(Gravity.CENTER);
+            toggle.setPadding(dp(14), 0, dp(14), 0);
+            final Runnable syncToggle = new Runnable() {
+                @Override public void run() {
+                    boolean on = (hasNic && wm != null && wm.isWifiEnabled());
+                    toggle.setText(!hasNic ? "N/A" : (on ? "On" : "Off"));
+                    GradientDrawable tBg = new GradientDrawable();
+                    tBg.setCornerRadius(dp(14));
+                    tBg.setColor(on ? mAccentColor : 0xFF2B2933);
+                    toggle.setBackground(tBg);
+                    toggle.setTextColor(on ? mAccentOnColor : 0xFFB5B0C0);
+                }
+            };
+            syncToggle.run();
+            toggle.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!hasNic || wm == null) {
+                        Toast.makeText(mCtx, "No Wi-Fi adapter on emulator", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    try {
+                        boolean next = !wm.isWifiEnabled();
+                        wm.setWifiEnabled(next);
+                        if (next) wm.startScan();
+                    } catch (Throwable ignored) {}
+                    v.postDelayed(syncToggle, 200);
+                    refreshTilesInternal();
+                }
+            });
+            header.addView(toggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(28)));
+            card.addView(header);
+
+            ScrollView sv = new ScrollView(mCtx);
+            sv.setVerticalScrollBarEnabled(false);
+            LinearLayout body = new LinearLayout(mCtx);
+            body.setOrientation(LinearLayout.VERTICAL);
+            if (!hasNic || wm == null) {
+                TextView msg = new TextView(mCtx);
+                PixelFont.applyRegular(msg);
+                msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+                msg.setTextColor(0xFFB5B0C0);
+                msg.setText("No Wi-Fi hardware detected on emulator. Available networks appear here on GT-S5570I.");
+                body.addView(msg);
+            } else if (!wm.isWifiEnabled()) {
+                TextView msg = new TextView(mCtx);
+                PixelFont.applyRegular(msg);
+                msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+                msg.setTextColor(0xFFB5B0C0);
+                msg.setText("Turn on Wi-Fi above to see available networks.");
+                body.addView(msg);
+            } else {
+                WifiInfo info = null;
+                try { info = wm.getConnectionInfo(); } catch (Throwable ignored) {}
+                String curSsid = info != null && info.getSSID() != null ? info.getSSID().replace("\"", "") : "";
+                List<ScanResult> res = null;
+                try { res = wm.getScanResults(); } catch (Throwable ignored) {}
+                int shown = 0;
+                if (res != null) {
+                    for (final ScanResult sr : res) {
+                        if (sr.SSID == null || sr.SSID.length() == 0) continue;
+                        boolean conn = sr.SSID.equals(curSsid);
+                        TextView row = new TextView(mCtx);
+                        PixelFont.applyMedium(row);
+                        row.setText(sr.SSID + (conn ? " · Connected" : ""));
+                        row.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(12.2f));
+                        row.setTextColor(conn ? mAccentColor : 0xFFF4EFF4);
+                        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+                        GradientDrawable rBg = new GradientDrawable();
+                        rBg.setColor(0xFF2B2933);
+                        rBg.setCornerRadius(dp(14));
+                        row.setBackground(rBg);
+                        row.setOnClickListener(new OnClickListener() {
+                            @Override public void onClick(View v) {
+                                dismissM3Animated(d, card, new Runnable() {
+                                    @Override public void run() { launchSettings(Settings.ACTION_WIFI_SETTINGS); }
+                                });
+                            }
+                        });
+                        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rl.bottomMargin = dp(6);
+                        body.addView(row, rl);
+                        shown++;
+                        if (shown >= 6) break;
+                    }
+                }
+                if (shown == 0) {
+                    TextView msg = new TextView(mCtx);
+                    PixelFont.applyRegular(msg);
+                    msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+                    msg.setTextColor(0xFFB5B0C0);
+                    msg.setText("Searching for networks...");
+                    body.addView(msg);
+                }
+            }
+            sv.addView(body);
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            bLp.topMargin = dp(12);
+            bLp.bottomMargin = dp(14);
+            card.addView(sv, bLp);
+
+            LinearLayout actions = new LinearLayout(mCtx);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
+            actions.addView(createPillBtn("Details", false, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissM3Animated(d, card, new Runnable() {
+                        @Override public void run() { launchSettings(Settings.ACTION_WIFI_SETTINGS); }
+                    });
+                }
+            }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            actions.addView(new View(mCtx), new LinearLayout.LayoutParams(dp(8), 1));
+            actions.addView(createPillBtn("Done", true, new OnClickListener() {
+                @Override public void onClick(View v) { dismissM3Animated(d, card, null); }
+            }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
+            card.addView(actions);
+            showM3Animated(d, card);
+        } catch (Throwable t) {
+            launchSettings(Settings.ACTION_WIFI_SETTINGS);
+        }
     }
 
     private TextView createPillBtn(String text, boolean filled, OnClickListener click) {
@@ -1292,12 +1527,16 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             LinearLayout actions = new LinearLayout(mCtx);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             actions.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-            actions.addView(createPillBtn("Pair new", false, new OnClickListener() {
-                @Override public void onClick(View v) { d.dismiss(); launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS); }
+            actions.addView(createPillBtn("Details", false, new OnClickListener() {
+                @Override public void onClick(View v) {
+                    dismissM3Animated(d, card, new Runnable() {
+                        @Override public void run() { launchSettings(Settings.ACTION_BLUETOOTH_SETTINGS); }
+                    });
+                }
             }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
             actions.addView(new View(mCtx), new LinearLayout.LayoutParams(dp(8), 1));
             actions.addView(createPillBtn("Done", true, new OnClickListener() {
-                @Override public void onClick(View v) { d.dismiss(); }
+                @Override public void onClick(View v) { dismissM3Animated(d, card, null); }
             }), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(34)));
             card.addView(actions);
             showM3Animated(d, card);

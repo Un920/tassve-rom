@@ -73,10 +73,19 @@ public final class SettingsActivity extends Activity {
 
     private final List<BluetoothDevice> mBtFound = new ArrayList<BluetoothDevice>();
 
+    private android.database.ContentObserver mRotateObs;
+
     private final BroadcastReceiver mThemeRx = new BroadcastReceiver() {
         @Override public void onReceive(Context c, Intent i) {
+            int oldAcc = mStore.accent, oldOn = mStore.accentOn, oldTint = mStore.blurTint;
+            String oldShape = mStore.iconShape;
+            boolean oldThemed = mStore.themedIcons, oldSearch = mStore.showSearchBar, oldBlur = mStore.drawerBlur;
             mStore.reload(i);
-            renderKeepScroll();
+            boolean visualChanged = oldAcc != mStore.accent || oldOn != mStore.accentOn
+                    || oldTint != mStore.blurTint || !String.valueOf(oldShape).equals(mStore.iconShape)
+                    || oldThemed != mStore.themedIcons || oldSearch != mStore.showSearchBar
+                    || oldBlur != mStore.drawerBlur;
+            if (visualChanged) renderKeepScroll();
         }
     };
 
@@ -99,7 +108,9 @@ public final class SettingsActivity extends Activity {
                     }
                 }
             } else if (BluetoothAdapter.ACTION_STATE_CHANGED.equals(act)) {
-                if (mPage == SearchIndex.PAGE_BT) renderKeepScroll();
+                if (mPage == SearchIndex.PAGE_BT || mPage == SearchIndex.PAGE_BT_DETAIL) renderKeepScroll();
+            } else if ("com.tassve.ACTION_QS_SYNC".equals(act)) {
+                if (mPage == SearchIndex.PAGE_ACCESSIBILITY || mPage == SearchIndex.PAGE_DISPLAY) renderKeepScroll();
             }
         }
     };
@@ -136,13 +147,15 @@ public final class SettingsActivity extends Activity {
             return false;
         }
         int target = -1;
-        if (Settings.ACTION_WIFI_SETTINGS.equals(act)
-                || Settings.ACTION_WIRELESS_SETTINGS.equals(act)
-                || Settings.ACTION_AIRPLANE_MODE_SETTINGS.equals(act)
-                || Settings.ACTION_DATA_ROAMING_SETTINGS.equals(act)) {
+        if (Settings.ACTION_WIFI_SETTINGS.equals(act)) {
+            target = SearchIndex.PAGE_WIFI;
+        } else if (Settings.ACTION_DATA_ROAMING_SETTINGS.equals(act)) {
+            target = SearchIndex.PAGE_MOBILE;
+        } else if (Settings.ACTION_WIRELESS_SETTINGS.equals(act)
+                || Settings.ACTION_AIRPLANE_MODE_SETTINGS.equals(act)) {
             target = SearchIndex.PAGE_NET;
         } else if (Settings.ACTION_BLUETOOTH_SETTINGS.equals(act)) {
-            target = SearchIndex.PAGE_BT;
+            target = SearchIndex.PAGE_BT_DETAIL;
         } else if ("android.settings.VPN_SETTINGS".equals(act) || "android.net.vpn.SETTINGS".equals(act)) {
             target = SearchIndex.PAGE_VPN;
         } else if ("android.settings.APN_SETTINGS".equals(act)) {
@@ -209,8 +222,20 @@ public final class SettingsActivity extends Activity {
             rf.addAction(WifiManager.WIFI_STATE_CHANGED_ACTION);
             rf.addAction(BluetoothDevice.ACTION_FOUND);
             rf.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
+            rf.addAction("com.tassve.ACTION_QS_SYNC");
             registerReceiver(mRadioRx, rf);
             mRadioReg = true;
+        }
+        if (mRotateObs == null) {
+            mRotateObs = new android.database.ContentObserver(new android.os.Handler(android.os.Looper.getMainLooper())) {
+                @Override public void onChange(boolean selfChange) {
+                    if (mPage == SearchIndex.PAGE_ACCESSIBILITY || mPage == SearchIndex.PAGE_DISPLAY) renderKeepScroll();
+                }
+            };
+            try {
+                getContentResolver().registerContentObserver(
+                        Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION), false, mRotateObs);
+            } catch (Throwable ignored) {}
         }
         mStore.reload(null);
         if (mFirstResume) {
@@ -226,6 +251,7 @@ public final class SettingsActivity extends Activity {
         MediaDisplayPages.stopPreview();
         if (mRxReg) { try { unregisterReceiver(mThemeRx); } catch (IllegalArgumentException ignored) {} mRxReg = false; }
         if (mRadioReg) { try { unregisterReceiver(mRadioRx); } catch (IllegalArgumentException ignored) {} mRadioReg = false; }
+        if (mRotateObs != null) { try { getContentResolver().unregisterContentObserver(mRotateObs); } catch (Throwable ignored) {} mRotateObs = null; }
     }
 
     @Override
@@ -475,7 +501,11 @@ public final class SettingsActivity extends Activity {
                 else renderHome();
                 break;
             case SearchIndex.PAGE_NET: NetworkPages.renderNetwork(this, mContent); break;
-            case SearchIndex.PAGE_BT: NetworkPages.renderBluetooth(this, mContent, mBtFound); break;
+            case SearchIndex.PAGE_WIFI: NetworkPages.renderWifi(this, mContent); break;
+            case SearchIndex.PAGE_MOBILE: NetworkPages.renderMobile(this, mContent); break;
+            case SearchIndex.PAGE_HOTSPOT: NetworkPages.renderHotspot(this, mContent); break;
+            case SearchIndex.PAGE_BT: NetworkPages.renderConnectedDevices(this, mContent); break;
+            case SearchIndex.PAGE_BT_DETAIL: NetworkPages.renderBluetooth(this, mContent, mBtFound); break;
             case SearchIndex.PAGE_APPS: DevicePages.renderApps(this, mContent); break;
             case SearchIndex.PAGE_APP_INFO: DevicePages.renderAppInfo(this, mContent, mAppInfoPkg); break;
             case SearchIndex.PAGE_NOTIF: DevicePages.renderNotifications(this, mContent); break;
@@ -510,7 +540,11 @@ public final class SettingsActivity extends Activity {
     private String pageTitle(int p) {
         switch (p) {
             case SearchIndex.PAGE_NET: return "Network & internet";
+            case SearchIndex.PAGE_WIFI: return "Wi-Fi";
+            case SearchIndex.PAGE_MOBILE: return "Mobile network";
+            case SearchIndex.PAGE_HOTSPOT: return "Hotspot & tethering";
             case SearchIndex.PAGE_BT: return "Connected devices";
+            case SearchIndex.PAGE_BT_DETAIL: return "Bluetooth";
             case SearchIndex.PAGE_APPS: return "Apps";
             case SearchIndex.PAGE_APP_INFO: return "App info";
             case SearchIndex.PAGE_NOTIF: return "Notifications";
