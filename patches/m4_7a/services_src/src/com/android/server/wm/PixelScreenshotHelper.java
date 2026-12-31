@@ -1,20 +1,35 @@
 package com.android.server.wm;
 
+import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
+import android.os.Handler;
 import android.view.SurfaceControl;
 
 /**
  * Reliable task-thumbnail screenshot helper for API 19 / software PixelFlinger.
- * Falls back cleanly when libagl returns null OR an all-black unrendered FBO bitmap
- * on sub-native / layer-filtered SurfaceControl.screenshot() captures.
+ * - Latches repeated libagl FBO failures so SurfaceFlinger does not stall on every app switch.
+ * - Validates thumbnails with luminance + variance check to reject black and blank OLED windows.
+ * - Scales valid captures to the exact requested (width, height).
+ * - Posts lock-free explicit broadcast to SystemUI when a fresh thumbnail arrives.
  */
 public final class PixelScreenshotHelper {
-    private static boolean isBlank(Bitmap bm) {
-        if (bm == null || bm.isRecycled()) return true;
+    public static final String ACTION_TASK_THUMBNAIL_UPDATED =
+            "com.tassve.ACTION_TASK_THUMBNAIL_UPDATED";
+    public static final String EXTRA_TASK_ID = "task_id";
+
+    private static volatile boolean sLayerShotFailed = false;
+
+    public static boolean isValidThumbnail(Bitmap bm) {
+        if (bm == null || bm.isRecycled()) return false;
         int w = bm.getWidth();
         int h = bm.getHeight();
-        if (w < 8 || h < 8) return true;
+        if (w < 8 || h < 8) return false;
+
+        int minLum = 255;
+        int maxLum = 0;
+        int brightCount = 0;
         for (int yi = 1; yi <= 5; yi++) {
             int y = (h * yi) / 6;
             for (int xi = 1; xi <= 5; xi++) {
@@ -23,63 +38,55 @@ public final class PixelScreenshotHelper {
                 int r = Color.red(c);
                 int g = Color.green(c);
                 int b = Color.blue(c);
-                if (r >= 16 || g >= 16 || b >= 16) {
-                    return false;
-                }
+                int mx = Math.max(r, Math.max(g, b));
+                int lum = (r * 3 + g * 6 + b) / 10;
+                if (lum < minLum) minLum = lum;
+                if (lum > maxLum) maxLum = lum;
+                if (mx >= 32) brightCount++;
             }
         }
+        if (maxLum < 24) return false;
+        if ((maxLum - minLum) < 8 && brightCount == 0) return false;
         return true;
     }
 
     public static Bitmap screenshot(int width, int height, int minLayer, int maxLayer) {
-        Bitmap bm = SurfaceControl.screenshot(width, height, minLayer, maxLayer);
-        if (bm != null && !isBlank(bm)) {
-            return bm;
-        }
-        if (bm != null) {
-            bm.recycle();
-            bm = null;
-        }
-
-        int fw = Math.max(width, 240);
-        int fh = Math.max(height, 320);
-        if (width > height) {
-            int tmp = fw;
-            fw = fh;
-            fh = tmp;
-        }
-        bm = SurfaceControl.screenshot(fw, fh, minLayer, maxLayer);
-        if (bm != null && isBlank(bm)) {
-            bm.recycle();
-            bm = null;
-        }
-
-        if (bm == null) {
-            // Exact same full-composite native call used by screencap
-            bm = SurfaceControl.screenshot(0, 0);
-            if (bm != null && isBlank(bm)) {
-                bm.recycle();
-                bm = null;
-            }
-        }
-        if (bm == null) {
+        if (sLayerShotFailed) {
             return null;
         }
-
-        int targetW = width > 0 ? Math.max(width, Math.min(180, bm.getWidth())) : bm.getWidth();
-        int targetH = height > 0 ? Math.max(height, Math.min(240, bm.getHeight())) : bm.getHeight();
-        if (width > height && targetW < targetH) {
-            int tmp = targetW;
-            targetW = targetH;
-            targetH = tmp;
+        Bitmap bm = SurfaceControl.screenshot(width, height, minLayer, maxLayer);
+        if (bm == null) {
+            // Avoid repeated glCheckFramebufferStatusOES errors / stalls on libagl (-gpu off).
+            sLayerShotFailed = true;
+            return null;
         }
-        if (bm.getWidth() != targetW || bm.getHeight() != targetH) {
-            Bitmap scaled = Bitmap.createScaledBitmap(bm, targetW, targetH, true);
+        if (!isValidThumbnail(bm)) {
+            bm.recycle();
+            return null;
+        }
+        if (width > 0 && height > 0 && (bm.getWidth() != width || bm.getHeight() != height)) {
+            Bitmap scaled = Bitmap.createScaledBitmap(bm, width, height, true);
             if (scaled != bm) {
                 bm.recycle();
             }
             return scaled;
         }
         return bm;
+    }
+
+    public static void notifyThumbnailUpdated(Handler handler, final Context ctx, final int taskId) {
+        if (handler == null || ctx == null || taskId < 0) return;
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    Intent i = new Intent(ACTION_TASK_THUMBNAIL_UPDATED);
+                    i.setPackage("com.android.systemui");
+                    i.putExtra(EXTRA_TASK_ID, taskId);
+                    ctx.sendBroadcast(i);
+                } catch (Throwable ignored) {
+                }
+            }
+        });
     }
 }

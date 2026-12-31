@@ -111,6 +111,7 @@ public final class MiniPixelController {
         loadThemeColors();
         PixelShadeView v = PixelShadeView.get();
         if (v != null) v.onThemeChanged();
+        PixelRecentsView.notifyThemeChanged();
     }
 
     public static void updateBattery(Intent intent) {

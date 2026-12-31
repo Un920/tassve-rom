@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, and **M4.7J** (`M3BalancePill` exact `1%` steps + `-1% L`/`Center`/`+1% R` tonal pills, `NotificationManagerService` `Binder.clearCallingIdentity()` AppOps fix + `UPDATE_APP_OPS_STATS` permission, in-place animated M3 QS tile editor synced live with `SystemUI.PixelShadeView`, permanent Bluetooth `Always discoverable` toggle via `setDiscoverableTimeout(0)` + `setScanMode(SCAN_MODE_CONNECTABLE_DISCOVERABLE, 0)`; `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E**, **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, and **fix(recents)** (standalone API 19 `PixelRecentsView` carousel with zero black edge shades, single open animation, clean side-peek headers, `lastThumbnail` fallback + `sLayerShotFailed` latch in `PixelScreenshotHelper`, zero-Holo M3 App Options modal, live `ACTION_THEME_CHANGED` accents & `ACTION_TASK_THUMBNAIL_UPDATED` push; SystemUI TOTAL PSS `12.6 MB`, `0` crashes) are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Replay includes `.\patches\m4_7h\apply_m4_7h.ps1` (rollback: `.\patches\m4_7h\rollback_m4_7h.ps1`). Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
