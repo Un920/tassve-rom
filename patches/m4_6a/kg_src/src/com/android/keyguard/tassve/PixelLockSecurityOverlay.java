@@ -4,6 +4,7 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
@@ -15,16 +16,19 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.animation.CycleInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import com.android.keyguard.KeyguardSecurityCallback;
 
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
@@ -36,10 +40,15 @@ import java.util.List;
  */
 public final class PixelLockSecurityOverlay {
     private static final int WINDOW = 0xEE121116;
+    private static final int CARD = 0xFF1D1B24;
+    private static final int OUTLINE = 0xFF3A3746;
     private static final int PILL = 0xFF2B2933;
+    private static final int KEY_ACTION = 0xFF24222D;
     private static final int PILL_PRESS = 0xFF3E3A4B;
     private static final int INK = 0xFFF4EFF4;
     private static final int INK2 = 0xFFB5B0C0;
+    private static final int HINT = 0xFF6E697A;
+    private static final int DOT_IDLE = 0xFF5A5568;
     private static final int DANGER = 0xFFFFB4AB;
 
     private static int readColor(Context c, String key, int def) {
@@ -51,6 +60,18 @@ public final class PixelLockSecurityOverlay {
             }
         } catch (Throwable ignored) {}
         return def;
+    }
+
+    private static int drawableId(Context c, String name) {
+        return c.getResources().getIdentifier(name, "drawable", c.getPackageName());
+    }
+
+    private static int mix(int a, int b, float w) {
+        float i = 1f - w;
+        return Color.rgb(
+                Math.round(Color.red(a) * i + Color.red(b) * w),
+                Math.round(Color.green(a) * i + Color.green(b) * w),
+                Math.round(Color.blue(a) * i + Color.blue(b) * w));
     }
 
     private static Object newLpu(Context c) {
@@ -81,16 +102,155 @@ public final class PixelLockSecurityOverlay {
         } catch (Throwable ignored) { return false; }
     }
 
-    private static void dismiss(KeyguardSecurityCallback cb) {
-        if (cb != null) {
-            try { cb.dismiss(false); } catch (Throwable ignored) {}
+    private static KeyguardSecurityCallback resolveCallback(ViewGroup host, KeyguardSecurityCallback fallback) {
+        if (host != null) {
+            Class<?> cls = host.getClass();
+            while (cls != null && cls != Object.class) {
+                try {
+                    Field f = cls.getDeclaredField("mCallback");
+                    f.setAccessible(true);
+                    Object v = f.get(host);
+                    if (v instanceof KeyguardSecurityCallback) {
+                        return (KeyguardSecurityCallback) v;
+                    }
+                    break;
+                } catch (NoSuchFieldException ignored) {
+                    cls = cls.getSuperclass();
+                } catch (Throwable ignored) {
+                    break;
+                }
+            }
         }
+        return fallback;
+    }
+
+    private static void unlockSuccess(ViewGroup host, KeyguardSecurityCallback fallback) {
+        KeyguardSecurityCallback cb = resolveCallback(host, fallback);
+        if (cb != null) {
+            try { cb.reportSuccessfulUnlockAttempt(); } catch (Throwable ignored) {}
+            try { cb.dismiss(true); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void notifyFailedAttempt(ViewGroup host, KeyguardSecurityCallback fallback) {
+        KeyguardSecurityCallback cb = resolveCallback(host, fallback);
+        if (cb != null) {
+            try { cb.reportFailedUnlockAttempt(); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static void notifyUserActivity(ViewGroup host, KeyguardSecurityCallback fallback) {
+        KeyguardSecurityCallback cb = resolveCallback(host, fallback);
+        if (cb != null) {
+            try { cb.userActivity(5000L); } catch (Throwable ignored) {}
+        }
+    }
+
+    private static View getOverlayRoot(ViewGroup host) {
+        if (host == null) return null;
+        Object tagged = host.getTag(0x7F0F0002);
+        if (tagged instanceof View) return (View) tagged;
+        return host.findViewWithTag("mp_kg_sec");
+    }
+
+    private static void mountFullscreen(final ViewGroup host, final View root) {
+        hideLegacy(host);
+        host.setTag(0x7F0F0002, root);
+        root.setClickable(true);
+        final Runnable doMount = new Runnable() {
+            @Override public void run() {
+                ViewGroup target = host;
+                android.view.ViewParent p = host.getParent();
+                while (p instanceof ViewGroup) {
+                    ViewGroup vg = (ViewGroup) p;
+                    if ("KeyguardHostView".equals(vg.getClass().getSimpleName())) {
+                        target = vg;
+                        break;
+                    }
+                    p = vg.getParent();
+                }
+                View existing = target.findViewWithTag("mp_kg_sec");
+                if (existing != null && existing != root) {
+                    target.removeView(existing);
+                }
+                if (root.getParent() instanceof ViewGroup && root.getParent() != target) {
+                    ((ViewGroup) root.getParent()).removeView(root);
+                }
+                if (root.getParent() == null) {
+                    target.addView(root, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                }
+                root.bringToFront();
+            }
+        };
+        host.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+            @Override public void onViewAttachedToWindow(View v) {
+                host.post(doMount);
+            }
+            @Override public void onViewDetachedFromWindow(View v) {
+                host.post(new Runnable() {
+                    @Override public void run() {
+                        if (root.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) root.getParent()).removeView(root);
+                        }
+                    }
+                });
+            }
+        });
+        if (host.getWindowToken() != null || host.getParent() != null) {
+            host.post(doMount);
+        }
+    }
+
+    public static void resetOverlay(ViewGroup host) {
+        if (host == null) return;
+        View root = getOverlayRoot(host);
+        if (root == null) return;
+        Object r = root.getTag(0x7F0F0001);
+        if (r instanceof Runnable) {
+            ((Runnable) r).run();
+        }
+    }
+
+    public static void onResumePassword(final ViewGroup host) {
+        if (host == null) return;
+        resetOverlay(host);
+        View root = getOverlayRoot(host);
+        final View v = root != null ? root.findViewWithTag("mp_kg_pwd_et") : null;
+        if (v instanceof EditText) {
+            final EditText et = (EditText) v;
+            et.post(new Runnable() {
+                @Override public void run() {
+                    et.requestFocus();
+                    InputMethodManager imm = (InputMethodManager) host.getContext()
+                            .getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
+        }
+    }
+
+    private static void shake(final View v) {
+        v.animate().cancel();
+        v.setTranslationX(0f);
+        v.animate().translationX(8f).setDuration(260L).setInterpolator(new CycleInterpolator(3f))
+                .withEndAction(new Runnable() {
+                    @Override public void run() { v.setTranslationX(0f); }
+                }).start();
     }
 
     private static GradientDrawable round(int col, float r) {
         GradientDrawable g = new GradientDrawable();
         g.setColor(col);
         g.setCornerRadius(r);
+        return g;
+    }
+
+    private static GradientDrawable roundStroke(int col, float r, int strokeCol, int sw) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(col);
+        g.setCornerRadius(r);
+        g.setStroke(sw, strokeCol);
         return g;
     }
 
@@ -114,14 +274,61 @@ public final class PixelLockSecurityOverlay {
         }
     }
 
+    private static ImageView makeLockIcon(Context ctx, int accent, int size) {
+        ImageView iv = new ImageView(ctx);
+        int res = drawableId(ctx, "mp_kg_lock");
+        if (res != 0) iv.setImageResource(res);
+        iv.setColorFilter(accent, PorterDuff.Mode.SRC_IN);
+        iv.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        return iv;
+    }
+
+    private static final class PinDotsView extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int mAccent;
+        private int mCount = 0;
+        private boolean mError = false;
+
+        PinDotsView(Context c, int accent) {
+            super(c);
+            mAccent = accent;
+        }
+
+        void setState(int count, boolean error) {
+            mCount = count;
+            mError = error;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float cy = getHeight() * 0.5f;
+            int total = Math.max(4, mCount);
+            float spacing = total <= 6 ? 14f : (total <= 8 ? 12f : 9.5f);
+            float startX = w * 0.5f - (total - 1) * spacing * 0.5f;
+            for (int i = 0; i < total; i++) {
+                float cx = startX + i * spacing;
+                if (i < mCount) {
+                    mPaint.setStyle(Paint.Style.FILL);
+                    mPaint.setColor(mError ? DANGER : mAccent);
+                    c.drawCircle(cx, cy, 4.2f, mPaint);
+                } else {
+                    mPaint.setStyle(Paint.Style.STROKE);
+                    mPaint.setStrokeWidth(1.5f);
+                    mPaint.setColor(mError ? DANGER : DOT_IDLE);
+                    c.drawCircle(cx, cy, 3.2f, mPaint);
+                }
+            }
+        }
+    }
+
     public static void attachPin(final ViewGroup host, final KeyguardSecurityCallback cb) {
-        if (host == null || host.findViewWithTag("mp_kg_sec") != null) return;
+        if (host == null || getOverlayRoot(host) != null) return;
         final Context ctx = host.getContext();
         final int accent = readColor(ctx, "tassve_accent_color", 0xFFD0BCFF);
         final int accentOn = readColor(ctx, "tassve_accent_on_color", 0xFF381E72);
-        hideLegacy(host);
 
-        final Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+        final Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         final StringBuilder entered = new StringBuilder();
 
         LinearLayout root = new LinearLayout(ctx);
@@ -129,39 +336,118 @@ public final class PixelLockSecurityOverlay {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(WINDOW);
-        root.setPadding(16, 26, 16, 14);
+        root.setPadding(12, 26, 12, 10);
+
+        root.addView(makeLockIcon(ctx, accent, 16));
 
         final TextView title = new TextView(ctx);
         title.setText("Enter PIN");
-        title.setTypeface(bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        title.setTypeface(med);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13.5f);
         title.setTextColor(INK);
         title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tlp.topMargin = 3;
+        root.addView(title, tlp);
 
-        final TextView dots = new TextView(ctx);
-        dots.setText("");
-        dots.setTypeface(bold);
-        dots.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
-        dots.setTextColor(accent);
-        dots.setGravity(Gravity.CENTER);
-        dots.setMinHeight(34);
-        dots.setPadding(0, 6, 0, 8);
-        root.addView(dots);
+        final FrameLayout dotsPill = new FrameLayout(ctx);
+        dotsPill.setBackground(roundStroke(CARD, 14f, OUTLINE, 1));
+        final PinDotsView dots = new PinDotsView(ctx, accent);
+        dotsPill.addView(dots, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(164, 26);
+        dlp.topMargin = 8;
+        dlp.bottomMargin = 10;
+        root.addView(dotsPill, dlp);
 
-        final Runnable updateDots = new Runnable() {
+        final FrameLayout backKey = new FrameLayout(ctx);
+        backKey.setClickable(true);
+        backKey.setBackground(ovalBtn(KEY_ACTION, PILL_PRESS));
+        final ImageView backIv = new ImageView(ctx);
+        int bsRes = drawableId(ctx, "mp_kg_backspace");
+        if (bsRes != 0) backIv.setImageResource(bsRes);
+        backIv.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
+        backKey.addView(backIv, new FrameLayout.LayoutParams(16, 16, Gravity.CENTER));
+
+        final FrameLayout okKey = new FrameLayout(ctx);
+        okKey.setClickable(true);
+        final ImageView okIv = new ImageView(ctx);
+        int ckRes = drawableId(ctx, "mp_kg_check");
+        if (ckRes != 0) okIv.setImageResource(ckRes);
+        okKey.addView(okIv, new FrameLayout.LayoutParams(16, 16, Gravity.CENTER));
+
+        final Runnable refreshUi = new Runnable() {
             @Override public void run() {
-                StringBuilder sb = new StringBuilder();
-                for (int i = 0; i < entered.length(); i++) sb.append("● ");
-                dots.setText(sb.toString().trim());
+                int len = entered.length();
+                dots.setState(len, false);
+                dotsPill.setBackground(roundStroke(CARD, 14f, OUTLINE, 1));
+                backIv.setAlpha(len > 0 ? 1f : 0.4f);
+                boolean ready = len > 0;
+                okKey.setBackground(ovalBtn(ready ? accent : KEY_ACTION,
+                        ready ? mix(accent, INK, 0.18f) : PILL_PRESS));
+                okIv.setColorFilter(ready ? accentOn : HINT, PorterDuff.Mode.SRC_IN);
             }
         };
+
+        final Runnable resetState = new Runnable() {
+            @Override public void run() {
+                entered.setLength(0);
+                title.setText("Enter PIN");
+                title.setTextColor(INK);
+                refreshUi.run();
+            }
+        };
+        root.setTag(0x7F0F0001, resetState);
+
+        backKey.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                notifyUserActivity(host, cb);
+                if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1);
+                title.setText("Enter PIN");
+                title.setTextColor(INK);
+                refreshUi.run();
+            }
+        });
+        backKey.setOnLongClickListener(new View.OnLongClickListener() {
+            @Override public boolean onLongClick(View v) {
+                notifyUserActivity(host, cb);
+                resetState.run();
+                return true;
+            }
+        });
+        okKey.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                notifyUserActivity(host, cb);
+                if (entered.length() == 0) return;
+                if (checkPassword(ctx, entered.toString())) {
+                    unlockSuccess(host, cb);
+                } else {
+                    notifyFailedAttempt(host, cb);
+                    title.setText("Wrong PIN");
+                    title.setTextColor(DANGER);
+                    dots.setState(entered.length(), true);
+                    dotsPill.setBackground(roundStroke(CARD, 14f, DANGER, 1));
+                    shake(dotsPill);
+                    entered.setLength(0);
+                    dotsPill.postDelayed(new Runnable() {
+                        @Override public void run() {
+                            dots.setState(0, false);
+                            dotsPill.setBackground(roundStroke(CARD, 14f, OUTLINE, 1));
+                            okKey.setBackground(ovalBtn(KEY_ACTION, PILL_PRESS));
+                            okIv.setColorFilter(HINT, PorterDuff.Mode.SRC_IN);
+                            backIv.setAlpha(0.4f);
+                        }
+                    }, 360L);
+                }
+            }
+        });
 
         String[][] rows = {
                 { "1", "2", "3" },
                 { "4", "5", "6" },
                 { "7", "8", "9" },
-                { "⌫", "0", "✓" }
+                { "", "0", "" }
         };
         LinearLayout pad = new LinearLayout(ctx);
         pad.setOrientation(LinearLayout.VERTICAL);
@@ -171,129 +457,183 @@ public final class PixelLockSecurityOverlay {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER);
             for (int c = 0; c < 3; c++) {
-                final String key = rows[r][c];
-                TextView btn = new TextView(ctx);
-                btn.setText(key);
-                btn.setTypeface(bold);
-                btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, "⌫".equals(key) ? 14f : 18f);
-                btn.setGravity(Gravity.CENTER);
-                boolean isOk = "✓".equals(key);
-                btn.setTextColor(isOk ? accentOn : INK);
-                btn.setBackground(ovalBtn(isOk ? accent : PILL, isOk ? accent : PILL_PRESS));
-                btn.setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        title.setTextColor(INK);
-                        title.setText("Enter PIN");
-                        dots.setTextColor(accent);
-                        if ("⌫".equals(key)) {
-                            if (entered.length() > 0) entered.deleteCharAt(entered.length() - 1);
-                            updateDots.run();
-                        } else if ("✓".equals(key)) {
-                            if (entered.length() == 0) return;
-                            if (checkPassword(ctx, entered.toString())) {
-                                dismiss(cb);
-                            } else {
-                                title.setText("Wrong PIN");
-                                title.setTextColor(DANGER);
-                                dots.setTextColor(DANGER);
-                                entered.setLength(0);
-                                updateDots.run();
-                            }
-                        } else if (entered.length() < 12) {
-                            entered.append(key);
-                            updateDots.run();
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(40, 40);
+                lp.setMargins(7, 3, 7, 3);
+                if (r == 3 && c == 0) {
+                    row.addView(backKey, lp);
+                } else if (r == 3 && c == 2) {
+                    row.addView(okKey, lp);
+                } else {
+                    final String digit = rows[r][c];
+                    TextView btn = new TextView(ctx);
+                    btn.setText(digit);
+                    btn.setTypeface(med);
+                    btn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+                    btn.setGravity(Gravity.CENTER);
+                    btn.setTextColor(INK);
+                    btn.setBackground(ovalBtn(PILL, PILL_PRESS));
+                    btn.setClickable(true);
+                    btn.setOnClickListener(new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            notifyUserActivity(host, cb);
+                            if (entered.length() >= 12) return;
+                            entered.append(digit);
+                            title.setText("Enter PIN");
+                            title.setTextColor(INK);
+                            refreshUi.run();
                         }
-                    }
-                });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(44, 44);
-                lp.setMargins(7, 4, 7, 4);
-                row.addView(btn, lp);
+                    });
+                    row.addView(btn, lp);
+                }
             }
             pad.addView(row);
         }
         root.addView(pad);
-        host.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        refreshUi.run();
+        mountFullscreen(host, root);
     }
 
     public static void attachPattern(final ViewGroup host, final KeyguardSecurityCallback cb) {
-        if (host == null || host.findViewWithTag("mp_kg_sec") != null) return;
+        if (host == null || getOverlayRoot(host) != null) return;
         final Context ctx = host.getContext();
         final int accent = readColor(ctx, "tassve_accent_color", 0xFFD0BCFF);
         final boolean showPath = Settings.Secure.getInt(ctx.getContentResolver(), "lock_pattern_visible_pattern", 1) != 0;
-        hideLegacy(host);
 
-        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
         LinearLayout root = new LinearLayout(ctx);
         root.setTag("mp_kg_sec");
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER);
         root.setBackgroundColor(WINDOW);
-        root.setPadding(16, 28, 16, 20);
+        root.setPadding(16, 26, 16, 20);
+
+        root.addView(makeLockIcon(ctx, accent, 18));
 
         final TextView title = new TextView(ctx);
         title.setText("Draw pattern");
-        title.setTypeface(bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        title.setTypeface(med);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
         title.setTextColor(INK);
-        title.setPadding(0, 0, 0, 12);
+        title.setPadding(0, 6, 0, 10);
         root.addView(title);
 
         KgPatternView grid = new KgPatternView(ctx, accent, showPath, new KgPatternView.Cb() {
+            @Override public void onStart() {
+                notifyUserActivity(host, cb);
+            }
             @Override public void onDone(List<Integer> cells) {
                 if (checkPattern(ctx, cells)) {
-                    dismiss(cb);
+                    unlockSuccess(host, cb);
                 } else {
+                    notifyFailedAttempt(host, cb);
                     title.setText("Wrong pattern");
                     title.setTextColor(DANGER);
+                    shake(title);
                 }
             }
         });
         root.addView(grid, new LinearLayout.LayoutParams(180, 180));
-        host.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        root.setTag(0x7F0F0001, new Runnable() {
+            @Override public void run() {
+                title.setText("Draw pattern");
+                title.setTextColor(INK);
+            }
+        });
+        mountFullscreen(host, root);
     }
 
     public static void attachPassword(final ViewGroup host, final KeyguardSecurityCallback cb) {
-        if (host == null || host.findViewWithTag("mp_kg_sec") != null) return;
+        if (host == null || getOverlayRoot(host) != null) return;
         final Context ctx = host.getContext();
         final int accent = readColor(ctx, "tassve_accent_color", 0xFFD0BCFF);
         final int accentOn = readColor(ctx, "tassve_accent_on_color", 0xFF381E72);
-        hideLegacy(host);
 
-        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
+        final Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+        final Typeface norm = Typeface.create("sans-serif", Typeface.NORMAL);
+        final boolean[] visible = new boolean[1];
+
         LinearLayout root = new LinearLayout(ctx);
         root.setTag("mp_kg_sec");
         root.setOrientation(LinearLayout.VERTICAL);
         root.setGravity(Gravity.CENTER_HORIZONTAL);
         root.setBackgroundColor(WINDOW);
-        root.setPadding(20, 48, 20, 20);
+        root.setPadding(16, 28, 16, 12);
+
+        FrameLayout badge = new FrameLayout(ctx);
+        GradientDrawable bBg = new GradientDrawable();
+        bBg.setShape(GradientDrawable.OVAL);
+        bBg.setColor((accent & 0x00FFFFFF) | 0x33000000);
+        badge.setBackground(bBg);
+        badge.addView(makeLockIcon(ctx, accent, 15), new FrameLayout.LayoutParams(15, 15, Gravity.CENTER));
+        root.addView(badge, new LinearLayout.LayoutParams(30, 30));
 
         final TextView title = new TextView(ctx);
         title.setText("Enter password");
-        title.setTypeface(bold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        title.setTypeface(med);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
         title.setTextColor(INK);
-        title.setPadding(0, 0, 0, 14);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, 6, 0, 10);
         root.addView(title);
 
+        final LinearLayout pill = new LinearLayout(ctx);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(12, 0, 6, 0);
+        pill.setBackground(roundStroke(PILL, 18f, accent, 2));
+
         final EditText et = new EditText(ctx);
+        et.setTag("mp_kg_pwd_et");
         et.setSingleLine(true);
+        et.setBackground(null);
         et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        et.setTypeface(norm);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f);
         et.setTextColor(INK);
-        et.setHintTextColor(INK2);
+        et.setHintTextColor(HINT);
         et.setHint("Password");
-        et.setBackground(round(PILL, 16f));
-        et.setPadding(14, 10, 14, 10);
         et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        pill.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        final ImageView eye = new ImageView(ctx);
+        final int visRes = drawableId(ctx, "mp_kg_visibility");
+        final int visOffRes = drawableId(ctx, "mp_kg_visibility_off");
+        if (visOffRes != 0) eye.setImageResource(visOffRes);
+        eye.setColorFilter(INK2, PorterDuff.Mode.SRC_IN);
+        eye.setPadding(6, 6, 6, 6);
+        eye.setClickable(true);
+        eye.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                notifyUserActivity(host, cb);
+                int sel = et.getSelectionEnd();
+                visible[0] = !visible[0];
+                et.setInputType(visible[0]
+                        ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                        : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                et.setTypeface(norm);
+                if (sel >= 0 && sel <= et.getText().length()) et.setSelection(sel);
+                int r = visible[0] ? visRes : visOffRes;
+                if (r != 0) eye.setImageResource(r);
+                eye.setColorFilter(visible[0] ? accent : INK2, PorterDuff.Mode.SRC_IN);
+            }
+        });
+        pill.addView(eye, new LinearLayout.LayoutParams(28, 28));
+        root.addView(pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 36));
+
         final Runnable submit = new Runnable() {
             @Override public void run() {
+                notifyUserActivity(host, cb);
                 String p = et.getText() != null ? et.getText().toString() : "";
                 if (checkPassword(ctx, p)) {
                     InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
                     if (imm != null) imm.hideSoftInputFromWindow(et.getWindowToken(), 0);
-                    dismiss(cb);
+                    unlockSuccess(host, cb);
                 } else {
+                    notifyFailedAttempt(host, cb);
                     title.setText("Wrong password");
                     title.setTextColor(DANGER);
+                    pill.setBackground(roundStroke(PILL, 18f, DANGER, 2));
+                    shake(pill);
                     et.setText("");
                 }
             }
@@ -304,28 +644,46 @@ public final class PixelLockSecurityOverlay {
                 return true;
             }
         });
-        root.addView(et, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 38));
 
         TextView unlock = new TextView(ctx);
         unlock.setText("Unlock");
-        unlock.setTypeface(bold);
+        unlock.setTypeface(med);
         unlock.setTextColor(accentOn);
         unlock.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f);
         unlock.setGravity(Gravity.CENTER);
-        unlock.setBackground(round(accent, 16f));
+        unlock.setBackground(round(accent, 17f));
+        unlock.setClickable(true);
         unlock.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { submit.run(); }
         });
         LinearLayout.LayoutParams ulp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 34);
-        ulp.topMargin = 12;
+        ulp.topMargin = 10;
         root.addView(unlock, ulp);
 
-        host.addView(root, new ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        et.requestFocus();
+        root.setTag(0x7F0F0001, new Runnable() {
+            @Override public void run() {
+                title.setText("Enter password");
+                title.setTextColor(INK);
+                pill.setBackground(roundStroke(PILL, 18f, accent, 2));
+                et.setText("");
+            }
+        });
+
+        mountFullscreen(host, root);
+        et.post(new Runnable() {
+            @Override public void run() {
+                et.requestFocus();
+                InputMethodManager imm = (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+            }
+        });
     }
 
     private static final class KgPatternView extends View {
-        interface Cb { void onDone(List<Integer> cells); }
+        interface Cb {
+            void onStart();
+            void onDone(List<Integer> cells);
+        }
         private final Paint mDot = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mLine = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mRing = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -396,6 +754,7 @@ public final class PixelLockSecurityOverlay {
             if (a == MotionEvent.ACTION_DOWN) {
                 mSel.clear(); mDrag = true; mCurX = x; mCurY = y;
                 int id = hit(x, y); if (id >= 0) mSel.add(id);
+                if (mCb != null) mCb.onStart();
                 invalidate(); return true;
             } else if (a == MotionEvent.ACTION_MOVE && mDrag) {
                 mCurX = x; mCurY = y;

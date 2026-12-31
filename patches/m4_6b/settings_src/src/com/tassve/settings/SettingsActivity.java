@@ -555,6 +555,9 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_RUNNING_SERVICES: ExtraDevicePages.renderRunningServices(this, mContent); break;
             case SearchIndex.PAGE_DICTIONARY: SecuritySystemExtras.renderDictionary(this, mContent); break;
             case SearchIndex.PAGE_SCREEN_LOCK: SecuritySystemExtras.renderScreenLock(this, mContent); break;
+            case SearchIndex.PAGE_SET_PIN: SecuritySystemExtras.renderPinSetup(this, mContent); break;
+            case SearchIndex.PAGE_SET_PASSWORD: SecuritySystemExtras.renderPasswordSetup(this, mContent); break;
+            case SearchIndex.PAGE_SET_PATTERN: SecuritySystemExtras.renderPatternSetup(this, mContent); break;
         }
         if (resetScroll) mScroll.scrollTo(0, 0);
     }
@@ -594,6 +597,9 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_RUNNING_SERVICES: return "Running services";
             case SearchIndex.PAGE_DICTIONARY: return "Personal dictionary";
             case SearchIndex.PAGE_SCREEN_LOCK: return "Screen lock";
+            case SearchIndex.PAGE_SET_PIN: return "Set PIN";
+            case SearchIndex.PAGE_SET_PASSWORD: return "Set password";
+            case SearchIndex.PAGE_SET_PATTERN: return "Set pattern";
             default: return "Settings";
         }
     }
@@ -680,10 +686,17 @@ public final class SettingsActivity extends Activity {
         } catch (Throwable ignored) { return "Partitions & cache"; }
     }
 
-    private void hideKeyboard() {
+    void hideKeyboard() {
         try {
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-            if (imm != null && mSearchInput != null) imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
+            if (imm != null) {
+                View focus = getCurrentFocus();
+                if (focus != null && focus.getWindowToken() != null) {
+                    imm.hideSoftInputFromWindow(focus.getWindowToken(), 0);
+                } else if (mSearchInput != null) {
+                    imm.hideSoftInputFromWindow(mSearchInput.getWindowToken(), 0);
+                }
+            }
         } catch (Throwable ignored) {}
     }
 

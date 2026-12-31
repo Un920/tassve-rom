@@ -40,6 +40,9 @@ final class SearchIndex {
     static final int PAGE_MOBILE = 31;
     static final int PAGE_HOTSPOT = 32;
     static final int PAGE_BT_DETAIL = 33;
+    static final int PAGE_SET_PIN = 34;
+    static final int PAGE_SET_PASSWORD = 35;
+    static final int PAGE_SET_PATTERN = 36;
 
     static final class Item {
         final String title, sub, keywords;

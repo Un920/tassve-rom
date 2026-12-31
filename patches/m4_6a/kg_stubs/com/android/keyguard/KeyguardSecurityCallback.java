@@ -4,4 +4,6 @@ package com.android.keyguard;
 public interface KeyguardSecurityCallback {
     void dismiss(boolean securityVerified);
     void userActivity(long timeout);
+    void reportSuccessfulUnlockAttempt();
+    void reportFailedUnlockAttempt();
 }
