@@ -119,6 +119,7 @@ final class SearchIndex {
         l.add(new Item("Notification volume", "Sound & vibration", "notification volume slider stream", R.drawable.ic_notifications, C_SOUND, PAGE_SOUND));
         l.add(new Item("Alarm & ringtone sound", "Sound & vibration", "ringtone notification alarm tone chime audio picker", R.drawable.ic_ringtone, C_SOUND, PAGE_SOUND));
         l.add(new Item("Ring mode", "Sound & vibration", "ring vibrate silent ringer mute", R.drawable.ic_vibrate, C_SOUND, PAGE_SOUND));
+        l.add(new Item("Default volume control", "Sound & vibration", "default volume buttons control media ring stream", R.drawable.ic_volume, C_SOUND, PAGE_SOUND));
         l.add(new Item("Touch & haptic feedback", "Sound & vibration", "touch sounds lockscreen sounds haptic dial pad dtmf vibrate", R.drawable.ic_vibrate, C_SOUND, PAGE_SOUND));
         // Display & Lockscreen
         l.add(new Item("Display", "Brightness, timeout, font, wake", "display screen brightness wake plug", R.drawable.ic_display, C_DISP, PAGE_DISPLAY));

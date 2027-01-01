@@ -55,3 +55,27 @@ Replaced KitKat's horizontal Holo `VolumePanel` (`framework.jar`) and Holo list 
   - `m4_7e_volume_ringer_selector.png`, `m4_7e_volume_expanded_sheet.png`
   - `m4_7e_power_menu_hold.png`, `m4_7e_power_menu_qs.png`, `m4_7e_power_menu_recovery.png`
   - `m4_7e_accent_recolor_volume.png` (live Mint `#7DD9B2` / `#003826` recolor proof)
+  - `m4_7e_volume_default_media.png` (default Media stream `music_note` pill proof)
+
+## Follow-Up Polish Pass (`m4_7e_polish`)
+
+1. **Default Volume Control Setting (`Ring` | `Media`):**
+   - Added `"Default volume control"` 2-pill selector (`tassve_volume_default_media`: `0` = Ring, `1` = Media) in `TassVESettings` `MediaDisplayPages.renderSound()` + `SearchIndex.java`.
+   - Hooked `AudioService.getActiveStreamType(int)` (`framework.jar`) at `:cond_30` to call `PixelVolumeController.getDefaultVolumeStream(mContext)` instead of hardcoded `STREAM_RING`.
+2. **Smooth Volume Controller Animations (`PixelVolumeController.java`):**
+   - Deferred compact pill (`280ms`), expanded sheet (`280ms`, explicit center pivot), and ringer selector (`200ms`) entrance animations via one-shot `ViewTreeObserver.OnPreDrawListener` + `Choreographer.postFrameCallback`.
+   - Replaced per-step `ValueAnimator` cancel/restart on both `VerticalVolumePillView` and `HorizontalVolumePillView` with a smooth `Choreographer.FrameCallback` exponential follower (with `onDetachedFromWindow()` cleanup).
+   - Moved finger-drag `AudioManager.setStreamVolume()` IPC onto a coalesced background `HandlerThread("PixelVolIpc")`.
+   - Live `fb0` burst proof: **`VOLUME_UNIQUE_FB0_FRAMES=6`**.
+3. **Power Menu Entrance/Exit & Confirm Animations (`PixelPowerMenu.java`):**
+   - Fixed missing entrance animation caused by starting `ValueAnimator` before `TYPE_KEYGUARD_DIALOG` layout/surface attach (and with `pivot = 0,0`).
+   - Added one-shot `OnPreDrawListener` + `Choreographer` deferred `320ms` M3 Emphasized Decelerate entrance (explicit center pivot, backdrop fade `0->1`, scale `0.86->1.0`, rise `16dp->0`), `220ms` Emphasized Accelerate exit, and `240ms` inline confirm-card cross-reveal (`animateCardReveal()`).
+   - Live `fb0` burst proof: **`POWER_UNIQUE_FB0_FRAMES=3`** (under `am broadcast` TCG latency).
+4. **`/data` Partition Bloat Root Cause & Cleanup:**
+   - **Root cause:** `/data/local/tmp` held **`120.3 MB`** (`73.5%` of `163.7 MB` used on the `177.0 MB` `/data` partition) of leftover raw `/dev/graphics/fb0` animation-burst dumps (`fb`, `fb2`–`fb6`, `vfb`, `rfb`, `qfb`) and old test `.png`/`.xml` captures from earlier milestones.
+   - Verified `ORPHAN_DALVIK_COUNT=0` across `/data/dalvik-cache`.
+   - Deleted `/data/local/tmp/*`: `/data` dropped from **`163.7M` used (`13.3M` free)** to **`42.5M` used (`134.5M` free)**.
+- **Benchmark (`m4_7e_polish_20270101_211514`):**
+  - Cold boot: **`50.3 s`** | Idle ActiveUsed: **`70.41 MB`** (`199.59 MB` headroom) | Idle PSS: **`94.9 MB`** | Stress ActiveUsed: **`78.67 MB`** | Stress PSS: **`100.74 MB`** | `LMK_KILLS=0`.
+  - Launch latency: `Settings: 1,492 ms`, `Phone: 2,576 ms`, `Calculator: 1,512 ms`, `Launcher: 0 ms`.
+  - Crashes: **`fatal=0`**, **`anr=0`**, **`native=0`**, **`strict=0`**, **`systemui=0`** (`6` pre-existing hw log loops).

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
 Milestone 4.7E Smali Patcher for:
-  1. framework.jar  -> android/view/VolumePanel.smali
-  2. android.policy.jar -> GlobalActions.smali & PhoneWindowManager.smali
+  1. framework.jar      -> android/view/VolumePanel.smali & android/media/AudioService.smali
+  2. android.policy.jar -> GlobalActions.smali (+ $7/$8/$9) & PhoneWindowManager.smali
 """
 import os
 import re
@@ -18,7 +18,10 @@ def patch_volume_panel():
     txt = open(p, "r", encoding="utf-8").read()
 
     # 1. Hook onShowVolumeChanged(II) -> delegate straight to PixelVolumeController
-    m_show = re.search(r"(\.method protected onShowVolumeChanged\(II\)V\s+\.registers \d+\s+\.param p1, \"streamType\"[^\n]*\n\s+\.param p2, \"flags\"[^\n]*\n\s+\.prologue\s*)", txt)
+    m_show = re.search(
+        r"(\.method protected onShowVolumeChanged\(II\)V\s+\.registers \d+\s+\.param p1, \"streamType\"[^\n]*\n\s+\.param p2, \"flags\"[^\n]*\n\s+\.prologue\s*)",
+        txt,
+    )
     assert m_show, "Could not locate VolumePanel.onShowVolumeChanged(II)V header"
     inject_show = (
         "\n    iget-object v0, p0, Landroid/view/VolumePanel;->mContext:Landroid/content/Context;\n\n"
@@ -46,7 +49,10 @@ def patch_volume_panel():
     print("  [framework.jar] VolumePanel.onShowVolumeChanged hooked OK")
 
     # 2. Hook onMuteChanged(II) -> notify PixelVolumeController right at start
-    m_mute = re.search(r"(\.method protected onMuteChanged\(II\)V\s+\.registers \d+\s+\.param p1, \"streamType\"[^\n]*\n\s+\.param p2, \"flags\"[^\n]*\n\s+\.prologue\s*)", txt)
+    m_mute = re.search(
+        r"(\.method protected onMuteChanged\(II\)V\s+\.registers \d+\s+\.param p1, \"streamType\"[^\n]*\n\s+\.param p2, \"flags\"[^\n]*\n\s+\.prologue\s*)",
+        txt,
+    )
     assert m_mute, "Could not locate VolumePanel.onMuteChanged(II)V header"
     inject_mute = (
         "\n    iget-object v0, p0, Landroid/view/VolumePanel;->mContext:Landroid/content/Context;\n\n"
@@ -71,7 +77,10 @@ def patch_volume_panel():
     print("  [framework.jar] VolumePanel.handleMessage MSG_RINGER_MODE_CHANGED hooked OK")
 
     # 4. Hook onDisplaySafeVolumeWarning(I) -> M3 safe volume dialog
-    m_safe = re.search(r"(\.method protected onDisplaySafeVolumeWarning\(I\)V\s+\.registers \d+\s+\.param p1, \"flags\"[^\n]*\n\s+\.prologue\s*)", txt)
+    m_safe = re.search(
+        r"(\.method protected onDisplaySafeVolumeWarning\(I\)V\s+\.registers \d+\s+\.param p1, \"flags\"[^\n]*\n\s+\.prologue\s*)",
+        txt,
+    )
     assert m_safe, "Could not locate VolumePanel.onDisplaySafeVolumeWarning(I)V header"
     inject_safe = (
         "\n    iget-object v0, p0, Landroid/view/VolumePanel;->mContext:Landroid/content/Context;\n\n"
@@ -82,13 +91,32 @@ def patch_volume_panel():
     txt = txt[:m_safe.end()] + inject_safe + txt[m_safe.end():]
     print("  [framework.jar] VolumePanel.onDisplaySafeVolumeWarning hooked OK")
 
-    # 5. Guard onVolumeChanged(II) so it doesn't show legacy dialog or hold redundant timeouts
-    old_vc_end = "    invoke-direct {p0}, Landroid/view/VolumePanel;->resetTimeout()V\n"
-    if old_vc_end in txt:
-        pass
-
     with open(p, "w", encoding="utf-8", newline="\n") as fp:
         fp.write(txt)
+
+
+def patch_audio_service():
+    p = os.path.join(SMALI_FW, "android", "media", "AudioService.smali")
+    assert os.path.exists(p), f"Missing {p}"
+    txt = open(p, "r", encoding="utf-8").read()
+
+    old = (
+        "    :cond_30\n"
+        "    const/4 p1, 0x2\n\n"
+        "    goto :goto_19\n"
+    )
+    assert old in txt, "Could not locate :cond_30 default STREAM_RING in AudioService.getActiveStreamType"
+    new = (
+        "    :cond_30\n"
+        "    iget-object v0, p0, Landroid/media/AudioService;->mContext:Landroid/content/Context;\n\n"
+        "    invoke-static {v0}, Landroid/view/tassve/PixelVolumeController;->getDefaultVolumeStream(Landroid/content/Context;)I\n\n"
+        "    move-result p1\n\n"
+        "    goto :goto_19\n"
+    )
+    txt = txt.replace(old, new, 1)
+    with open(p, "w", encoding="utf-8", newline="\n") as fp:
+        fp.write(txt)
+    print("  [framework.jar] AudioService.getActiveStreamType -> getDefaultVolumeStream hooked OK")
 
 
 def patch_global_actions():
@@ -107,8 +135,6 @@ def patch_global_actions():
         "    invoke-static {v0, v1, p1, p2}, Lcom/android/internal/policy/impl/tassve/PixelPowerMenu;->show(Landroid/content/Context;Landroid/view/WindowManagerPolicy$WindowManagerFuncs;ZZ)V\n\n"
         "    return-void\n"
     )
-    # Bump .registers from 2 to 3 if needed? No, v0 and v1 fit in .registers 2! Wait: p0, p1, p2 = 3 params + 2 locals = 5!
-    # Check existing register count in match!
     header = m_show.group(1)
     rm = re.search(r"\.registers (\d+)", header)
     reg_n = int(rm.group(1))
@@ -152,7 +178,7 @@ def patch_phone_window_manager():
     )
     txt = txt.replace(anchor, inject, 1)
 
-    # Also allow hardware volume keys to adjust volume & show Pixel VolumeController on idle lockscreen
+    # Allow hardware volume keys to adjust volume & show Pixel VolumeController on idle lockscreen
     kg_anchor = (
         "    invoke-virtual/range {p0 .. p0}, Lcom/android/internal/policy/impl/PhoneWindowManager;->isMusicActive()Z\n\n"
         "    move-result v12\n\n"
@@ -183,6 +209,7 @@ def patch_phone_window_manager():
 
 def main():
     patch_volume_panel()
+    patch_audio_service()
     patch_global_actions()
     patch_phone_window_manager()
     print("PATCH_SMALI_OK")

@@ -20,14 +20,17 @@ import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
 import android.provider.Settings;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -95,6 +98,27 @@ public final class PixelVolumeController {
 
     // Safe volume warning M3 dialog
     private Dialog mSafeVolDialog;
+
+    // Coalesced off-UI-thread volume IPC for zero-jank finger drag
+    private HandlerThread mIpcThread;
+    private Handler mIpcHandler;
+    private int mPendingIpcStream = -1;
+    private int mPendingIpcVol = -1;
+    private boolean mPendingIpcScheduled = false;
+    private final Runnable mIpcWriteRunnable = new Runnable() {
+        @Override
+        public void run() {
+            final int st, vol;
+            synchronized (PixelVolumeController.this) {
+                st = mPendingIpcStream;
+                vol = mPendingIpcVol;
+                mPendingIpcScheduled = false;
+            }
+            if (mAudioManager != null && st >= 0) {
+                try { mAudioManager.setStreamVolume(st, vol, 0); } catch (Throwable ignored) {}
+            }
+        }
+    };
 
     private static final int[] SHEET_STREAMS = {
             AudioManager.STREAM_MUSIC,
@@ -213,6 +237,33 @@ public final class PixelVolumeController {
                 ctrl.handleSafeVolumeWarning(am, flags);
             }
         });
+    }
+
+    public static int getDefaultVolumeStream(Context ctx) {
+        if (ctx != null) {
+            try {
+                if (Settings.System.getInt(ctx.getContentResolver(), "tassve_volume_default_media", 0) != 0) {
+                    return AudioManager.STREAM_MUSIC;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return AudioManager.STREAM_RING;
+    }
+
+    private void postVolumeIpc(int streamType, int vol) {
+        if (mIpcHandler == null) {
+            mIpcThread = new HandlerThread("PixelVolIpc");
+            mIpcThread.start();
+            mIpcHandler = new Handler(mIpcThread.getLooper());
+        }
+        synchronized (this) {
+            mPendingIpcStream = streamType;
+            mPendingIpcVol = vol;
+            if (!mPendingIpcScheduled) {
+                mPendingIpcScheduled = true;
+                mIpcHandler.post(mIpcWriteRunnable);
+            }
+        }
     }
 
     private int dp(float v) {
@@ -454,9 +505,7 @@ public final class PixelVolumeController {
 
             @Override
             public void onValueChanged(int streamType, int newVol) {
-                if (mAudioManager != null) {
-                    mAudioManager.setStreamVolume(streamType, newVol, 0);
-                }
+                postVolumeIpc(streamType, newVol);
                 mCompactSlider.setIcon(iconForStream(streamType, newVol));
                 if (streamType == AudioManager.STREAM_RING) refreshRingerUi();
             }
@@ -533,8 +582,8 @@ public final class PixelVolumeController {
             forceVolumeControlStream(streamType);
         }
 
-        final float slideDist = dpf(44);
-        long dur = PixelVolumeMotion.scaledMs(mCtx, 220L);
+        final float slideDist = dpf(48);
+        final long dur = PixelVolumeMotion.scaledMs(mCtx, 280L);
         if (dur <= 0L) {
             mCompactRoot.setTranslationX(0f);
             mCompactRoot.setAlpha(1f);
@@ -544,18 +593,34 @@ public final class PixelVolumeController {
         mCompactRoot.setTranslationX(slideDist);
         mCompactRoot.setAlpha(0f);
         if (!mCompactDialog.isShowing()) mCompactDialog.show();
-        mCompactAnim = ValueAnimator.ofFloat(0f, 1f);
-        mCompactAnim.setDuration(dur);
-        mCompactAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
-        mCompactAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        final ViewTreeObserver vto = mCompactRoot.getViewTreeObserver();
+        vto.addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
-            public void onAnimationUpdate(ValueAnimator a) {
-                float f = ((Float) a.getAnimatedValue()).floatValue();
-                mCompactRoot.setTranslationX(slideDist * (1f - f));
-                mCompactRoot.setAlpha(f);
+            public boolean onPreDraw() {
+                ViewTreeObserver cur = mCompactRoot.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                    @Override
+                    public void doFrame(long frameTimeNanos) {
+                        if (mCompactDismissing || !isCompactShowing()) return;
+                        if (mCompactAnim != null) mCompactAnim.cancel();
+                        mCompactAnim = ValueAnimator.ofFloat(0f, 1f);
+                        mCompactAnim.setDuration(dur);
+                        mCompactAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+                        mCompactAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator a) {
+                                float f = ((Float) a.getAnimatedValue()).floatValue();
+                                mCompactRoot.setTranslationX(slideDist * (1f - f));
+                                mCompactRoot.setAlpha(f);
+                            }
+                        });
+                        mCompactAnim.start();
+                    }
+                });
+                return true;
             }
         });
-        mCompactAnim.start();
     }
 
     private void dismissCompact(boolean animate) {
@@ -570,7 +635,7 @@ public final class PixelVolumeController {
             try { mCompactDialog.dismiss(); } catch (Throwable ignored) {}
             return;
         }
-        long dur = PixelVolumeMotion.scaledMs(mCtx, 170L);
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 200L);
         if (dur <= 0L) {
             mCompactDismissing = false;
             try { mCompactDialog.dismiss(); } catch (Throwable ignored) {}
@@ -612,7 +677,7 @@ public final class PixelVolumeController {
         updateModeButtons();
         if (open) {
             mRingerSelector.setVisibility(View.VISIBLE);
-            long dur = PixelVolumeMotion.scaledMs(mCtx, 180L);
+            long dur = PixelVolumeMotion.scaledMs(mCtx, 200L);
             if (dur > 0L) {
                 mRingerSelector.setAlpha(0f);
                 mRingerSelector.setTranslationX(dpf(18));
@@ -796,9 +861,7 @@ public final class PixelVolumeController {
                 @Override public void onDragStart() { mDragging = true; }
                 @Override
                 public void onValueChanged(int streamType, int newVol) {
-                    if (mAudioManager != null) {
-                        mAudioManager.setStreamVolume(streamType, newVol, 0);
-                    }
+                    postVolumeIpc(streamType, newVol);
                     sl.setIcon(iconForStream(streamType, newVol));
                     if (streamType == AudioManager.STREAM_RING) refreshRingerUi();
                 }
@@ -900,7 +963,7 @@ public final class PixelVolumeController {
             mExpandedAnim = null;
         }
         mExpandedDismissing = false;
-        long dur = PixelVolumeMotion.scaledMs(mCtx, 240L);
+        final long dur = PixelVolumeMotion.scaledMs(mCtx, 280L);
         if (dur <= 0L) {
             mExpandedScrim.setAlpha(1f);
             mExpandedCard.setAlpha(1f);
@@ -911,24 +974,44 @@ public final class PixelVolumeController {
         }
         mExpandedScrim.setAlpha(0f);
         mExpandedCard.setAlpha(0f);
-        mExpandedCard.setScaleX(0.92f);
-        mExpandedCard.setScaleY(0.92f);
+        mExpandedCard.setScaleX(0.90f);
+        mExpandedCard.setScaleY(0.90f);
         if (!mExpandedDialog.isShowing()) mExpandedDialog.show();
-        mExpandedAnim = ValueAnimator.ofFloat(0f, 1f);
-        mExpandedAnim.setDuration(dur);
-        mExpandedAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
-        mExpandedAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        mExpandedCard.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
-            public void onAnimationUpdate(ValueAnimator a) {
-                float f = ((Float) a.getAnimatedValue()).floatValue();
-                mExpandedScrim.setAlpha(f);
-                mExpandedCard.setAlpha(f);
-                float sc = 0.92f + 0.08f * f;
-                mExpandedCard.setScaleX(sc);
-                mExpandedCard.setScaleY(sc);
+            public boolean onPreDraw() {
+                ViewTreeObserver cur = mExpandedCard.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                int cw = mExpandedCard.getWidth(), ch = mExpandedCard.getHeight();
+                if (cw > 0 && ch > 0) {
+                    mExpandedCard.setPivotX(cw / 2f);
+                    mExpandedCard.setPivotY(ch / 2f);
+                }
+                Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                    @Override
+                    public void doFrame(long frameTimeNanos) {
+                        if (mExpandedDismissing || !isExpandedShowing()) return;
+                        if (mExpandedAnim != null) mExpandedAnim.cancel();
+                        mExpandedAnim = ValueAnimator.ofFloat(0f, 1f);
+                        mExpandedAnim.setDuration(dur);
+                        mExpandedAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+                        mExpandedAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator a) {
+                                float f = ((Float) a.getAnimatedValue()).floatValue();
+                                mExpandedScrim.setAlpha(f);
+                                mExpandedCard.setAlpha(f);
+                                float sc = 0.90f + 0.10f * f;
+                                mExpandedCard.setScaleX(sc);
+                                mExpandedCard.setScaleY(sc);
+                            }
+                        });
+                        mExpandedAnim.start();
+                    }
+                });
+                return true;
             }
         });
-        mExpandedAnim.start();
     }
 
     private void dismissExpanded(boolean animate) {
@@ -942,7 +1025,7 @@ public final class PixelVolumeController {
             try { mExpandedDialog.dismiss(); } catch (Throwable ignored) {}
             return;
         }
-        long dur = PixelVolumeMotion.scaledMs(mCtx, 180L);
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 200L);
         if (dur <= 0L) {
             mExpandedDismissing = false;
             try { mExpandedDialog.dismiss(); } catch (Throwable ignored) {}
@@ -1143,7 +1226,7 @@ public final class PixelVolumeController {
     }
 
     /** Thick full-width vertical rounded pill slider with bottom-anchored dark-ink stream icon. */
-    private final class VerticalVolumePillView extends View {
+    private final class VerticalVolumePillView extends View implements Choreographer.FrameCallback {
         private final Paint mTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -1154,10 +1237,12 @@ public final class PixelVolumeController {
         private int mVol = 7;
         private int mMax = 15;
         private float mVisualFrac = 0.5f;
+        private float mTargetFrac = 0.5f;
+        private long mLastFrameNs = 0L;
+        private boolean mTicking = false;
         private int mAccentColor = 0xFFD0BCFF;
         private int mOnAccentColor = 0xFF381E72;
         private Bitmap mBmp;
-        private ValueAnimator mAnim;
         private SliderListener mListener;
         private boolean mIsDragging = false;
 
@@ -1180,36 +1265,59 @@ public final class PixelVolumeController {
             invalidate();
         }
 
+        private void stopTick() {
+            if (mTicking) {
+                Choreographer.getInstance().removeFrameCallback(this);
+                mTicking = false;
+            }
+            mLastFrameNs = 0L;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopTick();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!mTicking) return;
+            float dt = (mLastFrameNs == 0L) ? 0.016f : (frameTimeNanos - mLastFrameNs) / 1e9f;
+            if (dt < 0.008f) dt = 0.008f;
+            if (dt > 0.045f) dt = 0.045f;
+            mLastFrameNs = frameTimeNanos;
+            float scale = PixelVolumeMotion.animScale(mCtx);
+            if (scale <= 0.001f || Math.abs(mTargetFrac - mVisualFrac) < 0.0015f) {
+                mVisualFrac = mTargetFrac;
+                stopTick();
+                invalidate();
+                return;
+            }
+            float k = 16f / Math.max(0.2f, scale);
+            float alpha = 1f - (float) Math.exp(-k * dt);
+            mVisualFrac += (mTargetFrac - mVisualFrac) * alpha;
+            invalidate();
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
         void setStreamData(int stream, int vol, int max, String iconKey, boolean animate) {
             mStream = stream;
             mMax = Math.max(1, max);
             mVol = Math.max(0, Math.min(mMax, vol));
             mBmp = PixelVolumeIcons.get(iconKey);
-            float target = mVol / (float) mMax;
-            if (!animate || mIsDragging) {
-                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
-                mVisualFrac = target;
+            mTargetFrac = mVol / (float) mMax;
+            float scale = PixelVolumeMotion.animScale(mCtx);
+            if (!animate || mIsDragging || scale <= 0.001f || Math.abs(mTargetFrac - mVisualFrac) < 0.0015f) {
+                stopTick();
+                mVisualFrac = mTargetFrac;
                 invalidate();
                 return;
             }
-            long dur = PixelVolumeMotion.scaledMs(mCtx, 150L);
-            if (dur <= 0L || Math.abs(target - mVisualFrac) < 0.002f) {
-                mVisualFrac = target;
-                invalidate();
-                return;
+            if (!mTicking) {
+                mTicking = true;
+                mLastFrameNs = 0L;
+                Choreographer.getInstance().postFrameCallback(this);
             }
-            if (mAnim != null) mAnim.cancel();
-            mAnim = ValueAnimator.ofFloat(mVisualFrac, target);
-            mAnim.setDuration(dur);
-            mAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
-            mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    mVisualFrac = ((Float) a.getAnimatedValue()).floatValue();
-                    invalidate();
-                }
-            });
-            mAnim.start();
         }
 
         @Override
@@ -1244,7 +1352,7 @@ public final class PixelVolumeController {
             if (h <= w) return false;
             if (act == MotionEvent.ACTION_DOWN) {
                 mIsDragging = true;
-                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                stopTick();
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 if (mListener != null) mListener.onDragStart();
                 updateFromY(ev.getY(), w, h);
@@ -1267,6 +1375,7 @@ public final class PixelVolumeController {
             float frac = (botY > topY) ? (botY - y) / (botY - topY) : 0f;
             frac = Math.max(0f, Math.min(1f, frac));
             mVisualFrac = frac;
+            mTargetFrac = frac;
             int step = Math.round(frac * mMax);
             if (step != mVol) {
                 mVol = step;
@@ -1277,7 +1386,7 @@ public final class PixelVolumeController {
     }
 
     /** Thick full-height horizontal M3 pill slider for the expanded 4-stream Volume Sheet. */
-    private final class HorizontalVolumePillView extends View {
+    private final class HorizontalVolumePillView extends View implements Choreographer.FrameCallback {
         private final Paint mTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
@@ -1288,10 +1397,12 @@ public final class PixelVolumeController {
         private int mVol = 7;
         private int mMax = 15;
         private float mVisualFrac = 0.5f;
+        private float mTargetFrac = 0.5f;
+        private long mLastFrameNs = 0L;
+        private boolean mTicking = false;
         private int mAccentColor = 0xFFD0BCFF;
         private int mOnAccentColor = 0xFF381E72;
         private Bitmap mBmp;
-        private ValueAnimator mAnim;
         private SliderListener mListener;
         private boolean mIsDragging = false;
 
@@ -1313,36 +1424,59 @@ public final class PixelVolumeController {
             invalidate();
         }
 
+        private void stopTick() {
+            if (mTicking) {
+                Choreographer.getInstance().removeFrameCallback(this);
+                mTicking = false;
+            }
+            mLastFrameNs = 0L;
+        }
+
+        @Override
+        protected void onDetachedFromWindow() {
+            stopTick();
+            super.onDetachedFromWindow();
+        }
+
+        @Override
+        public void doFrame(long frameTimeNanos) {
+            if (!mTicking) return;
+            float dt = (mLastFrameNs == 0L) ? 0.016f : (frameTimeNanos - mLastFrameNs) / 1e9f;
+            if (dt < 0.008f) dt = 0.008f;
+            if (dt > 0.045f) dt = 0.045f;
+            mLastFrameNs = frameTimeNanos;
+            float scale = PixelVolumeMotion.animScale(mCtx);
+            if (scale <= 0.001f || Math.abs(mTargetFrac - mVisualFrac) < 0.0015f) {
+                mVisualFrac = mTargetFrac;
+                stopTick();
+                invalidate();
+                return;
+            }
+            float k = 16f / Math.max(0.2f, scale);
+            float alpha = 1f - (float) Math.exp(-k * dt);
+            mVisualFrac += (mTargetFrac - mVisualFrac) * alpha;
+            invalidate();
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+
         void setStreamData(int stream, int vol, int max, String iconKey, boolean animate) {
             mStream = stream;
             mMax = Math.max(1, max);
             mVol = Math.max(0, Math.min(mMax, vol));
             mBmp = PixelVolumeIcons.get(iconKey);
-            float target = mVol / (float) mMax;
-            if (!animate || mIsDragging) {
-                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
-                mVisualFrac = target;
+            mTargetFrac = mVol / (float) mMax;
+            float scale = PixelVolumeMotion.animScale(mCtx);
+            if (!animate || mIsDragging || scale <= 0.001f || Math.abs(mTargetFrac - mVisualFrac) < 0.0015f) {
+                stopTick();
+                mVisualFrac = mTargetFrac;
                 invalidate();
                 return;
             }
-            long dur = PixelVolumeMotion.scaledMs(mCtx, 150L);
-            if (dur <= 0L || Math.abs(target - mVisualFrac) < 0.002f) {
-                mVisualFrac = target;
-                invalidate();
-                return;
+            if (!mTicking) {
+                mTicking = true;
+                mLastFrameNs = 0L;
+                Choreographer.getInstance().postFrameCallback(this);
             }
-            if (mAnim != null) mAnim.cancel();
-            mAnim = ValueAnimator.ofFloat(mVisualFrac, target);
-            mAnim.setDuration(dur);
-            mAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
-            mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
-                @Override
-                public void onAnimationUpdate(ValueAnimator a) {
-                    mVisualFrac = ((Float) a.getAnimatedValue()).floatValue();
-                    invalidate();
-                }
-            });
-            mAnim.start();
         }
 
         @Override
@@ -1377,7 +1511,7 @@ public final class PixelVolumeController {
             if (w <= h) return false;
             if (act == MotionEvent.ACTION_DOWN) {
                 mIsDragging = true;
-                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                stopTick();
                 if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                 if (mListener != null) mListener.onDragStart();
                 updateFromX(ev.getX(), w, h);
@@ -1400,6 +1534,7 @@ public final class PixelVolumeController {
             float frac = (maxX > minX) ? (x - minX) / (maxX - minX) : 0f;
             frac = Math.max(0f, Math.min(1f, frac));
             mVisualFrac = frac;
+            mTargetFrac = frac;
             int step = Math.round(frac * mMax);
             if (step != mVol) {
                 mVol = step;

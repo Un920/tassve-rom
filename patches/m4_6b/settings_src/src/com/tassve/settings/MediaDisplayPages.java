@@ -90,6 +90,36 @@ final class MediaDisplayPages {
         sLp.bottomMargin = 10;
         content.addView(seg, sLp);
 
+        // 1b. Default volume control (Ring vs Media)
+        M3Ui.addSectionHeader(act, content, "Default volume control", act.mStore.accent, act.mBold);
+        final int curDefMedia = SettingsStore.getInt(act.getContentResolver(), "tassve_volume_default_media", 0) != 0 ? 1 : 0;
+        final String[] defLbls = { "Ring", "Media" };
+        final TextView[] defBtns = new TextView[2];
+        LinearLayout defSeg = new LinearLayout(act);
+        defSeg.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 2; i++) {
+            final int idx = i;
+            defBtns[i] = M3Ui.makePillBtn(act, defLbls[i], curDefMedia == idx,
+                    act.mStore.accent, act.mStore.accentOn, act.mBold, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            act.mStore.putSysInt("tassve_volume_default_media", idx);
+                            for (int j = 0; j < 2; j++) {
+                                boolean on = (j == idx);
+                                defBtns[j].setBackground(M3Ui.pillBg(
+                                        on ? act.mStore.accent : M3Ui.PILL,
+                                        on ? M3Ui.mix(act.mStore.accent, M3Ui.INK, 0.2f) : M3Ui.CARD_PRESS, 14f));
+                                defBtns[j].setTextColor(on ? act.mStore.accentOn : M3Ui.INK);
+                            }
+                        }
+                    });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, 28, 1f);
+            if (i == 0) lp.rightMargin = 4;
+            defSeg.addView(defBtns[i], lp);
+        }
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28);
+        dLp.bottomMargin = 10;
+        content.addView(defSeg, dLp);
+
         // 2. Thick M3 full-height volume pill sliders
         M3Ui.addSectionHeader(act, content, "Volumes", act.mStore.accent, act.mBold);
         LinearLayout volCard = (LinearLayout) M3Ui.makeCustomCard(act, 12, 10, M3Ui.R_OUTER);

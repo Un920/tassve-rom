@@ -21,11 +21,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.util.TypedValue;
+import android.view.Choreographer;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.WindowManagerPolicy;
@@ -438,35 +440,58 @@ public final class PixelPowerMenu {
         mDismissing = false;
         mShowing = true;
 
-        long dur = PixelPowerMotion.scaledMs(mCtx, 230L);
+        final long dur = PixelPowerMotion.scaledMs(mCtx, 320L);
         if (dur <= 0L) {
             mBackdrop.setAlpha(1f);
             mCenterHost.setAlpha(1f);
             mCenterHost.setScaleX(1f);
             mCenterHost.setScaleY(1f);
+            mCenterHost.setTranslationY(0f);
             if (!mDialog.isShowing()) mDialog.show();
             return;
         }
         mBackdrop.setAlpha(0f);
         mCenterHost.setAlpha(0f);
-        mCenterHost.setScaleX(0.90f);
-        mCenterHost.setScaleY(0.90f);
+        mCenterHost.setScaleX(0.86f);
+        mCenterHost.setScaleY(0.86f);
+        mCenterHost.setTranslationY(dpf(16f));
         if (!mDialog.isShowing()) mDialog.show();
-        mAnim = ValueAnimator.ofFloat(0f, 1f);
-        mAnim.setDuration(dur);
-        mAnim.setInterpolator(PixelPowerMotion.emphasizedDecel());
-        mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+        mCenterHost.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
             @Override
-            public void onAnimationUpdate(ValueAnimator a) {
-                float f = ((Float) a.getAnimatedValue()).floatValue();
-                mBackdrop.setAlpha(f);
-                mCenterHost.setAlpha(f);
-                float sc = 0.90f + 0.10f * f;
-                mCenterHost.setScaleX(sc);
-                mCenterHost.setScaleY(sc);
+            public boolean onPreDraw() {
+                ViewTreeObserver cur = mCenterHost.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                int w = mCenterHost.getWidth(), h = mCenterHost.getHeight();
+                if (w > 0 && h > 0) {
+                    mCenterHost.setPivotX(w / 2f);
+                    mCenterHost.setPivotY(h / 2f);
+                }
+                Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                    @Override
+                    public void doFrame(long frameTimeNanos) {
+                        if (mDismissing || mDialog == null || !mDialog.isShowing()) return;
+                        if (mAnim != null) mAnim.cancel();
+                        mAnim = ValueAnimator.ofFloat(0f, 1f);
+                        mAnim.setDuration(dur);
+                        mAnim.setInterpolator(PixelPowerMotion.emphasizedDecel());
+                        mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator a) {
+                                float f = ((Float) a.getAnimatedValue()).floatValue();
+                                mBackdrop.setAlpha(f);
+                                mCenterHost.setAlpha(f);
+                                float sc = 0.86f + 0.14f * f;
+                                mCenterHost.setScaleX(sc);
+                                mCenterHost.setScaleY(sc);
+                                mCenterHost.setTranslationY(dpf(16f) * (1f - f));
+                            }
+                        });
+                        mAnim.start();
+                    }
+                });
+                return true;
             }
         });
-        mAnim.start();
     }
 
     private void dismiss(boolean animate) {
@@ -480,13 +505,18 @@ public final class PixelPowerMenu {
             try { mDialog.dismiss(); } catch (Throwable ignored) {}
             return;
         }
-        long dur = PixelPowerMotion.scaledMs(mCtx, 170L);
+        long dur = PixelPowerMotion.scaledMs(mCtx, 220L);
         if (dur <= 0L) {
             mDismissing = false;
             try { mDialog.dismiss(); } catch (Throwable ignored) {}
             return;
         }
         mDismissing = true;
+        int hw = mCenterHost.getWidth(), hh = mCenterHost.getHeight();
+        if (hw > 0 && hh > 0) {
+            mCenterHost.setPivotX(hw / 2f);
+            mCenterHost.setPivotY(hh / 2f);
+        }
         mAnim = ValueAnimator.ofFloat(0f, 1f);
         mAnim.setDuration(dur);
         mAnim.setInterpolator(PixelPowerMotion.emphasizedAccel());
@@ -496,9 +526,10 @@ public final class PixelPowerMenu {
                 float f = ((Float) a.getAnimatedValue()).floatValue();
                 mBackdrop.setAlpha(1f - f);
                 mCenterHost.setAlpha(1f - f);
-                float sc = 1f - 0.08f * f;
+                float sc = 1f - 0.12f * f;
                 mCenterHost.setScaleX(sc);
                 mCenterHost.setScaleY(sc);
+                mCenterHost.setTranslationY(dpf(12f) * f);
             }
         });
         mAnim.addListener(new AnimatorListenerAdapter() {
@@ -528,40 +559,59 @@ public final class PixelPowerMenu {
 
         mGridView.setVisibility(View.GONE);
         mConfirmView.setVisibility(View.VISIBLE);
-        long dur = PixelPowerMotion.scaledMs(mCtx, 180L);
-        if (dur > 0L) {
-            mConfirmView.setAlpha(0f);
-            mConfirmView.setScaleX(0.93f);
-            mConfirmView.setScaleY(0.93f);
-            mConfirmView.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setDuration(dur)
-                    .setInterpolator(PixelPowerMotion.emphasizedDecel())
-                    .start();
-        } else {
-            mConfirmView.setAlpha(1f);
-            mConfirmView.setScaleX(1f);
-            mConfirmView.setScaleY(1f);
-        }
+        animateCardReveal(mConfirmView, 240L);
     }
 
     private void hideConfirmCard() {
         mPendingConfirm = null;
         mConfirmView.setVisibility(View.GONE);
         mGridView.setVisibility(View.VISIBLE);
-        long dur = PixelPowerMotion.scaledMs(mCtx, 160L);
-        if (dur > 0L) {
-            mGridView.setAlpha(0f);
-            mGridView.setScaleX(0.94f);
-            mGridView.setScaleY(0.94f);
-            mGridView.animate().alpha(1f).scaleX(1f).scaleY(1f)
-                    .setDuration(dur)
-                    .setInterpolator(PixelPowerMotion.emphasizedDecel())
-                    .start();
-        } else {
-            mGridView.setAlpha(1f);
-            mGridView.setScaleX(1f);
-            mGridView.setScaleY(1f);
+        animateCardReveal(mGridView, 240L);
+    }
+
+    private void animateCardReveal(final View target, long baseMs) {
+        final long dur = PixelPowerMotion.scaledMs(mCtx, baseMs);
+        if (dur <= 0L) {
+            target.setAlpha(1f);
+            target.setScaleX(1f);
+            target.setScaleY(1f);
+            return;
         }
+        target.setAlpha(0f);
+        target.setScaleX(0.90f);
+        target.setScaleY(0.90f);
+        target.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+            @Override
+            public boolean onPreDraw() {
+                ViewTreeObserver cur = target.getViewTreeObserver();
+                if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                int w = target.getWidth(), h = target.getHeight();
+                if (w > 0 && h > 0) {
+                    target.setPivotX(w / 2f);
+                    target.setPivotY(h / 2f);
+                }
+                Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                    @Override
+                    public void doFrame(long frameTimeNanos) {
+                        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+                        va.setDuration(dur);
+                        va.setInterpolator(PixelPowerMotion.emphasizedDecel());
+                        va.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                            @Override
+                            public void onAnimationUpdate(ValueAnimator a) {
+                                float f = ((Float) a.getAnimatedValue()).floatValue();
+                                target.setAlpha(f);
+                                float sc = 0.90f + 0.10f * f;
+                                target.setScaleX(sc);
+                                target.setScaleY(sc);
+                            }
+                        });
+                        va.start();
+                    }
+                });
+                return true;
+            }
+        });
     }
 
     private void launchEmergencyDialer() {
