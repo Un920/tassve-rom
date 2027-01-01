@@ -133,8 +133,7 @@ final class LocationA11yPages {
                 if ("com.android.settings".equals(pi.packageName)) continue;
                 String lbl = pi.packageName;
                 try { lbl = pm.getApplicationLabel(pi.applicationInfo).toString(); } catch (Throwable ignored) {}
-                android.graphics.drawable.Drawable appIcon = null;
-                try { appIcon = pm.getApplicationIcon(pi.applicationInfo); } catch (Throwable ignored) {}
+                android.graphics.drawable.Drawable appIcon = AppIconHelper.loadIcon(act, pm, pi.applicationInfo, lbl, act.mStore);
 
                 LinearLayout row = new LinearLayout(act);
                 row.setOrientation(LinearLayout.HORIZONTAL);

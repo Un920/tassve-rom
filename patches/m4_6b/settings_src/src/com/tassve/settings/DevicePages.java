@@ -61,8 +61,9 @@ final class DevicePages {
     static boolean sShowAllApps = false;
     static String sAppFilter = "";
     private static List<AppRow> sCachedApps;
+    private static String sCachedAppsThemeKey = "";
 
-    static void clearAppCache() { sCachedApps = null; }
+    static void clearAppCache() { sCachedApps = null; sCachedAppsThemeKey = ""; }
 
     static void renderApps(final SettingsActivity act, final LinearLayout content) {
         // User / All segmented pill
@@ -130,7 +131,8 @@ final class DevicePages {
             @Override public void afterTextChanged(Editable s) {}
         });
 
-        if (sCachedApps != null) {
+        final String themeKey = AppIconHelper.themeKey(act.mStore);
+        if (sCachedApps != null && themeKey.equals(sCachedAppsThemeKey)) {
             populateAppList(act, listHost, sCachedApps);
             return;
         }
@@ -139,6 +141,7 @@ final class DevicePages {
             @Override public void run() {
                 final List<AppRow> loaded = loadInstalledApps(act);
                 sCachedApps = loaded;
+                sCachedAppsThemeKey = themeKey;
                 UI.post(new Runnable() {
                     @Override public void run() {
                         if (act.isFinishing() || act.mPage != SearchIndex.PAGE_APPS) return;
@@ -160,8 +163,7 @@ final class DevicePages {
             try { label = pm.getApplicationLabel(ai).toString(); } catch (Throwable ignored) {}
             long sz = 0L;
             try { File f = new File(ai.sourceDir); if (f.exists()) sz = f.length(); } catch (Throwable ignored) {}
-            Drawable ic = null;
-            try { ic = pm.getApplicationIcon(ai); } catch (Throwable ignored) {}
+            Drawable ic = AppIconHelper.loadIcon(act, pm, ai, label, act.mStore);
             out.add(new AppRow(ai.packageName, label, isSys, sz, ic));
         }
         Collections.sort(out, new Comparator<AppRow>() {
@@ -254,7 +256,9 @@ final class DevicePages {
         LinearLayout hero = (LinearLayout) M3Ui.makeCustomCard(act, 12, 12, M3Ui.R_OUTER);
         hero.setGravity(Gravity.CENTER_HORIZONTAL);
         ImageView ic = new ImageView(act);
-        try { ic.setImageDrawable(pm.getApplicationIcon(ai)); } catch (Throwable ignored) { ic.setImageResource(R.drawable.ic_apps); }
+        Drawable heroIc = AppIconHelper.loadIcon(act, pm, ai, label, act.mStore);
+        if (heroIc != null) ic.setImageDrawable(heroIc);
+        else ic.setImageResource(R.drawable.ic_apps);
         hero.addView(ic, new LinearLayout.LayoutParams(36, 36));
         TextView nm = new TextView(act);
         nm.setText(label);

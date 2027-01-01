@@ -150,6 +150,9 @@ public final class PixelRecentsView extends FrameLayout {
 
     private int mAccentColor = 0xFFD0BCFF;
     private int mAccentOnColor = 0xFF381E72;
+    private boolean mThemedIcons = false;
+    private String mIconShape = "squircle";
+    private String mIconThemeKey = "";
     private boolean mHasAnimatedOpen = false;
     private ValueAnimator mOpenAnim;
     private boolean mPendingRetry = false;
@@ -180,7 +183,7 @@ public final class PixelRecentsView extends FrameLayout {
 
     private static final class AppMeta {
         final String label;
-        final Drawable icon;
+        Drawable icon;
 
         AppMeta(String label, Drawable icon) {
             this.label = label;
@@ -195,7 +198,7 @@ public final class PixelRecentsView extends FrameLayout {
         final String componentKey;
         final Intent intent;
         final String label;
-        final Drawable icon;
+        Drawable icon;
         Bitmap thumb;
 
         TaskItem(int taskId, int persistentId, String packageName, String componentKey,
@@ -525,7 +528,7 @@ public final class PixelRecentsView extends FrameLayout {
                         mActivity.finish();
                     }
                 } else if (ACTION_THEME.equals(action)) {
-                    loadThemeColors();
+                    loadThemeColors(intent);
                     updateThemeVisuals();
                 } else if (Intent.ACTION_WALLPAPER_CHANGED.equals(action)) {
                     applyWallpaperBackground(true);
@@ -562,8 +565,46 @@ public final class PixelRecentsView extends FrameLayout {
     // -------------------------------------------------------------------------
 
     private void loadThemeColors() {
+        loadThemeColors(null);
+    }
+
+    private void loadThemeColors(Intent extra) {
         mAccentColor = readColor("tassve_accent_color", 0xFFD0BCFF);
         mAccentOnColor = readColor("tassve_accent_on_color", 0xFF381E72);
+        int themed = 0;
+        try {
+            themed = Settings.System.getInt(mCtx.getContentResolver(), "tassve_themed_icons", 0);
+        } catch (Throwable ignored) {}
+        String shape = null;
+        try {
+            shape = Settings.System.getString(mCtx.getContentResolver(), "tassve_icon_shape");
+        } catch (Throwable ignored) {}
+        if (extra != null) {
+            if (extra.hasExtra("themed_icons")) themed = extra.getIntExtra("themed_icons", themed);
+            if (extra.hasExtra("icon_shape")) shape = extra.getStringExtra("icon_shape");
+        }
+        mThemedIcons = (themed != 0);
+        mIconShape = (shape != null && shape.length() > 0) ? shape : "squircle";
+        String nextKey = mIconShape + "|" + (mThemedIcons ? 1 : 0) + "|" + mAccentColor;
+        if (!nextKey.equals(mIconThemeKey)) {
+            mIconThemeKey = nextKey;
+            sMetaCache.clear();
+            refreshCardIcons();
+        }
+    }
+
+    private void refreshCardIcons() {
+        if (mCardViews.isEmpty()) return;
+        PackageManager pm = mCtx.getPackageManager();
+        for (int i = 0; i < mCardViews.size(); i++) {
+            CardView cv = mCardViews.get(i);
+            AppMeta meta = getAppMeta(pm, cv.item.intent, cv.item.componentKey);
+            if (meta != null && meta.icon != null) {
+                cv.item.icon = meta.icon;
+                cv.iconView.setImageDrawable(meta.icon);
+                cv.preview.setAppIcon(meta.icon);
+            }
+        }
     }
 
     private int readColor(String key, int fallback) {
@@ -926,11 +967,15 @@ public final class PixelRecentsView extends FrameLayout {
             if (ri == null || ri.activityInfo == null) return null;
             CharSequence cs = ri.activityInfo.loadLabel(pm);
             if (cs == null || cs.length() == 0) return null;
-            Drawable icon = null;
+            Drawable rawIcon = null;
             try {
-                icon = ri.activityInfo.loadIcon(pm);
+                rawIcon = ri.activityInfo.loadIcon(pm);
             } catch (Throwable ignored) {
             }
+            Drawable icon = TassveIconHelper.renderIcon(
+                    mCtx, pm,
+                    ri.activityInfo.packageName, ri.activityInfo.name, cs.toString(),
+                    rawIcon, 36, mAccentColor, mIconShape, mThemedIcons);
             AppMeta meta = new AppMeta(cs.toString(), icon);
             sMetaCache.put(cmpKey, meta);
             return meta;
@@ -1548,7 +1593,7 @@ public final class PixelRecentsView extends FrameLayout {
         private final Paint mBorderPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Matrix mMatrix = new Matrix();
         private final RectF mDst = new RectF();
-        private final Drawable mAppIcon;
+        private Drawable mAppIcon;
         private final float mRadius;
 
         private Bitmap mBitmap;
@@ -1575,6 +1620,11 @@ public final class PixelRecentsView extends FrameLayout {
         void setAccentColor(int accent) {
             mAccent = accent;
             updateHaloColor();
+            invalidate();
+        }
+
+        void setAppIcon(Drawable icon) {
+            mAppIcon = icon;
             invalidate();
         }
 
@@ -1675,6 +1725,7 @@ public final class PixelRecentsView extends FrameLayout {
     private final class CardView extends LinearLayout {
         final TaskItem item;
         final LinearLayout header;
+        final ImageView iconView;
         final ImageView closeBtn;
         final CardPreviewView preview;
 
@@ -1697,12 +1748,12 @@ public final class PixelRecentsView extends FrameLayout {
                 }
             });
 
-            ImageView icon = new ImageView(ctx);
-            if (item.icon != null) icon.setImageDrawable(item.icon);
-            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            iconView = new ImageView(ctx);
+            if (item.icon != null) iconView.setImageDrawable(item.icon);
+            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
             LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(dp(22), dp(22));
             iLp.rightMargin = dp(8);
-            header.addView(icon, iLp);
+            header.addView(iconView, iLp);
 
             TextView label = new TextView(ctx);
             label.setText(item.label);
