@@ -29,6 +29,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -820,9 +821,9 @@ final class MediaDisplayPages {
                     preview.refresh(-1);
                 }
             });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, 22, 1f);
-            dlp.setMargins(2, 0, 2, 0);
-            swRow.addView(dot, dlp);
+            FrameLayout cell = new FrameLayout(act);
+            cell.addView(dot, new FrameLayout.LayoutParams(22, 22, Gravity.CENTER));
+            swRow.addView(cell, new LinearLayout.LayoutParams(0, 24, 1f));
         }
         paintSwatches.run();
         LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 24);
@@ -988,9 +989,9 @@ final class MediaDisplayPages {
                     act.renderKeepScroll();
                 }
             });
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, 22, 1f);
-            dlp.setMargins(2, 0, 2, 0);
-            swRow.addView(dot, dlp);
+            FrameLayout cell = new FrameLayout(act);
+            cell.addView(dot, new FrameLayout.LayoutParams(22, 22, Gravity.CENTER));
+            swRow.addView(cell, new LinearLayout.LayoutParams(0, 24, 1f));
         }
         accCard.addView(swRow, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 24));
 
