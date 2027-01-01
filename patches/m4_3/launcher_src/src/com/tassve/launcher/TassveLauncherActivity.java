@@ -1235,6 +1235,7 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
             Intent pick = new Intent(Intent.ACTION_PICK,
                     android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
             pick.setType("image/*");
+            pick.setComponent(new ComponentName("com.tassve.gallery", "com.tassve.gallery.GalleryActivity"));
             startActivityForResult(pick, REQ_PICK_GALLERY);
         } catch (Exception e) {
             try {

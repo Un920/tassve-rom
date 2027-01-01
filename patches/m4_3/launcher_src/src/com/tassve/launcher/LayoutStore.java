@@ -253,7 +253,7 @@ final class LayoutStore {
 
         AppItem[] page0Prefs = {
                 byPkg.get("com.tassve.files"),
-                byPkg.get("com.android.gallery"),
+                byPkg.get("com.tassve.gallery") != null ? byPkg.get("com.tassve.gallery") : byPkg.get("com.android.gallery"),
                 byPkg.get("com.tassve.clock"),
                 byPkg.get("com.tassve.calculator"),
                 byPkg.get("com.android.soundrecorder"),

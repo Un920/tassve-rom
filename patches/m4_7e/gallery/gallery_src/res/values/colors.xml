@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="surface_window">#FF121116</color>
+    <color name="surface_viewer">#FF000000</color>
+    <color name="surface_card">#FF1D1B24</color>
+    <color name="surface_pill">#FF2B2933</color>
+    <color name="outline_divider">#FF3A3746</color>
+    <color name="ink_primary">#FFF4EFF4</color>
+    <color name="ink_secondary">#FFB5B0C0</color>
+    <color name="ink_hint">#FF847F90</color>
+    <color name="accent_primary">#FFD0BCFF</color>
+    <color name="accent_on_primary">#FF381E72</color>
+</resources>

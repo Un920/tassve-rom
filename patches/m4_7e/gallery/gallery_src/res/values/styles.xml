@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="TassveTheme" parent="@android:style/Theme.Holo.NoActionBar">
+        <item name="android:windowBackground">@color/surface_window</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:colorBackground">#FF121116</item>
+    </style>
+    <style name="TassveViewerTheme" parent="@android:style/Theme.Holo.NoActionBar">
+        <item name="android:windowBackground">@color/surface_viewer</item>
+        <item name="android:windowTranslucentStatus">true</item>
+        <item name="android:colorBackground">#FF000000</item>
+    </style>
+</resources>

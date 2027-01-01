@@ -77,7 +77,8 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **SystemUI** (`SystemUI.apk`) | `2,186,407 B` (`2.09 MB`) | **`1,242,224 B` (`1.18 MB`)** | **`-43.2%`** | 2-stage wide-pill shade + OLED dark |
 | **Keyguard** (`Keyguard.apk`) | `1,414,727 B` (`1.35 MB`) | **`1,401,729 B` (`1.34 MB`)** | `-0.9%` | Pixel Lockscreen overlay |
 | **Dialer / Contacts / Mms (fallback)** | `4.03 MB` combined | `4.08 MB` kept internal | — | Hidden in launcher; `TeleService` intact |
-| **Gallery** (`Gallery.apk`) | `651,968 B` (`636.7 KB`) | **`645,043 B` (`629.9 KB`)** | `-1.1%` | Dark surfaces, `android.media` preserved |
+| **Gallery** (`Gallery.apk`) | `651,968 B` (`636.7 KB`) | **`645,043 B` (`629.9 KB`)** | `-1.1%` | Kept internal (`android.media`); UI disabled for `TassVEGallery` |
+| **Gallery** (`TassVEGallery`, M4.7E) | — | **`110,200 B` (`107.6 KB`)** | `+107.6 KB` | Pure M3 rebuild + editor + VideoView, `7.3 MB` PSS (`m4_7e_pixel_gallery`: `67.57 MB` idle ActiveUsed, `91.96 MB` Total PSS, `0` crashes) |
 | **Keyboard** (`LatinIME.apk`) | `12,621,985 B` (`12.04 MB`) | **`12,606,673 B` (`12.02 MB`)** | `-0.1%` | Flat dark skin, 252 dicts byte-identical |
 | **Framework** (`framework-res.apk`) | `11,041,175 B` (`10.53 MB`) | **`11,021,724 B` (`10.51 MB`)** | `-0.2%` | 110 compiled `npTc` + 12 Pixel anim XMLs |
 | **Browser** (`Browser.apk`) | `2,352,942 B` (`2.24 MB`) | *Removed* | **`-100%`** | Removed cleanly in M4.6B |

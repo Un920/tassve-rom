@@ -49,6 +49,7 @@ public final class WallpaperPickerActivity extends Activity {
                     Intent pick = new Intent(Intent.ACTION_PICK,
                             android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI);
                     pick.setType("image/*");
+                    pick.setComponent(new ComponentName("com.tassve.gallery", "com.tassve.gallery.GalleryActivity"));
                     startActivityForResult(pick, REQ_PICK_FILES);
                 } catch (Exception e) {
                     try {

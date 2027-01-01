@@ -18,7 +18,7 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E** (Pixel File Picker + Volume Controller & Power Menu), **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, **fix(recents)**, **fix(calc)**, **fix(calendar)**, **fix(ui)**, **fix(ui2)**, **fix(notif)**, **fix(switch)**, **fix(lockscreen)**, and **feat(lockscreen)** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Rollback for Volume/Power: `.\patches\m4_7e\rollback_m4_7e_volume_power.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0, M4.1, M4.2, M4.3, M4.4, M4.5, M4.6A, M4.6B, M4.7A, M4.7B, M4.7C, M4.7C-2, **M4.7D**, **M4.7D-2**, **M4.7D-3**, **M4.7E** (Pixel File Picker, Volume Controller & Power Menu, **Pixel Gallery `TassVEGallery`**), **M4.7F**, **M4.7G**, **M4.7H**, **M4.7I**, **M4.7J**, **fix(recents)**, **fix(calc)**, **fix(calendar)**, **fix(ui)**, **fix(ui2)**, **fix(notif)**, **fix(switch)**, **fix(lockscreen)**, and **feat(lockscreen)** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md)). Rollbacks: `.\patches\m4_7e\rollback_m4_7e.ps1`, `rollback_m4_7e_volume_power.ps1`, `rollback_m4_7e_gallery.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
