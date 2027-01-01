@@ -1,9 +1,21 @@
 package com.tassve.settings;
 
+import android.app.WallpaperManager;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.media.AudioManager;
 import android.media.Ringtone;
@@ -17,9 +29,11 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -367,76 +381,566 @@ final class MediaDisplayPages {
         return (ms / 1000) + " seconds";
     }
 
-    static void renderLockscreen(final SettingsActivity act, LinearLayout content) {
-        final String[] lcIds = { "stacked", "bold", "minimal" };
-        final String[] lcLbls = { "Stacked", "Bold", "Minimal" };
-        String curLbl = "Stacked";
-        for (int i = 0; i < lcIds.length; i++) if (lcIds[i].equals(act.mStore.lockClock)) curLbl = lcLbls[i];
+    private static int resolveLockClockColor(SettingsStore store) {
+        String c = store.lockClockColor;
+        if (c == null || c.length() == 0 || "accent".equalsIgnoreCase(c)) return store.accent;
+        try {
+            return Color.parseColor(c.startsWith("#") ? c : ("#" + c));
+        } catch (Throwable ignored) {
+            return store.accent;
+        }
+    }
 
-        M3Ui.Group g = new M3Ui.Group(act);
-        final View lcRow = M3Ui.makeRow(act, "Clock style", curLbl,
-                R.drawable.ic_clock, 0xFF89DCEB, act.mBold, act.mNorm, true, null);
-        lcRow.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                int sel = 0;
-                for (int i = 0; i < lcIds.length; i++) if (lcIds[i].equals(act.mStore.lockClock)) sel = i;
-                M3Dialog.showSingleChoice(act, "Lockscreen clock style", lcLbls, sel, act.mStore.accent,
-                        new M3Dialog.OnIndex() {
-                            @Override public void onSelect(int w) {
-                                act.mStore.setStr(SettingsStore.KEY_LOCK_CLOCK, lcIds[w]);
-                                ((TextView) lcRow.getTag()).setText(lcLbls[w]);
+    private static Bitmap loadLockPreviewBitmap(Context ctx, SettingsStore store) {
+        if ("bundled".equals(store.lockWpMode) && store.lockWpValue.length() > 0) {
+            try {
+                Context lc = ctx.createPackageContext("com.tassve.launcher", 0);
+                int id = lc.getResources().getIdentifier(store.lockWpValue, "drawable", "com.tassve.launcher");
+                if (id != 0) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inSampleSize = 2;
+                    o.inPreferredConfig = Bitmap.Config.RGB_565;
+                    return BitmapFactory.decodeResource(lc.getResources(), id, o);
+                }
+            } catch (Throwable ignored) {}
+        } else if ("custom".equals(store.lockWpMode) && store.lockWpValue.length() > 0) {
+            InputStream is = null;
+            try {
+                is = ctx.getContentResolver().openInputStream(Uri.parse(store.lockWpValue));
+                if (is != null) {
+                    BitmapFactory.Options o = new BitmapFactory.Options();
+                    o.inSampleSize = 2;
+                    o.inPreferredConfig = Bitmap.Config.RGB_565;
+                    return BitmapFactory.decodeStream(is, null, o);
+                }
+            } catch (Throwable ignored) {}
+            finally { if (is != null) try { is.close(); } catch (Throwable ignored) {} }
+        }
+        try {
+            Drawable d = WallpaperManager.getInstance(ctx).getDrawable();
+            if (d instanceof BitmapDrawable) {
+                Bitmap b = ((BitmapDrawable) d).getBitmap();
+                if (b != null && !b.isRecycled()) return b;
+            }
+        } catch (Throwable ignored) {}
+        return null;
+    }
+
+    private static String lockWpLabel(SettingsStore store) {
+        if ("bundled".equals(store.lockWpMode)) {
+            if ("wp_pixel_blue".equals(store.lockWpValue)) return "Pixel Blue";
+            if ("wp_midnight_slate".equals(store.lockWpValue)) return "Slate";
+            if ("wp_aurora_mint".equals(store.lockWpValue)) return "Aurora";
+            if ("wp_obsidian_rose".equals(store.lockWpValue)) return "Obsidian";
+            if ("wp_pixel_lavender".equals(store.lockWpValue)) return "Lavender";
+            return "Separate";
+        }
+        if ("custom".equals(store.lockWpMode)) return "Custom photo";
+        return "Same as home";
+    }
+
+    private static String clockStyleLabel(String id) {
+        if ("bold".equals(id)) return "Bold";
+        if ("minimal".equals(id)) return "Minimal";
+        if ("analog".equals(id)) return "Analog";
+        if ("outline".equals(id)) return "Outline";
+        return "Stacked";
+    }
+
+    private static void drawMiniClock(Canvas c, String style, float cx, float cy, float scale,
+                                      int color, Typeface bold, Paint p, Path path) {
+        p.setTextAlign(Paint.Align.CENTER);
+        if ("analog".equals(style)) {
+            float outerR = 19f * scale;
+            float baseR = outerR * 0.885f, amp = outerR * 0.115f;
+            path.reset();
+            for (int i = 0; i <= 72; i++) {
+                double th = (2.0 * Math.PI * i) / 72.0;
+                double wave = 0.5 + 0.5 * Math.cos(12.0 * th);
+                double r = baseR + amp * Math.sqrt(wave);
+                float px = cx + (float) (Math.cos(th) * r);
+                float py = cy + (float) (Math.sin(th) * r);
+                if (i == 0) path.moveTo(px, py);
+                else path.lineTo(px, py);
+            }
+            path.close();
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(0xD8201D2A);
+            c.drawPath(path, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeWidth(Math.max(2f, 3.2f * scale));
+            p.setColor(color);
+            c.drawLine(cx, cy, cx - 6f * scale, cy - 4f * scale, p);
+            p.setStrokeWidth(Math.max(1.5f, 2.3f * scale));
+            p.setColor(0xFFF4EFF4);
+            c.drawLine(cx, cy, cx + 8f * scale, cy - 8f * scale, p);
+            p.setStyle(Paint.Style.FILL);
+        } else if ("outline".equals(style)) {
+            p.setTypeface(bold);
+            p.setTextSize(17f * scale);
+            p.setStyle(Paint.Style.FILL);
+            p.setColor((color & 0x00FFFFFF) | 0x26000000);
+            c.drawText("10:09", cx, cy + 5.5f * scale, p);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(Math.max(1.0f, 1.3f * scale));
+            p.setColor(color);
+            c.drawText("10:09", cx, cy + 5.5f * scale, p);
+            p.setStyle(Paint.Style.FILL);
+        } else if ("bold".equals(style)) {
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(bold);
+            p.setTextSize(17f * scale);
+            p.setColor(color);
+            c.drawText("10:09", cx, cy + 5.5f * scale, p);
+        } else if ("minimal".equals(style)) {
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(bold);
+            p.setTextSize(12.5f * scale);
+            p.setColor(color);
+            c.drawText("10:09", cx, cy + 4f * scale, p);
+        } else {
+            p.setStyle(Paint.Style.FILL);
+            p.setTypeface(bold);
+            p.setTextSize(18f * scale);
+            p.setColor(color);
+            c.drawText("10", cx, cy - 1.5f * scale, p);
+            p.setColor(0xFFF4EFF4);
+            c.drawText("09", cx, cy + 13.5f * scale, p);
+        }
+    }
+
+    private static final class LockPreviewCard extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Path mPath = new Path();
+        private final RectF mRect = new RectF();
+        private final Typeface mBold = Typeface.create("sans-serif", Typeface.BOLD);
+        private final Typeface mNorm = Typeface.create("sans-serif", Typeface.NORMAL);
+        private SettingsStore mStore;
+        private Bitmap mWp;
+        private int mTintOverride = -1;
+        private boolean mOwnWp = false;
+
+        LockPreviewCard(Context ctx, SettingsStore store) {
+            super(ctx);
+            mStore = store;
+            reloadWp();
+        }
+
+        void reloadWp() {
+            if (mOwnWp && mWp != null && !mWp.isRecycled()) mWp.recycle();
+            mWp = loadLockPreviewBitmap(getContext(), mStore);
+            mOwnWp = ("bundled".equals(mStore.lockWpMode) || "custom".equals(mStore.lockWpMode)) && mWp != null;
+            invalidate();
+        }
+
+        void refresh(int tintOverride) {
+            mTintOverride = tintOverride;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            mRect.set(0.5f, 0.5f, w - 0.5f, h - 0.5f);
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(M3Ui.mix(M3Ui.CARD, mStore.accent, 0.14f));
+            c.drawRoundRect(mRect, 14f, 14f, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(1f);
+            mPaint.setColor(M3Ui.mix(M3Ui.OUTLINE, mStore.accent, 0.35f));
+            c.drawRoundRect(mRect, 14f, 14f, mPaint);
+
+            // Portrait mini phone preview on left
+            float pw = 74f, ph = 102f;
+            float px = 12f, py = (h - ph) * 0.5f;
+            mRect.set(px, py, px + pw, py + ph);
+            mPath.reset();
+            mPath.addRoundRect(mRect, 12f, 12f, Path.Direction.CW);
+            c.save();
+            c.clipPath(mPath);
+            if (mWp != null && !mWp.isRecycled()) {
+                int sw = mWp.getWidth(), sh = mWp.getHeight();
+                float ta = pw / ph, sa = (float) sw / sh;
+                Rect sr = sa > ta
+                        ? new Rect((sw - Math.round(sh * ta)) / 2, 0, (sw + Math.round(sh * ta)) / 2, sh)
+                        : new Rect(0, (sh - Math.round(sw / ta)) / 2, sw, (sh + Math.round(sw / ta)) / 2);
+                c.drawBitmap(mWp, sr, mRect, mPaint);
+            } else {
+                mPaint.setStyle(Paint.Style.FILL);
+                mPaint.setColor(0xFF231E30);
+                c.drawRect(mRect, mPaint);
+            }
+
+            int tintPct = mTintOverride >= 0 ? mTintOverride : mStore.lockTint;
+            if (tintPct > 0) c.drawColor(Math.round(tintPct * 2.55f) << 24);
+
+            float szMul = "small".equals(mStore.lockClockSize) ? 0.84f
+                    : ("large".equals(mStore.lockClockSize) ? 1.16f : 1.0f);
+            int cCol = resolveLockClockColor(mStore);
+            float pcx = px + pw * 0.5f;
+            drawMiniClock(c, mStore.lockClock, pcx, py + 34f, szMul, cCol, mBold, mPaint, mPath);
+
+            float metaY = py + 60f;
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setTextAlign(Paint.Align.CENTER);
+            mPaint.setTypeface(mNorm);
+            if (mStore.lockShowDate) {
+                mPaint.setTextSize(6.5f);
+                mPaint.setColor(0xFFF4EFF4);
+                c.drawText("Fri, Jan 1", pcx, metaY, mPaint);
+                metaY += 8f;
+            }
+            if (mStore.lockOwner.length() > 0) {
+                mPaint.setTextSize(5.5f);
+                mPaint.setColor(0xDDEAE4F2);
+                String ow = mStore.lockOwner.length() > 14 ? mStore.lockOwner.substring(0, 14) : mStore.lockOwner;
+                c.drawText(ow, pcx, metaY, mPaint);
+                metaY += 7f;
+            }
+            if (mStore.lockShowBattery) {
+                mPaint.setTextSize(5.5f);
+                mPaint.setColor(0xCCDCD6E6);
+                c.drawText("50%", pcx, metaY, mPaint);
+            }
+
+            // Bottom padlock dot + optional hint
+            mPaint.setColor(0x66000000);
+            c.drawCircle(pcx, py + ph - 14f, 6.5f, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(0.9f);
+            mPaint.setColor(0x66FFFFFF);
+            c.drawCircle(pcx, py + ph - 14f, 6.5f, mPaint);
+            mPaint.setStyle(Paint.Style.FILL);
+            if (mStore.lockShowHint) {
+                mPaint.setColor(0xCCF4EFF4);
+                mPaint.setTextSize(4.6f);
+                c.drawText("Swipe up", pcx, py + ph - 3.5f, mPaint);
+            }
+            c.restore();
+
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(1.2f);
+            mPaint.setColor(0x55FFFFFF);
+            c.drawRoundRect(mRect, 12f, 12f, mPaint);
+
+            // Right side summary chips
+            float rx = px + pw + 12f;
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setTextAlign(Paint.Align.LEFT);
+            mPaint.setTypeface(mBold);
+            mPaint.setTextSize(10.8f);
+            mPaint.setColor(M3Ui.INK);
+            c.drawText("Lock screen", rx, py + 18f, mPaint);
+
+            drawMetaChip(c, rx, py + 28f, w - rx - 10f, "Clock: " + clockStyleLabel(mStore.lockClock), mStore.accent);
+            drawMetaChip(c, rx, py + 50f, w - rx - 10f, "BG: " + lockWpLabel(mStore), M3Ui.INK2);
+            drawMetaChip(c, rx, py + 72f, w - rx - 10f, "Dim: " + tintPct + "%", M3Ui.INK2);
+        }
+
+        private void drawMetaChip(Canvas c, float x, float y, float cw, String txt, int col) {
+            mRect.set(x, y, x + cw, y + 17f);
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(0xFF282532);
+            c.drawRoundRect(mRect, 8.5f, 8.5f, mPaint);
+            mPaint.setTextSize(8.2f);
+            mPaint.setTypeface(mBold);
+            mPaint.setColor(col);
+            c.drawText(txt, x + 7f, y + 11.4f, mPaint);
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            if (mOwnWp && mWp != null && !mWp.isRecycled()) {
+                mWp.recycle();
+                mWp = null;
+            }
+            super.onDetachedFromWindow();
+        }
+    }
+
+    private static final class ClockThumbView extends View {
+        private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path mPath = new Path();
+        private final RectF mRect = new RectF();
+        private final Typeface mBold = Typeface.create("sans-serif", Typeface.BOLD);
+        private final String mStyleId;
+        private boolean mActive;
+        private int mColor;
+        private int mAccent;
+
+        ClockThumbView(Context ctx, String styleId, boolean active, int color, int accent) {
+            super(ctx);
+            mStyleId = styleId;
+            mActive = active;
+            mColor = color;
+            mAccent = accent;
+        }
+
+        void update(boolean active, int color, int accent) {
+            mActive = active;
+            mColor = color;
+            mAccent = accent;
+            invalidate();
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            mRect.set(1.5f, 1.5f, w - 1.5f, h - 1.5f);
+            mPaint.setStyle(Paint.Style.FILL);
+            mPaint.setColor(mActive ? M3Ui.mix(M3Ui.CARD, mAccent, 0.22f) : M3Ui.CARD);
+            c.drawRoundRect(mRect, 11f, 11f, mPaint);
+            mPaint.setStyle(Paint.Style.STROKE);
+            mPaint.setStrokeWidth(mActive ? 2f : 1f);
+            mPaint.setColor(mActive ? mAccent : M3Ui.OUTLINE);
+            c.drawRoundRect(mRect, 11f, 11f, mPaint);
+            drawMiniClock(c, mStyleId, w * 0.5f, h * 0.50f, 0.78f, mColor, mBold, mPaint, mPath);
+        }
+    }
+
+    static void renderLockscreen(final SettingsActivity act, LinearLayout content) {
+        final SettingsStore store = act.mStore;
+
+        // 1. Hero Live Preview Card
+        final LockPreviewCard preview = new LockPreviewCard(act, store);
+        LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 120);
+        pvLp.bottomMargin = 8;
+        content.addView(preview, pvLp);
+
+        // 2. Prominent Change Wallpaper button (opens Home/Lock/Both picker!)
+        TextView wpBtn = M3Ui.makePillBtn(act, "Change wallpaper", true,
+                store.accent, store.accentOn, act.mBold, new View.OnClickListener() {
+                    @Override public void onClick(View v) {
+                        try {
+                            Intent wp = new Intent("com.tassve.launcher.ACTION_WALLPAPER_PICKER");
+                            wp.setClassName("com.tassve.launcher", "com.tassve.launcher.WallpaperPickerActivity");
+                            act.startActivity(wp);
+                        } catch (Throwable e) {
+                            act.toast("Wallpaper picker unavailable");
+                        }
+                    }
+                });
+        LinearLayout.LayoutParams wpLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30);
+        wpLp.bottomMargin = 10;
+        content.addView(wpBtn, wpLp);
+
+        // 3. Visual Clock Style Strip (5 styles)
+        M3Ui.addSectionHeader(act, content, "Clock style", store.accent, act.mBold);
+        final String[] lcIds = { "stacked", "bold", "minimal", "analog", "outline" };
+        final String[] lcLbls = { "Stacked", "Bold", "Minimal", "Analog", "Outline" };
+        final ClockThumbView[] thumbs = new ClockThumbView[lcIds.length];
+        final TextView[] thumbLbls = new TextView[lcIds.length];
+
+        HorizontalScrollView hsv = new HorizontalScrollView(act);
+        hsv.setHorizontalScrollBarEnabled(false);
+        LinearLayout strip = new LinearLayout(act);
+        strip.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < lcIds.length; i++) {
+            final int idx = i;
+            final String id = lcIds[i];
+            boolean active = id.equals(store.lockClock);
+
+            LinearLayout col = new LinearLayout(act);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_HORIZONTAL);
+            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(54, ViewGroup.LayoutParams.WRAP_CONTENT);
+            cLp.rightMargin = 6;
+
+            thumbs[i] = new ClockThumbView(act, id, active, resolveLockClockColor(store), store.accent);
+            M3Dialog.attachPressScale(thumbs[i]);
+            col.addView(thumbs[i], new LinearLayout.LayoutParams(52, 46));
+
+            thumbLbls[i] = new TextView(act);
+            thumbLbls[i].setText(lcLbls[i]);
+            thumbLbls[i].setTypeface(active ? act.mBold : act.mNorm);
+            thumbLbls[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.2f);
+            thumbLbls[i].setTextColor(active ? store.accent : M3Ui.INK2);
+            thumbLbls[i].setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            llp.topMargin = 3;
+            col.addView(thumbLbls[i], llp);
+
+            col.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    store.setStr(SettingsStore.KEY_LOCK_CLOCK, id);
+                    int cc = resolveLockClockColor(store);
+                    for (int j = 0; j < lcIds.length; j++) {
+                        boolean on = (j == idx);
+                        thumbs[j].update(on, cc, store.accent);
+                        thumbLbls[j].setTypeface(on ? act.mBold : act.mNorm);
+                        thumbLbls[j].setTextColor(on ? store.accent : M3Ui.INK2);
+                    }
+                    preview.refresh(-1);
+                }
+            });
+            strip.addView(col, cLp);
+        }
+        hsv.addView(strip);
+        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        svLp.bottomMargin = 10;
+        content.addView(hsv, svLp);
+
+        // 4. Clock Color & Size card
+        M3Ui.addSectionHeader(act, content, "Clock color & size", store.accent, act.mBold);
+        LinearLayout appCard = (LinearLayout) M3Ui.makeCustomCard(act, 10, 10, M3Ui.R_OUTER);
+
+        final String[] colorVals = { "accent", "#F4EFF4", "#8AB4F8", "#7DD9B2", "#FFB4AB", "#F5C36B", "#F2B8D4" };
+        final View[] swatchViews = new View[colorVals.length];
+        LinearLayout swRow = new LinearLayout(act);
+        swRow.setOrientation(LinearLayout.HORIZONTAL);
+        final Runnable paintSwatches = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < colorVals.length; i++) {
+                    boolean active = colorVals[i].equalsIgnoreCase(store.lockClockColor);
+                    int fill = "accent".equals(colorVals[i]) ? store.accent : Color.parseColor(colorVals[i]);
+                    GradientDrawable g = new GradientDrawable();
+                    g.setShape(GradientDrawable.OVAL);
+                    g.setColor(fill);
+                    if (active) g.setStroke(2, M3Ui.INK);
+                    swatchViews[i].setBackground(g);
+                }
+            }
+        };
+        for (int i = 0; i < colorVals.length; i++) {
+            final int idx = i;
+            View dot = new View(act);
+            swatchViews[i] = dot;
+            M3Dialog.attachPressScale(dot);
+            dot.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    store.setStr(SettingsStore.KEY_LOCK_CLOCK_COLOR, colorVals[idx]);
+                    paintSwatches.run();
+                    int cc = resolveLockClockColor(store);
+                    for (int j = 0; j < lcIds.length; j++) {
+                        thumbs[j].update(lcIds[j].equals(store.lockClock), cc, store.accent);
+                    }
+                    preview.refresh(-1);
+                }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, 22, 1f);
+            dlp.setMargins(2, 0, 2, 0);
+            swRow.addView(dot, dlp);
+        }
+        paintSwatches.run();
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 24);
+        srLp.bottomMargin = 8;
+        appCard.addView(swRow, srLp);
+
+        final String[] szIds = { "small", "medium", "large" };
+        final String[] szLbls = { "Small", "Medium", "Large" };
+        final TextView[] szBtns = new TextView[3];
+        LinearLayout szSeg = new LinearLayout(act);
+        szSeg.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            boolean active = szIds[i].equalsIgnoreCase(store.lockClockSize);
+            szBtns[i] = M3Ui.makePillBtn(act, szLbls[i], active, store.accent, store.accentOn, act.mBold,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            store.setStr(SettingsStore.KEY_LOCK_CLOCK_SIZE, szIds[idx]);
+                            for (int j = 0; j < 3; j++) {
+                                boolean on = (j == idx);
+                                szBtns[j].setBackground(M3Ui.pillBg(
+                                        on ? store.accent : M3Ui.PILL,
+                                        on ? M3Ui.mix(store.accent, M3Ui.INK, 0.2f) : M3Ui.CARD_PRESS, 12f));
+                                szBtns[j].setTextColor(on ? store.accentOn : M3Ui.INK);
                             }
-                        });
+                            preview.refresh(-1);
+                        }
+                    });
+            szBtns[i].setTextSize(TypedValue.COMPLEX_UNIT_PX, 9.0f);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, 24, 1f);
+            if (i < 2) blp.rightMargin = 4;
+            szSeg.addView(szBtns[i], blp);
+        }
+        appCard.addView(szSeg);
+        LinearLayout.LayoutParams acLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        acLp.bottomMargin = 10;
+        content.addView(appCard, acLp);
+
+        // 5. Wallpaper dim / tint slider (updates preview live!)
+        M3Ui.addSectionHeader(act, content, "Wallpaper dim / tint", store.accent, act.mBold);
+        LinearLayout dimCard = (LinearLayout) M3Ui.makeCustomCard(act, 12, 10, M3Ui.R_OUTER);
+        final TextView dimVal = new TextView(act);
+        dimVal.setText(store.lockTint + "%");
+        dimVal.setTypeface(act.mBold);
+        dimVal.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
+        dimVal.setTextColor(store.accent);
+        dimVal.setPadding(2, 0, 0, 5);
+        dimCard.addView(dimVal);
+        M3SeekPill dimPill = new M3SeekPill(act, 0, 75, store.lockTint, new M3SeekPill.OnChange() {
+            @Override public void onValue(int val, boolean done) {
+                dimVal.setText(val + "%");
+                preview.refresh(val);
+                if (done) store.setInt(SettingsStore.KEY_LOCK_TINT, val);
             }
         });
-        g.add(lcRow);
+        dimPill.setColors(store.accent, M3Ui.PILL, store.accentOn);
+        dimCard.addView(dimPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28));
+        LinearLayout.LayoutParams dcLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dcLp.bottomMargin = 10;
+        content.addView(dimCard, dcLp);
 
+        // 6. Display & security options
+        M3Ui.addSectionHeader(act, content, "Display & security", store.accent, act.mBold);
+        M3Ui.Group g = new M3Ui.Group(act);
         final View ownRow = M3Ui.makeRow(act, "Add text on lockscreen",
-                act.mStore.lockOwner.length() > 0 ? act.mStore.lockOwner : "None",
+                store.lockOwner.length() > 0 ? store.lockOwner : "None",
                 0, 0, act.mBold, act.mNorm, true, null);
         ownRow.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 M3Dialog.showTextInput(act, "Lockscreen text", "Owner info or note",
-                        act.mStore.lockOwner, false, "Save", act.mStore.accent, new M3Dialog.OnText() {
+                        store.lockOwner, false, "Save", store.accent, new M3Dialog.OnText() {
                             @Override public void onSubmit(String text) {
                                 String t = text.trim();
-                                act.mStore.setStr(SettingsStore.KEY_LOCK_OWNER, t);
+                                store.setStr(SettingsStore.KEY_LOCK_OWNER, t);
                                 ((TextView) ownRow.getTag()).setText(t.length() > 0 ? t : "None");
+                                preview.refresh(-1);
                             }
                         });
             }
         });
         g.add(ownRow);
-        boolean patVis = SettingsStore.getSecureInt(act.getContentResolver(), "lock_pattern_visible_pattern", 1) != 0;
-        g.add(M3Ui.makeToggleRow(act, "Make pattern visible", "Show line when drawing unlock pattern",
-                R.drawable.ic_pattern, 0xFF89DCEB, patVis, act.mStore, act.mBold, act.mNorm,
-                new M3Ui.OnToggle() {
+        g.add(M3Ui.makeToggleRow(act, "Show date", "Display day & date under clock",
+                store.lockShowDate, store, act.mBold, act.mNorm, new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
-                        act.mStore.putSecureInt("lock_pattern_visible_pattern", on ? 1 : 0);
-                        act.mStore.putSysInt("lock_pattern_visible_pattern", on ? 1 : 0);
+                        store.setInt(SettingsStore.KEY_LOCK_SHOW_DATE, on ? 1 : 0);
+                        preview.refresh(-1);
                     }
                 }));
+        g.add(M3Ui.makeToggleRow(act, "Show battery status", "Display charge level on lockscreen",
+                store.lockShowBattery, store, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        store.setInt(SettingsStore.KEY_LOCK_SHOW_BATTERY, on ? 1 : 0);
+                        preview.refresh(-1);
+                    }
+                }));
+        g.add(M3Ui.makeToggleRow(act, "Show swipe hint", "Show \"Swipe up to unlock\" text",
+                store.lockShowHint, store, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        store.setInt(SettingsStore.KEY_LOCK_SHOW_HINT, on ? 1 : 0);
+                        preview.refresh(-1);
+                    }
+                }));
+        boolean patVis = SettingsStore.getSecureInt(act.getContentResolver(), "lock_pattern_visible_pattern", 1) != 0;
+        g.add(M3Ui.makeToggleRow(act, "Make pattern visible", "Show line when drawing unlock pattern",
+                R.drawable.ic_pattern, 0xFF89DCEB, patVis, store, act.mBold, act.mNorm,
+                new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView s, M3Switch sw) {
+                        store.putSecureInt("lock_pattern_visible_pattern", on ? 1 : 0);
+                        store.putSysInt("lock_pattern_visible_pattern", on ? 1 : 0);
+                    }
+                }));
+        g.add(M3Ui.makeRow(act, "Screen lock", "Current: " + SecuritySystemExtras.currentLockStatus(act),
+                R.drawable.ic_lock, store.accent, act.mBold, act.mNorm, true, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_SCREEN_LOCK, true); }
+                }));
         M3Ui.addGroup(content, g);
-
-        // Wallpaper dim/tint slider
-        M3Ui.addSectionHeader(act, content, "Wallpaper dim / tint", act.mStore.accent, act.mBold);
-        LinearLayout dimCard = (LinearLayout) M3Ui.makeCustomCard(act, 12, 10, M3Ui.R_OUTER);
-        final TextView dimVal = new TextView(act);
-        dimVal.setText(act.mStore.lockTint + "%");
-        dimVal.setTypeface(act.mBold);
-        dimVal.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
-        dimVal.setTextColor(act.mStore.accent);
-        dimVal.setPadding(2, 0, 0, 5);
-        dimCard.addView(dimVal);
-        M3SeekPill dimPill = new M3SeekPill(act, 0, 75, act.mStore.lockTint, new M3SeekPill.OnChange() {
-            @Override public void onValue(int val, boolean done) {
-                dimVal.setText(val + "%");
-                if (done) act.mStore.setInt(SettingsStore.KEY_LOCK_TINT, val);
-            }
-        });
-        dimPill.setColors(act.mStore.accent, M3Ui.PILL, act.mStore.accentOn);
-        dimCard.addView(dimPill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28));
-        content.addView(dimCard);
     }
 
     static void renderStyle(final SettingsActivity act, LinearLayout content) {

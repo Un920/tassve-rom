@@ -504,6 +504,9 @@ public final class PixelLockSecurityOverlay {
             Context ctx = getContext();
             mAccent = PixelLockOverlay.readColor(ctx, "tassve_accent_color", 0xFFD0BCFF);
             mAccentOn = PixelLockOverlay.readColor(ctx, "tassve_accent_on_color", 0xFF381E72);
+            PixelLockOverlay.reloadLockWallpaper(ctx);
+            View root = getRootView();
+            if (root != null) root.invalidate();
             mScrim.setBackground(makeScrimDrawable(mAccent));
             mHeaderLock.setColorFilter(mAccent, PorterDuff.Mode.SRC_IN);
             if (mLogic != null) mLogic.onThemeOrReset(mAccent, mAccentOn);

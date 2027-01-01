@@ -1,7 +1,6 @@
 package com.tassve.launcher;
 
 import android.app.Activity;
-import android.app.WallpaperManager;
 import android.content.ComponentName;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -16,6 +15,7 @@ import java.io.InputStream;
 /**
  * Exported M3 Wallpaper Picker Activity handling android.intent.action.SET_WALLPAPER
  * and direct launches from Settings / Wallpaper & style.
+ * Supports applying bundled or custom photos to Home, Lock screen, or Both.
  */
 public final class WallpaperPickerActivity extends Activity {
     private static final int REQ_PICK_FILES = 2048;
@@ -34,15 +34,10 @@ public final class WallpaperPickerActivity extends Activity {
 
         mPicker = new WallpaperPickerOverlay(this, mTheme, new WallpaperPickerOverlay.Callbacks() {
             @Override
-            public void onApplyBundled(String drawableName) {
-                if (mBlur.applyBundledWallpaper(drawableName)) {
-                    SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
-                    prefs.edit()
-                            .putString(BootWallpaperReceiver.KEY_WP_NAME, drawableName)
-                            .putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false)
-                            .putBoolean("default_wp_seeded", true)
-                            .apply();
-                    Toast.makeText(WallpaperPickerActivity.this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
+            public void onApplyBundled(String drawableName, int target) {
+                if (mBlur.applyBundledWallpaperTarget(drawableName, target)) {
+                    Toast.makeText(WallpaperPickerActivity.this,
+                            WallpaperBlurHelper.targetToast(target), Toast.LENGTH_SHORT).show();
                     setResult(RESULT_OK);
                     finish();
                 }
@@ -104,15 +99,21 @@ public final class WallpaperPickerActivity extends Activity {
                 is = getContentResolver().openInputStream(data.getData());
                 BitmapFactory.Options opts = new BitmapFactory.Options();
                 opts.inPreferredConfig = Bitmap.Config.RGB_565;
-                Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
+                final Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
                 if (bmp != null) {
-                    WallpaperManager.getInstance(this).setBitmap(bmp);
-                    bmp.recycle();
-                    getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE)
-                            .edit().putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, true).apply();
-                    Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
-                    setResult(RESULT_OK);
-                    finish();
+                    mPicker.setCustomPreviewBitmap(bmp);
+                    mPicker.showSetTargetSheet(new WallpaperPickerOverlay.OnTargetSelected() {
+                        @Override
+                        public void onTarget(int target) {
+                            if (mBlur.applyCustomBitmapTarget(bmp, target)) {
+                                Toast.makeText(WallpaperPickerActivity.this,
+                                        WallpaperBlurHelper.targetToast(target), Toast.LENGTH_SHORT).show();
+                                setResult(RESULT_OK);
+                            }
+                            mPicker.clearCustomPreviewBitmap();
+                            finish();
+                        }
+                    });
                 }
             } catch (Exception e) {
                 Toast.makeText(this, "Could not apply image", Toast.LENGTH_SHORT).show();
@@ -124,6 +125,7 @@ public final class WallpaperPickerActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (mPicker != null) mPicker.clearCustomPreviewBitmap();
         if (mBlur != null) mBlur.release();
         super.onDestroy();
     }

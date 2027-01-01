@@ -552,16 +552,10 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
         // 4. Built-in M3 Wallpaper Picker overlay (#18)
         mWallpaperPicker = new WallpaperPickerOverlay(this, mTheme, new WallpaperPickerOverlay.Callbacks() {
             @Override
-            public void onApplyBundled(String drawableName) {
-                if (mBlur.applyBundledWallpaper(drawableName)) {
-                    SharedPreferences prefs = getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE);
-                    prefs.edit()
-                            .putString(BootWallpaperReceiver.KEY_WP_NAME, drawableName)
-                            .putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false)
-                            .putBoolean("default_wp_seeded", true)
-                            .apply();
+            public void onApplyBundled(String drawableName, int target) {
+                if (mBlur.applyBundledWallpaperTarget(drawableName, target)) {
                     mDrawer.refreshBlur();
-                    Toast.makeText(TassveLauncherActivity.this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(TassveLauncherActivity.this, WallpaperBlurHelper.targetToast(target), Toast.LENGTH_SHORT).show();
                 }
             }
 
@@ -1278,16 +1272,28 @@ public final class TassveLauncherActivity extends Activity implements ThemeManag
                 is = getContentResolver().openInputStream(data.getData());
                 BitmapFactory.Options opts = new BitmapFactory.Options();
                 opts.inPreferredConfig = Bitmap.Config.RGB_565;
-                Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
+                final Bitmap bmp = BitmapFactory.decodeStream(is, null, opts);
                 if (bmp != null) {
-                    WallpaperManager.getInstance(this).setBitmap(bmp);
-                    bmp.recycle();
-                    getSharedPreferences(BootWallpaperReceiver.PREFS, MODE_PRIVATE)
-                            .edit().putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, true).apply();
-                    mBlur.invalidate();
-                    mDrawer.refreshBlur();
-                    if (mWallpaperPicker != null && mWallpaperPicker.isOpen()) mWallpaperPicker.close();
-                    Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
+                    if (mWallpaperPicker != null && mWallpaperPicker.isOpen()) {
+                        mWallpaperPicker.setCustomPreviewBitmap(bmp);
+                        mWallpaperPicker.showSetTargetSheet(new WallpaperPickerOverlay.OnTargetSelected() {
+                            @Override
+                            public void onTarget(int target) {
+                                if (mBlur.applyCustomBitmapTarget(bmp, target)) {
+                                    mDrawer.refreshBlur();
+                                    Toast.makeText(TassveLauncherActivity.this,
+                                            WallpaperBlurHelper.targetToast(target), Toast.LENGTH_SHORT).show();
+                                }
+                                mWallpaperPicker.clearCustomPreviewBitmap();
+                                mWallpaperPicker.close();
+                            }
+                        });
+                    } else {
+                        mBlur.applyCustomBitmapTarget(bmp, WallpaperBlurHelper.TARGET_BOTH);
+                        bmp.recycle();
+                        mDrawer.refreshBlur();
+                        Toast.makeText(this, "Wallpaper applied", Toast.LENGTH_SHORT).show();
+                    }
                 }
             } catch (Exception ignored) {
             } finally {

@@ -103,6 +103,18 @@ def build_icons(out_res):
     g = render_glyph("style", "#D0BCFF", 30)
     ic.alpha_composite(g, (9, 9))
     ic.save(os.path.join(ldpi, "ic_launcher.png"), "PNG", optimize=True)
+
+    # Wallpaper target sheet Material Symbols 24px white icons
+    wp_paths = {
+        "ic_wp_home": "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z",
+        "ic_wp_lock": "M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zM9 6c0-1.66 1.34-3 3-3s3 1.34 3 3v2H9V6zm9 14H6V10h12v10zm-6-3c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2z",
+        "ic_wp_both": "M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z",
+    }
+    for name, path_d in wp_paths.items():
+        svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path d="{path_d}" fill="#FFFFFF"/></svg>'
+        img = render_svg_bytes(svg, 24)
+        img.save(os.path.join(nodpi, f"{name}.png"), "PNG", optimize=True)
+        img.save(os.path.join(ldpi, f"{name}.png"), "PNG", optimize=True)
     print(f"ICONS_OK count={len(PIXEL_PALETTE)}")
 
 def make_wallpaper(base_rgb, blobs, w=240, h=320):

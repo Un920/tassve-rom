@@ -2,6 +2,8 @@ package com.tassve.launcher;
 
 import android.app.WallpaperManager;
 import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -9,8 +11,11 @@ import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.SystemClock;
+import android.provider.Settings;
 import android.util.Log;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 
 /**
@@ -19,6 +24,14 @@ import java.io.IOException;
  * frosted scrim, and caches the single bitmap for instant AppDrawerSheet drawing.
  */
 final class WallpaperBlurHelper {
+    static final int TARGET_HOME = 0;
+    static final int TARGET_LOCK = 1;
+    static final int TARGET_BOTH = 2;
+    static final String KEY_LOCK_WP_MODE = "tassve_lock_wp_mode";
+    static final String KEY_LOCK_WP_VALUE = "tassve_lock_wp_value";
+    static final String KEY_LOCK_WP_VER = "tassve_lock_wp_ver";
+    static final String LOCK_WP_URI = "content://" + LockWallpaperProvider.AUTHORITY + "/current";
+
     private static final String TAG = "TassveBlur";
     private static final int BLUR_W = 60;
     private static final int BLUR_H = 80;
@@ -172,6 +185,145 @@ final class WallpaperBlurHelper {
 
     private static int clamp(int v, int lo, int hi) {
         return v < lo ? lo : (v > hi ? hi : v);
+    }
+
+    private void putLockWp(String mode, String val) {
+        try {
+            Settings.System.putString(mContext.getContentResolver(), KEY_LOCK_WP_MODE, mode);
+            Settings.System.putString(mContext.getContentResolver(), KEY_LOCK_WP_VALUE, val != null ? val : "");
+            int v = Settings.System.getInt(mContext.getContentResolver(), KEY_LOCK_WP_VER, 0);
+            Settings.System.putInt(mContext.getContentResolver(), KEY_LOCK_WP_VER, v + 1);
+        } catch (Throwable t) {
+            Log.w(TAG, "putLockWp failed: " + t.getMessage());
+        }
+    }
+
+    private void broadcastThemeChanged() {
+        try {
+            mContext.sendBroadcast(new Intent("com.tassve.ACTION_THEME_CHANGED"));
+        } catch (Throwable ignored) {}
+    }
+
+    boolean saveLockBitmap(Bitmap src) {
+        if (src == null || src.isRecycled()) return false;
+        Bitmap out = null;
+        FileOutputStream fos = null;
+        try {
+            int tw = 240, th = 320;
+            out = Bitmap.createBitmap(tw, th, Bitmap.Config.RGB_565);
+            Canvas c = new Canvas(out);
+            int sw = src.getWidth(), sh = src.getHeight();
+            float ta = (float) tw / th;
+            float sa = (float) sw / sh;
+            Rect sr;
+            if (sa > ta) {
+                int cw = Math.round(sh * ta);
+                int x0 = (sw - cw) / 2;
+                sr = new Rect(x0, 0, x0 + cw, sh);
+            } else {
+                int ch = Math.round(sw / ta);
+                int y0 = (sh - ch) / 2;
+                sr = new Rect(0, y0, sw, y0 + ch);
+            }
+            c.drawBitmap(src, sr, new Rect(0, 0, tw, th), null);
+            File f = new File(mContext.getFilesDir(), LockWallpaperProvider.FILE_NAME);
+            fos = new FileOutputStream(f);
+            out.compress(Bitmap.CompressFormat.JPEG, 90, fos);
+            fos.flush();
+            putLockWp("custom", LOCK_WP_URI);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "saveLockBitmap failed: " + t.getMessage());
+            return false;
+        } finally {
+            if (fos != null) try { fos.close(); } catch (Throwable ignored) {}
+            if (out != null && !out.isRecycled()) out.recycle();
+        }
+    }
+
+    private void preserveCurrentWallpaperForLockIfSame() {
+        String mode = "";
+        try {
+            mode = Settings.System.getString(mContext.getContentResolver(), KEY_LOCK_WP_MODE);
+        } catch (Throwable ignored) {}
+        if (mode != null && mode.length() > 0 && !"same".equals(mode)) {
+            return;
+        }
+        SharedPreferences prefs = mContext.getSharedPreferences(BootWallpaperReceiver.PREFS, Context.MODE_PRIVATE);
+        boolean isCustom = prefs.getBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false);
+        String name = prefs.getString(BootWallpaperReceiver.KEY_WP_NAME, BootWallpaperReceiver.DEFAULT_WP);
+        if (!isCustom && name != null && name.length() > 0) {
+            putLockWp("bundled", name);
+            return;
+        }
+        try {
+            Drawable d = WallpaperManager.getInstance(mContext).getDrawable();
+            if (d instanceof BitmapDrawable) {
+                Bitmap b = ((BitmapDrawable) d).getBitmap();
+                if (b != null && !b.isRecycled()) {
+                    saveLockBitmap(b);
+                }
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "preserve lock wp failed: " + t.getMessage());
+        }
+    }
+
+    boolean applyBundledWallpaperTarget(String drawableName, int target) {
+        if (target == TARGET_LOCK) {
+            int id = mContext.getResources().getIdentifier(drawableName, "drawable", mContext.getPackageName());
+            if (id == 0) return false;
+            putLockWp("bundled", drawableName);
+            broadcastThemeChanged();
+            return true;
+        }
+        if (target == TARGET_HOME) {
+            preserveCurrentWallpaperForLockIfSame();
+        }
+        if (!applyBundledWallpaper(drawableName)) return false;
+        SharedPreferences prefs = mContext.getSharedPreferences(BootWallpaperReceiver.PREFS, Context.MODE_PRIVATE);
+        prefs.edit()
+                .putString(BootWallpaperReceiver.KEY_WP_NAME, drawableName)
+                .putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, false)
+                .putBoolean("default_wp_seeded", true)
+                .apply();
+        if (target == TARGET_BOTH) {
+            putLockWp("same", "");
+        }
+        broadcastThemeChanged();
+        return true;
+    }
+
+    boolean applyCustomBitmapTarget(Bitmap bmp, int target) {
+        if (bmp == null || bmp.isRecycled()) return false;
+        if (target == TARGET_LOCK) {
+            boolean ok = saveLockBitmap(bmp);
+            if (ok) broadcastThemeChanged();
+            return ok;
+        }
+        if (target == TARGET_HOME) {
+            preserveCurrentWallpaperForLockIfSame();
+        }
+        try {
+            WallpaperManager.getInstance(mContext).setBitmap(bmp);
+            mContext.getSharedPreferences(BootWallpaperReceiver.PREFS, Context.MODE_PRIVATE)
+                    .edit().putBoolean(BootWallpaperReceiver.KEY_WP_CUSTOM, true).apply();
+            if (target == TARGET_BOTH) {
+                putLockWp("same", "");
+            }
+            invalidate();
+            broadcastThemeChanged();
+            return true;
+        } catch (IOException e) {
+            Log.w(TAG, "setBitmap custom failed: " + e.getMessage());
+            return false;
+        }
+    }
+
+    static String targetToast(int target) {
+        if (target == TARGET_HOME) return "Home wallpaper applied";
+        if (target == TARGET_LOCK) return "Lock screen wallpaper applied";
+        return "Wallpaper applied to both";
     }
 
     boolean applyBundledWallpaper(String drawableName) {
