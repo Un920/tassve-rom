@@ -43,6 +43,7 @@ final class SearchIndex {
     static final int PAGE_SET_PIN = 34;
     static final int PAGE_SET_PASSWORD = 35;
     static final int PAGE_SET_PATTERN = 36;
+    static final int PAGE_CONFIRM_LOCK = 37;
 
     static final class Item {
         final String title, sub, keywords;

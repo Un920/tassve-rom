@@ -163,7 +163,427 @@ final class SecuritySystemExtras {
         return row;
     }
 
+    static boolean isSecureLock(Context ctx) {
+        String cur = currentLockStatus(ctx);
+        return "PIN".equals(cur) || "Password".equals(cur) || "Pattern".equals(cur);
+    }
+
+    private static boolean verifyPassword(Context ctx, String pwd) {
+        Object lpu = newLockPatternUtils(ctx);
+        if (lpu == null) return false;
+        try {
+            return Boolean.TRUE.equals(lpu.getClass().getMethod("checkPassword", String.class).invoke(lpu, pwd));
+        } catch (Throwable e) {
+            Log.w(TAG, "verifyPassword failed", e);
+            return false;
+        }
+    }
+
+    private static boolean verifyPattern(Context ctx, List<Integer> cells) {
+        Object lpu = newLockPatternUtils(ctx);
+        if (lpu == null) return false;
+        try {
+            Class<?> cellCls = Class.forName("com.android.internal.widget.LockPatternView$Cell");
+            Method of = cellCls.getMethod("of", int.class, int.class);
+            List<Object> pat = new ArrayList<Object>();
+            for (int idx : cells) pat.add(of.invoke(null, idx / 3, idx % 3));
+            return Boolean.TRUE.equals(lpu.getClass().getMethod("checkPattern", List.class).invoke(lpu, pat));
+        } catch (Throwable e) {
+            Log.w(TAG, "verifyPattern failed", e);
+            return false;
+        }
+    }
+
+    static void renderConfirmLock(final SettingsActivity act, LinearLayout content) {
+        String cur = currentLockStatus(act);
+        if (!isSecureLock(act)) {
+            act.mLockVerified = true;
+            act.replacePage(SearchIndex.PAGE_SCREEN_LOCK);
+            return;
+        }
+        final int accent = act.mStore.accent;
+        final int accentOn = act.mStore.accentOn;
+
+        if ("PIN".equals(cur)) {
+            final StringBuilder entered = new StringBuilder();
+            final boolean autoConfirm = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_PIN_AUTO_CONFIRM, 0) != 0;
+            final int savedLen = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_PIN_LENGTH, 0);
+            final boolean[] checking = new boolean[1];
+
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setGravity(Gravity.CENTER_HORIZONTAL);
+            wrap.setPadding(6, 4, 6, 4);
+
+            final TextView title = new TextView(act);
+            title.setText("Confirm your PIN");
+            title.setTypeface(act.mBold);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13.0f);
+            title.setTextColor(M3Ui.INK);
+            title.setGravity(Gravity.CENTER);
+            wrap.addView(title);
+
+            final TextView sub = new TextView(act);
+            sub.setText("Enter your current PIN");
+            sub.setTypeface(act.mNorm);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+            sub.setTextColor(M3Ui.INK2);
+            sub.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            slp.topMargin = 1;
+            wrap.addView(sub, slp);
+
+            final FrameLayout dotsPill = new FrameLayout(act);
+            dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
+            final M3PinDotsView dots = new M3PinDotsView(act, accent);
+            dotsPill.addView(dots, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(160, 24);
+            dlp.topMargin = 6;
+            dlp.bottomMargin = 8;
+            wrap.addView(dotsPill, dlp);
+
+            final int pressTint = mixArgb(KEY_BG, accent, 0.35f);
+            final MorphPinKey backKey = new MorphPinKey(act, KEY_ACTION_BG, pressTint);
+            final ImageView backIv = new ImageView(act);
+            backIv.setImageResource(R.drawable.ic_backspace);
+            backIv.setColorFilter(M3Ui.INK2, PorterDuff.Mode.SRC_IN);
+            backKey.addView(backIv, new FrameLayout.LayoutParams(15, 15, Gravity.CENTER));
+
+            final MorphPinKey okKey = new MorphPinKey(act, KEY_ACTION_BG, KEY_PRESS);
+            final ImageView okIv = new ImageView(act);
+            okIv.setImageResource(R.drawable.ic_check);
+            okKey.addView(okIv, new FrameLayout.LayoutParams(15, 15, Gravity.CENTER));
+
+            final Runnable refreshUi = new Runnable() {
+                @Override public void run() {
+                    int len = entered.length();
+                    dots.setState(len, false);
+                    dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
+                    backIv.setAlpha(len > 0 ? 1f : 0.4f);
+                    boolean ready = len >= 4;
+                    okKey.setColors(ready ? accent : KEY_ACTION_BG,
+                            ready ? M3Ui.mix(accent, M3Ui.INK, 0.18f) : KEY_PRESS);
+                    okIv.setColorFilter(ready ? accentOn : M3Ui.HINT, PorterDuff.Mode.SRC_IN);
+                }
+            };
+
+            final Runnable submit = new Runnable() {
+                @Override public void run() {
+                    String pin = entered.toString();
+                    if (pin.length() == 0) { checking[0] = false; return; }
+                    if (verifyPassword(act, pin)) {
+                        act.mLockVerified = true;
+                        act.replacePage(SearchIndex.PAGE_SCREEN_LOCK);
+                    } else {
+                        dots.setState(pin.length(), true);
+                        dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.DANGER, 1));
+                        sub.setTextColor(M3Ui.DANGER);
+                        sub.setText("Wrong PIN");
+                        shakeView(dotsPill, act.mStore);
+                        entered.setLength(0);
+                        checking[0] = false;
+                        dotsPill.postDelayed(new Runnable() {
+                            @Override public void run() {
+                                dots.setState(0, false);
+                                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
+                                okKey.setColors(KEY_ACTION_BG, KEY_PRESS);
+                                okIv.setColorFilter(M3Ui.HINT, PorterDuff.Mode.SRC_IN);
+                                backIv.setAlpha(0.4f);
+                            }
+                        }, 360L);
+                    }
+                }
+            };
+
+            backKey.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (checking[0]) return;
+                    if (entered.length() > 0) {
+                        entered.deleteCharAt(entered.length() - 1);
+                        sub.setTextColor(M3Ui.INK2);
+                        sub.setText("Enter your current PIN");
+                        refreshUi.run();
+                    }
+                }
+            });
+            backKey.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View v) {
+                    entered.setLength(0);
+                    checking[0] = false;
+                    sub.setTextColor(M3Ui.INK2);
+                    sub.setText("Enter your current PIN");
+                    refreshUi.run();
+                    return true;
+                }
+            });
+            okKey.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (!checking[0]) {
+                        checking[0] = true;
+                        submit.run();
+                    }
+                }
+            });
+
+            String[][] rows = {
+                    { "1", "2", "3" },
+                    { "4", "5", "6" },
+                    { "7", "8", "9" },
+                    { "", "0", "" }
+            };
+            LinearLayout pad = new LinearLayout(act);
+            pad.setOrientation(LinearLayout.VERTICAL);
+            pad.setGravity(Gravity.CENTER_HORIZONTAL);
+            for (int r = 0; r < 4; r++) {
+                LinearLayout row = new LinearLayout(act);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER);
+                for (int c = 0; c < 3; c++) {
+                    LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(38, 38);
+                    klp.setMargins(6, 2, 6, 2);
+                    if (r == 3 && c == 0) {
+                        row.addView(backKey, klp);
+                    } else if (r == 3 && c == 2) {
+                        row.addView(okKey, klp);
+                    } else {
+                        final String digit = rows[r][c];
+                        MorphPinKey key = new MorphPinKey(act, KEY_BG, pressTint);
+                        TextView tv = new TextView(act);
+                        tv.setText(digit);
+                        tv.setTypeface(act.mBold);
+                        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16f);
+                        tv.setTextColor(M3Ui.INK);
+                        tv.setGravity(Gravity.CENTER);
+                        key.addView(tv, new FrameLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                        key.setOnClickListener(new View.OnClickListener() {
+                            @Override public void onClick(View v) {
+                                if (checking[0] || entered.length() >= 12) return;
+                                entered.append(digit);
+                                sub.setTextColor(M3Ui.INK2);
+                                sub.setText("Enter your current PIN");
+                                refreshUi.run();
+                                if (autoConfirm && savedLen >= 4 && entered.length() == savedLen) {
+                                    checking[0] = true;
+                                    dotsPill.postDelayed(submit, 90L);
+                                }
+                            }
+                        });
+                        row.addView(key, klp);
+                    }
+                }
+                pad.addView(row);
+            }
+            wrap.addView(pad);
+            refreshUi.run();
+            content.addView(wrap);
+            return;
+        }
+
+        if ("Password".equals(cur)) {
+            final boolean[] visible = new boolean[1];
+            LinearLayout wrap = new LinearLayout(act);
+            wrap.setOrientation(LinearLayout.VERTICAL);
+            wrap.setPadding(6, 6, 6, 6);
+
+            LinearLayout header = new LinearLayout(act);
+            header.setOrientation(LinearLayout.HORIZONTAL);
+            header.setGravity(Gravity.CENTER_VERTICAL);
+            header.addView(M3Ui.makeBadge(act, R.drawable.ic_password, accent, 26, 13),
+                    new LinearLayout.LayoutParams(26, 26));
+            LinearLayout hText = new LinearLayout(act);
+            hText.setOrientation(LinearLayout.VERTICAL);
+            hText.setPadding(9, 0, 0, 0);
+            TextView title = new TextView(act);
+            title.setText("Confirm your password");
+            title.setTypeface(act.mBold);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12.6f);
+            title.setTextColor(M3Ui.INK);
+            hText.addView(title);
+            TextView sub = new TextView(act);
+            sub.setText("Enter your current password");
+            sub.setTypeface(act.mNorm);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+            sub.setTextColor(M3Ui.INK2);
+            hText.addView(sub);
+            header.addView(hText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            hlp.bottomMargin = 10;
+            wrap.addView(header, hlp);
+
+            final LinearLayout pill = new LinearLayout(act);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setGravity(Gravity.CENTER_VERTICAL);
+            pill.setPadding(12, 0, 6, 0);
+            pill.setBackground(M3Ui.roundRect(M3Ui.PILL, 18f, accent, 2));
+
+            final EditText et = new EditText(act);
+            et.setSingleLine(true);
+            et.setBackground(null);
+            et.setHint("Password");
+            et.setHintTextColor(M3Ui.HINT);
+            et.setTextColor(M3Ui.INK);
+            et.setTypeface(act.mNorm);
+            et.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.5f);
+            et.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            et.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            pill.addView(et, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+            final ImageView eye = new ImageView(act);
+            eye.setImageResource(R.drawable.ic_visibility_off);
+            eye.setColorFilter(M3Ui.INK2, PorterDuff.Mode.SRC_IN);
+            eye.setPadding(6, 6, 6, 6);
+            eye.setClickable(true);
+            eye.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    int sel = et.getSelectionEnd();
+                    visible[0] = !visible[0];
+                    et.setInputType(visible[0]
+                            ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD)
+                            : (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD));
+                    et.setTypeface(act.mNorm);
+                    if (sel >= 0 && sel <= et.getText().length()) et.setSelection(sel);
+                    eye.setImageResource(visible[0] ? R.drawable.ic_visibility : R.drawable.ic_visibility_off);
+                    eye.setColorFilter(visible[0] ? accent : M3Ui.INK2, PorterDuff.Mode.SRC_IN);
+                }
+            });
+            pill.addView(eye, new LinearLayout.LayoutParams(28, 28));
+            wrap.addView(pill, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 36));
+
+            final TextView caption = new TextView(act);
+            caption.setText("");
+            caption.setTypeface(act.mNorm);
+            caption.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+            caption.setTextColor(M3Ui.DANGER);
+            caption.setPadding(6, 5, 6, 0);
+            caption.setMinHeight(16);
+            wrap.addView(caption);
+
+            LinearLayout actions = new LinearLayout(act);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams alp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 30);
+            alp.topMargin = 6;
+            TextView cancelBtn = M3Ui.makePillBtn(act, "Cancel", false, accent, accentOn, act.mBold,
+                    new View.OnClickListener() {
+                        @Override public void onClick(View v) { act.onBackPressed(); }
+                    });
+            final TextView nextBtn = M3Ui.makePillBtn(act, "Next", false, accent, accentOn, act.mBold, null);
+            LinearLayout.LayoutParams blp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            blp1.rightMargin = 4;
+            LinearLayout.LayoutParams blp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            blp2.leftMargin = 4;
+            actions.addView(cancelBtn, blp1);
+            actions.addView(nextBtn, blp2);
+            wrap.addView(actions, alp);
+
+            final Runnable updateBtn = new Runnable() {
+                @Override public void run() {
+                    boolean ready = et.getText() != null && et.getText().length() > 0;
+                    nextBtn.setBackground(M3Ui.pillBg(ready ? accent : M3Ui.PILL,
+                            ready ? M3Ui.mix(accent, M3Ui.INK, 0.18f) : M3Ui.CARD_PRESS, 15f));
+                    nextBtn.setTextColor(ready ? accentOn : M3Ui.HINT);
+                }
+            };
+
+            final Runnable submit = new Runnable() {
+                @Override public void run() {
+                    String p = et.getText() != null ? et.getText().toString() : "";
+                    if (p.length() == 0) return;
+                    if (verifyPassword(act, p)) {
+                        act.hideKeyboard();
+                        act.mLockVerified = true;
+                        act.replacePage(SearchIndex.PAGE_SCREEN_LOCK);
+                    } else {
+                        pill.setBackground(M3Ui.roundRect(M3Ui.PILL, 18f, M3Ui.DANGER, 2));
+                        caption.setText("Wrong password");
+                        shakeView(pill, act.mStore);
+                        et.setText("");
+                        updateBtn.run();
+                    }
+                }
+            };
+            nextBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { submit.run(); }
+            });
+            et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+                @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                    submit.run();
+                    return true;
+                }
+            });
+            et.addTextChangedListener(new TextWatcher() {
+                @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+                @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
+                    pill.setBackground(M3Ui.roundRect(M3Ui.PILL, 18f, accent, 2));
+                    caption.setText("");
+                    updateBtn.run();
+                }
+                @Override public void afterTextChanged(Editable s) {}
+            });
+
+            updateBtn.run();
+            content.addView(wrap);
+            et.post(new Runnable() {
+                @Override public void run() {
+                    et.requestFocus();
+                    InputMethodManager imm = (InputMethodManager) act.getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null) imm.showSoftInput(et, InputMethodManager.SHOW_IMPLICIT);
+                }
+            });
+            return;
+        }
+
+        // Pattern confirmation
+        LinearLayout card = (LinearLayout) M3Ui.makeCustomCard(act, 14, 14, M3Ui.R_OUTER);
+        card.setGravity(Gravity.CENTER_HORIZONTAL);
+        final TextView prompt = new TextView(act);
+        prompt.setText("Confirm your pattern");
+        prompt.setTypeface(act.mBold);
+        prompt.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11.2f);
+        prompt.setTextColor(M3Ui.INK);
+        prompt.setPadding(0, 0, 0, 8);
+        card.addView(prompt);
+
+        final M3PatternView[] gridRef = new M3PatternView[1];
+        M3PatternView grid = new M3PatternView(act, accent, new M3PatternView.OnPatternListener() {
+            @Override public void onPatternStart() {
+                prompt.setTextColor(M3Ui.INK);
+                prompt.setText("Confirm your pattern");
+            }
+            @Override public void onPatternComplete(List<Integer> cells) {
+                if (verifyPattern(act, cells)) {
+                    act.mLockVerified = true;
+                    act.replacePage(SearchIndex.PAGE_SCREEN_LOCK);
+                } else {
+                    prompt.setTextColor(M3Ui.DANGER);
+                    prompt.setText("Wrong pattern");
+                    shakeView(gridRef[0], act.mStore);
+                    if (gridRef[0] != null) gridRef[0].setError(true);
+                }
+            }
+        });
+        gridRef[0] = grid;
+        card.addView(grid, new LinearLayout.LayoutParams(170, 170));
+
+        TextView cancel = M3Ui.makePillBtn(act, "Cancel", false, accent, accentOn,
+                act.mBold, new View.OnClickListener() {
+                    @Override public void onClick(View v) { act.onBackPressed(); }
+                });
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 28);
+        clp.topMargin = 10;
+        card.addView(cancel, clp);
+        content.addView(card);
+    }
+
     static void renderScreenLock(final SettingsActivity act, LinearLayout content) {
+        if (isSecureLock(act) && !act.mLockVerified) {
+            renderConfirmLock(act, content);
+            return;
+        }
         String cur = currentLockStatus(act);
         M3Ui.addSectionHeader(act, content, "Current: " + cur, act.mStore.accent, act.mBold);
 

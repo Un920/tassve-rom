@@ -185,8 +185,43 @@ def patch_lock_settings_service():
             new_body = new_body[:reg_m.start()] + ".registers 8" + new_body[reg_m.end():]
         t = t[:mm.start()] + new_body + t[mm.end():]
 
+    # Wrap mLockPatternUtils.passwordToHash(password) inside checkPassword(Ljava/lang/String;I)Z
+    # keeping .registers 14 untouched (at :cond_23, v0, v1, v3 are dead).
+    cp_pat = re.compile(
+        r"(\.method public checkPassword\(Ljava/lang/String;I\)Z.*?\.end method)",
+        flags=re.S,
+    )
+    cpm = cp_pat.search(t)
+    assert cpm, "LockSettingsService.checkPassword not found"
+    cp_body = cpm.group(1)
+    if "try_start_tassve_cp" not in cp_body:
+        cp_call = re.compile(
+            r"(iget-object v8, p0, Lcom/android/server/LockSettingsService;->mLockPatternUtils:Lcom/android/internal/widget/LockPatternUtils;\s+"
+            r"invoke-virtual \{v8, p1\}, Lcom/android/internal/widget/LockPatternUtils;->passwordToHash\(Ljava/lang/String;\)\[B\s+"
+            r"move-result-object v2)"
+        )
+        ccm = cp_call.search(cp_body)
+        assert ccm, "passwordToHash call not found in LockSettingsService.checkPassword"
+        cp_wrapped = (
+            "invoke-static {}, Landroid/os/Binder;->clearCallingIdentity()J\n\n"
+            "    move-result-wide v0\n\n"
+            "    :try_start_tassve_cp\n"
+            "    " + ccm.group(1) + "\n"
+            "    :try_end_tassve_cp\n"
+            "    .catchall {:try_start_tassve_cp .. :try_end_tassve_cp} :catchall_tassve_cp\n\n"
+            "    invoke-static {v0, v1}, Landroid/os/Binder;->restoreCallingIdentity(J)V\n\n"
+            "    goto :goto_tassve_cp_done\n\n"
+            "    :catchall_tassve_cp\n"
+            "    move-exception v3\n\n"
+            "    invoke-static {v0, v1}, Landroid/os/Binder;->restoreCallingIdentity(J)V\n\n"
+            "    throw v3\n\n"
+            "    :goto_tassve_cp_done"
+        )
+        cp_new = cp_body[:ccm.start()] + cp_wrapped + cp_body[ccm.end():]
+        t = t[:cpm.start()] + cp_new + t[cpm.end():]
+
     write_text(p, t)
-    print("LockSettingsService permissions + passwordToHash identity patched OK")
+    print("LockSettingsService permissions + passwordToHash identity (setLockPassword + checkPassword) patched OK")
 
 
 def patch_device_policy_service():

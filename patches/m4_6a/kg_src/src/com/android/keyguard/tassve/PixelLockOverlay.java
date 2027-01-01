@@ -114,15 +114,24 @@ public final class PixelLockOverlay extends FrameLayout {
         if (selectorView.findViewWithTag("mp_pixel_lock") != null) return;
         Context ctx = selectorView.getContext();
 
-        // Hide legacy KitKat children (GlowPad ring, "Android" CarrierText, static XML clocks)
-        for (int i = 0; i < selectorView.getChildCount(); i++) {
-            selectorView.getChildAt(i).setVisibility(View.GONE);
-        }
+        // Hide legacy KitKat children (GlowPad ring, "Android" CarrierText, EmergencyButton, static XML clocks)
+        hideChildren(selectorView);
 
         PixelLockOverlay overlay = new PixelLockOverlay(ctx, selectorView, null);
         overlay.setTag("mp_pixel_lock");
         selectorView.addView(overlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private static void hideChildren(ViewGroup vg) {
+        if (vg == null) return;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View child = vg.getChildAt(i);
+            if (!"mp_pixel_lock".equals(child.getTag())) {
+                child.setVisibility(View.GONE);
+                child.setAlpha(0f);
+            }
+        }
     }
 
     static PixelLockOverlay createCover(Context ctx, CoverCallback cb) {
@@ -342,6 +351,7 @@ public final class PixelLockOverlay extends FrameLayout {
             mRegistered = true;
         }
         mUnlocking = false;
+        if (mHost instanceof ViewGroup) hideChildren((ViewGroup) mHost);
         applySettings();
         refreshText();
     }

@@ -58,6 +58,7 @@ public final class SettingsActivity extends Activity {
     SettingsStore mStore;
     Typeface mBold, mNorm;
     int mPage = SearchIndex.PAGE_HOME;
+    boolean mLockVerified = false;
     private final Stack<Integer> mBackStack = new Stack<Integer>();
     private String mAppInfoPkg = "";
     private String mQuery = "";
@@ -255,10 +256,26 @@ public final class SettingsActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        mLockVerified = false;
         MediaDisplayPages.stopPreview();
         if (mRxReg) { try { unregisterReceiver(mThemeRx); } catch (IllegalArgumentException ignored) {} mRxReg = false; }
         if (mRadioReg) { try { unregisterReceiver(mRadioRx); } catch (IllegalArgumentException ignored) {} mRadioReg = false; }
         if (mRotateObs != null) { try { getContentResolver().unregisterContentObserver(mRotateObs); } catch (Throwable ignored) {} mRotateObs = null; }
+    }
+
+    private static boolean isLockPage(int p) {
+        return p == SearchIndex.PAGE_SCREEN_LOCK
+                || p == SearchIndex.PAGE_CONFIRM_LOCK
+                || p == SearchIndex.PAGE_SET_PIN
+                || p == SearchIndex.PAGE_SET_PASSWORD
+                || p == SearchIndex.PAGE_SET_PATTERN;
+    }
+
+    void replacePage(int page) {
+        if (page == mPage) return;
+        hideKeyboard();
+        mPage = page;
+        animateNavigate(true);
     }
 
     @Override
@@ -273,11 +290,13 @@ public final class SettingsActivity extends Activity {
         }
         if (!mBackStack.isEmpty()) {
             int prev = mBackStack.pop();
+            if (!isLockPage(prev)) mLockVerified = false;
             mPage = prev;
             animateNavigate(false);
             return;
         }
         if (mPage != SearchIndex.PAGE_HOME) {
+            mLockVerified = false;
             mPage = SearchIndex.PAGE_HOME;
             animateNavigate(false);
             return;
@@ -294,6 +313,13 @@ public final class SettingsActivity extends Activity {
                 startActivity(i);
                 return;
             } catch (Throwable ignored) {}
+        }
+        if (page == SearchIndex.PAGE_SCREEN_LOCK && !mLockVerified
+                && SecuritySystemExtras.isSecureLock(this)) {
+            page = SearchIndex.PAGE_CONFIRM_LOCK;
+        }
+        if (!isLockPage(page)) {
+            mLockVerified = false;
         }
         if (page == mPage) return;
         hideKeyboard();
@@ -558,6 +584,7 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_SET_PIN: SecuritySystemExtras.renderPinSetup(this, mContent); break;
             case SearchIndex.PAGE_SET_PASSWORD: SecuritySystemExtras.renderPasswordSetup(this, mContent); break;
             case SearchIndex.PAGE_SET_PATTERN: SecuritySystemExtras.renderPatternSetup(this, mContent); break;
+            case SearchIndex.PAGE_CONFIRM_LOCK: SecuritySystemExtras.renderConfirmLock(this, mContent); break;
         }
         if (resetScroll) mScroll.scrollTo(0, 0);
     }
@@ -600,6 +627,7 @@ public final class SettingsActivity extends Activity {
             case SearchIndex.PAGE_SET_PIN: return "Set PIN";
             case SearchIndex.PAGE_SET_PASSWORD: return "Set password";
             case SearchIndex.PAGE_SET_PATTERN: return "Set pattern";
+            case SearchIndex.PAGE_CONFIRM_LOCK: return "Confirm your lock";
             default: return "Settings";
         }
     }

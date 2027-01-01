@@ -195,9 +195,24 @@ public final class PixelLockSecurityOverlay {
     }
 
     private static void hideLegacy(ViewGroup host) {
+        if (host == null) return;
         for (int i = 0; i < host.getChildCount(); i++) {
             View ch = host.getChildAt(i);
-            if (!"mp_kg_sec".equals(ch.getTag())) ch.setVisibility(View.GONE);
+            if (!"mp_kg_sec".equals(ch.getTag())) {
+                ch.setVisibility(View.GONE);
+                ch.setAlpha(0f);
+            }
+        }
+    }
+
+    private static void hideHostSiblings(ViewGroup target, View root) {
+        if (target == null) return;
+        for (int i = 0; i < target.getChildCount(); i++) {
+            View ch = target.getChildAt(i);
+            if (ch != root) {
+                ch.setVisibility(View.INVISIBLE);
+                ch.setAlpha(0f);
+            }
         }
     }
 
@@ -235,6 +250,8 @@ public final class PixelLockSecurityOverlay {
                     target.addView(root, new FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                 }
+                hideHostSiblings(target, root);
+                hideLegacy(host);
                 root.bringToFront();
             }
         };
@@ -504,6 +521,8 @@ public final class PixelLockSecurityOverlay {
             if (mLogic != null) mLogic.onBouncerClosed();
             setProgress(0f);
             hideIme(this);
+            if (getParent() instanceof ViewGroup) hideHostSiblings((ViewGroup) getParent(), this);
+            hideLegacy(mHost);
         }
 
         void performUnlock() {
@@ -620,6 +639,22 @@ public final class PixelLockSecurityOverlay {
                 mHeaderRegistered = true;
             }
             updateHeaderClock();
+            if (getParent() instanceof ViewGroup) hideHostSiblings((ViewGroup) getParent(), this);
+            hideLegacy(mHost);
+        }
+
+        @Override protected void onWindowVisibilityChanged(int visibility) {
+            super.onWindowVisibilityChanged(visibility);
+            if (visibility == View.VISIBLE) {
+                if (getParent() instanceof ViewGroup) hideHostSiblings((ViewGroup) getParent(), this);
+                hideLegacy(mHost);
+            }
+        }
+
+        @Override protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+            super.onLayout(changed, left, top, right, bottom);
+            if (getParent() instanceof ViewGroup) hideHostSiblings((ViewGroup) getParent(), this);
+            hideLegacy(mHost);
         }
 
         @Override protected void onDetachedFromWindow() {
