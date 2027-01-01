@@ -35,6 +35,8 @@ final class SettingsStore {
     static final String KEY_NOTIF_LOCK = "tassve_notif_lockscreen";
     static final String KEY_NOTIF_LED = "tassve_notif_led";
     static final String KEY_BT_PERM_DISC = "tassve_bt_perm_discoverable";
+    static final String KEY_PIN_AUTO_CONFIRM = "tassve_pin_auto_confirm";
+    static final String KEY_PIN_LENGTH = "tassve_pin_length";
     static final String DEFAULT_QS = "wifi,data,sound,rotate,bt,airplane,battery,settings";
 
     static final String[][] PRESETS = {

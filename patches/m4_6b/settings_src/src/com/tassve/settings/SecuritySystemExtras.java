@@ -5,8 +5,10 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.database.Cursor;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.PorterDuff;
+import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
@@ -18,6 +20,7 @@ import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.animation.CycleInterpolator;
@@ -88,6 +91,7 @@ final class SecuritySystemExtras {
         if (lpu == null) return false;
         try {
             lpu.getClass().getMethod("clearLock", boolean.class).invoke(lpu, false);
+            act.mStore.putSysInt(SettingsStore.KEY_PIN_LENGTH, 0);
             return true;
         } catch (Throwable e) {
             Log.w(TAG, "clearLock failed", e);
@@ -114,6 +118,8 @@ final class SecuritySystemExtras {
         try {
             Method m = lpu.getClass().getMethod("saveLockPassword", String.class, int.class);
             m.invoke(lpu, pwd, quality);
+            act.mStore.putSysInt(SettingsStore.KEY_PIN_LENGTH, quality == 131072 ? pwd.length() : 0);
+            act.mStore.broadcast();
             return true;
         } catch (Throwable e) {
             Log.w(TAG, "saveLockPassword failed", e);
@@ -199,7 +205,14 @@ final class SecuritySystemExtras {
         M3Ui.addGroup(content, g);
 
         boolean patVis = SettingsStore.getSecureInt(act.getContentResolver(), "lock_pattern_visible_pattern", 1) != 0;
+        boolean autoConfirm = SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_PIN_AUTO_CONFIRM, 0) != 0;
         M3Ui.Group opt = new M3Ui.Group(act);
+        opt.add(M3Ui.makeToggleRow(act, "Auto-confirm unlock", "Unlock PIN without pressing Enter",
+                autoConfirm, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
+                    @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
+                        act.mStore.setInt(SettingsStore.KEY_PIN_AUTO_CONFIRM, on ? 1 : 0);
+                    }
+                }));
         opt.add(M3Ui.makeToggleRow(act, "Make pattern visible", "Show connecting line on lockscreen",
                 patVis, act.mStore, act.mBold, act.mNorm, new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
@@ -246,11 +259,87 @@ final class SecuritySystemExtras {
     }
 
     // ---------------- Remastered Pixel M3 PIN Setup ----------------
+    private static int mixArgb(int a, int b, float w) {
+        float i = 1f - w;
+        return Color.argb(
+                Math.round(Color.alpha(a) * i + Color.alpha(b) * w),
+                Math.round(Color.red(a) * i + Color.red(b) * w),
+                Math.round(Color.green(a) * i + Color.green(b) * w),
+                Math.round(Color.blue(a) * i + Color.blue(b) * w));
+    }
+
+    private static final class MorphPinKey extends FrameLayout {
+        private final Paint mBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF mRect = new RectF();
+        private int mBaseCol;
+        private int mPressCol;
+        private float mFrac = 0f;
+        private float mTarget = 0f;
+        private long mLast = 0L;
+        private boolean mAnim = false;
+
+        MorphPinKey(Context ctx, int baseCol, int pressCol) {
+            super(ctx);
+            mBaseCol = baseCol;
+            mPressCol = pressCol;
+            setWillNotDraw(false);
+            setClickable(true);
+        }
+
+        void setColors(int baseCol, int pressCol) {
+            mBaseCol = baseCol;
+            mPressCol = pressCol;
+            invalidate();
+        }
+
+        private void go(float t) {
+            mTarget = t;
+            mLast = android.os.SystemClock.uptimeMillis();
+            mAnim = true;
+            invalidate();
+        }
+
+        @Override public boolean onTouchEvent(MotionEvent ev) {
+            int a = ev.getActionMasked();
+            if (a == MotionEvent.ACTION_DOWN) go(1f);
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) go(0f);
+            return super.onTouchEvent(ev);
+        }
+
+        @Override protected void onDraw(Canvas c) {
+            if (mAnim) {
+                long now = android.os.SystemClock.uptimeMillis();
+                float dt = Math.min(50f, Math.max(1f, now - mLast));
+                mLast = now;
+                if (mFrac < mTarget) mFrac = Math.min(mTarget, mFrac + dt / 90f);
+                else if (mFrac > mTarget) mFrac = Math.max(mTarget, mFrac - dt / 180f);
+                if (Math.abs(mFrac - mTarget) < 0.005f) {
+                    mFrac = mTarget;
+                    mAnim = false;
+                } else {
+                    postInvalidateOnAnimation();
+                }
+            }
+            float w = getWidth(), h = getHeight();
+            float s = 1f - 0.08f * mFrac;
+            float dx = w * (1f - s) * 0.5f;
+            float dy = h * (1f - s) * 0.5f;
+            mRect.set(dx, dy, w - dx, h - dy);
+            float maxR = Math.min(mRect.width(), mRect.height()) * 0.5f;
+            float rad = maxR + (9f - maxR) * mFrac;
+            mBg.setColor(mixArgb(mBaseCol, mPressCol, mFrac));
+            c.drawRoundRect(mRect, rad, rad, mBg);
+        }
+    }
+
     private static final class M3PinDotsView extends View {
         private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final float[] mPop = new float[12];
         private int mCount = 0;
         private boolean mError = false;
         private final int mAccent;
+        private long mLast = 0L;
+        private boolean mAnim = false;
 
         M3PinDotsView(Context ctx, int accent) {
             super(ctx);
@@ -258,12 +347,34 @@ final class SecuritySystemExtras {
         }
 
         void setState(int count, boolean error) {
-            mCount = count;
+            int cl = Math.max(0, Math.min(12, count));
+            if (cl > mCount) {
+                for (int i = mCount; i < cl; i++) mPop[i] = 0.01f;
+            }
+            mCount = cl;
             mError = error;
+            mLast = android.os.SystemClock.uptimeMillis();
+            mAnim = true;
             invalidate();
         }
 
         @Override protected void onDraw(Canvas c) {
+            boolean more = false;
+            if (mAnim) {
+                long now = android.os.SystemClock.uptimeMillis();
+                float dt = Math.min(50f, Math.max(1f, now - mLast));
+                mLast = now;
+                for (int i = 0; i < 12; i++) {
+                    if (i < mCount && mPop[i] < 1f) {
+                        mPop[i] = Math.min(1f, mPop[i] + dt / 170f);
+                        if (mPop[i] < 1f) more = true;
+                    } else if (i >= mCount && mPop[i] > 0f) {
+                        mPop[i] = Math.max(0f, mPop[i] - dt / 110f);
+                        if (mPop[i] > 0f) more = true;
+                    }
+                }
+                if (!more) mAnim = false;
+            }
             float w = getWidth();
             float cy = getHeight() * 0.5f;
             int total = Math.max(4, mCount);
@@ -271,10 +382,12 @@ final class SecuritySystemExtras {
             float startX = w * 0.5f - (total - 1) * spacing * 0.5f;
             for (int i = 0; i < total; i++) {
                 float cx = startX + i * spacing;
-                if (i < mCount) {
+                float p = i < 12 ? mPop[i] : 0f;
+                if (p > 0.01f) {
+                    float s = i < mCount ? (1f + (float) Math.sin(p * Math.PI) * 0.3f * (1f - p)) : p;
                     mPaint.setStyle(Paint.Style.FILL);
                     mPaint.setColor(mError ? M3Ui.DANGER : mAccent);
-                    c.drawCircle(cx, cy, 4.2f, mPaint);
+                    c.drawCircle(cx, cy, 4.2f * Math.max(0.15f, s), mPaint);
                 } else {
                     mPaint.setStyle(Paint.Style.STROKE);
                     mPaint.setStrokeWidth(1.5f);
@@ -282,6 +395,7 @@ final class SecuritySystemExtras {
                     c.drawCircle(cx, cy, 3.2f, mPaint);
                 }
             }
+            if (more) postInvalidateOnAnimation();
         }
     }
 
@@ -291,6 +405,9 @@ final class SecuritySystemExtras {
         final String[] firstPin = new String[1];
         final StringBuilder entered = new StringBuilder();
         final boolean[] isConfirm = new boolean[1];
+        final boolean[] autoUnlock = new boolean[] {
+                SettingsStore.getInt(act.getContentResolver(), SettingsStore.KEY_PIN_AUTO_CONFIRM, 0) != 0
+        };
 
         LinearLayout wrap = new LinearLayout(act);
         wrap.setOrientation(LinearLayout.VERTICAL);
@@ -300,7 +417,7 @@ final class SecuritySystemExtras {
         final TextView title = new TextView(act);
         title.setText("Set a PIN");
         title.setTypeface(act.mBold);
-        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13.0f);
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12.6f);
         title.setTextColor(M3Ui.INK);
         title.setGravity(Gravity.CENTER);
         wrap.addView(title);
@@ -308,7 +425,7 @@ final class SecuritySystemExtras {
         final TextView sub = new TextView(act);
         sub.setText("Step 1 of 2 · At least 4 digits");
         sub.setTypeface(act.mNorm);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.6f);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.4f);
         sub.setTextColor(M3Ui.INK2);
         sub.setGravity(Gravity.CENTER);
         LinearLayout.LayoutParams slp = new LinearLayout.LayoutParams(
@@ -317,41 +434,37 @@ final class SecuritySystemExtras {
         wrap.addView(sub, slp);
 
         final FrameLayout dotsPill = new FrameLayout(act);
-        dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 13f, M3Ui.OUTLINE, 1));
+        dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
         final M3PinDotsView dots = new M3PinDotsView(act, accent);
         dotsPill.addView(dots, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(160, 24);
-        dlp.topMargin = 5;
-        dlp.bottomMargin = 6;
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(158, 22);
+        dlp.topMargin = 4;
+        dlp.bottomMargin = 5;
         wrap.addView(dotsPill, dlp);
 
-        final FrameLayout backKey = new FrameLayout(act);
-        backKey.setClickable(true);
-        backKey.setBackground(ovalBg(KEY_ACTION_BG, KEY_PRESS));
-        M3Dialog.attachPressScale(backKey);
+        final int pressTint = mixArgb(KEY_BG, accent, 0.35f);
+        final MorphPinKey backKey = new MorphPinKey(act, KEY_ACTION_BG, pressTint);
         final ImageView backIv = new ImageView(act);
         backIv.setImageResource(R.drawable.ic_backspace);
         backIv.setColorFilter(M3Ui.INK2, PorterDuff.Mode.SRC_IN);
-        backKey.addView(backIv, new FrameLayout.LayoutParams(16, 16, Gravity.CENTER));
+        backKey.addView(backIv, new FrameLayout.LayoutParams(15, 15, Gravity.CENTER));
 
-        final FrameLayout okKey = new FrameLayout(act);
-        okKey.setClickable(true);
-        M3Dialog.attachPressScale(okKey);
+        final MorphPinKey okKey = new MorphPinKey(act, KEY_ACTION_BG, KEY_PRESS);
         final ImageView okIv = new ImageView(act);
         okIv.setImageResource(R.drawable.ic_arrow_forward);
-        okKey.addView(okIv, new FrameLayout.LayoutParams(16, 16, Gravity.CENTER));
+        okKey.addView(okIv, new FrameLayout.LayoutParams(15, 15, Gravity.CENTER));
 
         final Runnable refreshUi = new Runnable() {
             @Override public void run() {
                 int len = entered.length();
                 dots.setState(len, false);
-                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 14f, M3Ui.OUTLINE, 1));
+                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
                 backIv.setAlpha(len > 0 ? 1f : 0.4f);
                 boolean ready = len >= 4;
                 okIv.setImageResource(isConfirm[0] ? R.drawable.ic_check : R.drawable.ic_arrow_forward);
-                okKey.setBackground(ovalBg(ready ? accent : KEY_ACTION_BG,
-                        ready ? M3Ui.mix(accent, M3Ui.INK, 0.18f) : KEY_PRESS));
+                okKey.setColors(ready ? accent : KEY_ACTION_BG,
+                        ready ? M3Ui.mix(accent, M3Ui.INK, 0.18f) : KEY_PRESS);
                 okIv.setColorFilter(ready ? accentOn : M3Ui.HINT, PorterDuff.Mode.SRC_IN);
             }
         };
@@ -359,7 +472,7 @@ final class SecuritySystemExtras {
         final Runnable showError = new Runnable() {
             @Override public void run() {
                 dots.setState(entered.length(), true);
-                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 14f, M3Ui.DANGER, 1));
+                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.DANGER, 1));
                 sub.setTextColor(M3Ui.DANGER);
                 shakeView(dotsPill, act.mStore);
             }
@@ -414,6 +527,7 @@ final class SecuritySystemExtras {
                     stepConfirm.run();
                 } else {
                     if (cur.equals(firstPin[0])) {
+                        act.mStore.putSysInt(SettingsStore.KEY_PIN_AUTO_CONFIRM, autoUnlock[0] ? 1 : 0);
                         boolean ok = savePassword(act, firstPin[0], 131072);
                         act.toast(ok ? "PIN saved" : "Could not save PIN");
                         act.onBackPressed();
@@ -424,8 +538,8 @@ final class SecuritySystemExtras {
                         dotsPill.postDelayed(new Runnable() {
                             @Override public void run() {
                                 dots.setState(0, false);
-                                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 14f, M3Ui.OUTLINE, 1));
-                                okKey.setBackground(ovalBg(KEY_ACTION_BG, KEY_PRESS));
+                                dotsPill.setBackground(M3Ui.roundRect(M3Ui.CARD, 12f, M3Ui.OUTLINE, 1));
+                                okKey.setColors(KEY_ACTION_BG, KEY_PRESS);
                                 okIv.setColorFilter(M3Ui.HINT, PorterDuff.Mode.SRC_IN);
                                 backIv.setAlpha(0.4f);
                             }
@@ -449,7 +563,7 @@ final class SecuritySystemExtras {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(Gravity.CENTER);
             for (int c = 0; c < 3; c++) {
-                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(38, 38);
+                LinearLayout.LayoutParams klp = new LinearLayout.LayoutParams(36, 36);
                 klp.setMargins(6, 2, 6, 2);
                 if (r == 3 && c == 0) {
                     row.addView(backKey, klp);
@@ -457,15 +571,15 @@ final class SecuritySystemExtras {
                     row.addView(okKey, klp);
                 } else {
                     final String digit = rows[r][c];
-                    TextView key = new TextView(act);
-                    key.setText(digit);
-                    key.setTypeface(act.mBold);
-                    key.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16f);
-                    key.setTextColor(M3Ui.INK);
-                    key.setGravity(Gravity.CENTER);
-                    key.setBackground(ovalBg(KEY_BG, KEY_PRESS));
-                    key.setClickable(true);
-                    M3Dialog.attachPressScale(key);
+                    MorphPinKey key = new MorphPinKey(act, KEY_BG, pressTint);
+                    TextView tv = new TextView(act);
+                    tv.setText(digit);
+                    tv.setTypeface(act.mBold);
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15.5f);
+                    tv.setTextColor(M3Ui.INK);
+                    tv.setGravity(Gravity.CENTER);
+                    key.addView(tv, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
                     key.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             if (entered.length() >= 12) return;
@@ -481,6 +595,47 @@ final class SecuritySystemExtras {
             pad.addView(row);
         }
         wrap.addView(pad);
+
+        // Compact M3 pill toggle: Auto-confirm unlock (fits cleanly on 240x320 with zero scroll)
+        final LinearLayout autoChip = new LinearLayout(act);
+        autoChip.setOrientation(LinearLayout.HORIZONTAL);
+        autoChip.setGravity(Gravity.CENTER);
+        autoChip.setPadding(10, 0, 10, 0);
+        autoChip.setClickable(true);
+        final ImageView autoIv = new ImageView(act);
+        autoIv.setImageResource(R.drawable.ic_check);
+        autoChip.addView(autoIv, new LinearLayout.LayoutParams(12, 12));
+        final TextView autoTv = new TextView(act);
+        autoTv.setText("Auto-confirm unlock");
+        autoTv.setTypeface(act.mBold);
+        autoTv.setTextSize(TypedValue.COMPLEX_UNIT_PX, 8.8f);
+        autoTv.setPadding(5, 0, 0, 0);
+        autoChip.addView(autoTv);
+
+        final Runnable paintAutoChip = new Runnable() {
+            @Override public void run() {
+                boolean on = autoUnlock[0];
+                autoChip.setBackground(M3Ui.roundRect(
+                        on ? mixArgb(M3Ui.CARD, accent, 0.24f) : M3Ui.CARD,
+                        12f, on ? accent : M3Ui.OUTLINE, 1));
+                autoIv.setVisibility(on ? View.VISIBLE : View.GONE);
+                autoIv.setColorFilter(accent, PorterDuff.Mode.SRC_IN);
+                autoTv.setPadding(on ? 5 : 0, 0, 0, 0);
+                autoTv.setTextColor(on ? accent : M3Ui.INK2);
+            }
+        };
+        autoChip.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                autoUnlock[0] = !autoUnlock[0];
+                act.mStore.setInt(SettingsStore.KEY_PIN_AUTO_CONFIRM, autoUnlock[0] ? 1 : 0);
+                paintAutoChip.run();
+            }
+        });
+        paintAutoChip.run();
+        LinearLayout.LayoutParams aclp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, 24);
+        aclp.topMargin = 5;
+        wrap.addView(autoChip, aclp);
+
         refreshUi.run();
         content.addView(wrap);
     }
