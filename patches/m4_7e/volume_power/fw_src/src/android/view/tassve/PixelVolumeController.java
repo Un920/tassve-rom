@@ -1,0 +1,1411 @@
+package android.view.tassve;
+
+import android.animation.Animator;
+import android.animation.AnimatorListenerAdapter;
+import android.animation.ValueAnimator;
+import android.app.Dialog;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.media.AudioManager;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.lang.reflect.Method;
+
+/**
+ * Authentic Google Pixel Material 3 Volume Controller replacing KitKat's horizontal Holo VolumePanel.
+ * Pure zero-dependency API 19 Java scaled for 240x320 LDPI.
+ * - Compact vertical right-edge pill (Ringer button + collapsible 3-mode selector, thick vertical
+ *   pill slider with bottom-anchored dark-ink stream icon, bottom "..." More button).
+ * - Expanded centered 28dp M3 Volume Sheet (Media, Call, Ring, Alarm thick pill sliders + Settings).
+ * - Live reactive to com.tassve.ACTION_THEME_CHANGED & Settings.Global.ANIMATOR_DURATION_SCALE.
+ */
+public final class PixelVolumeController {
+    private static final String ACTION_THEME_CHANGED = "com.tassve.ACTION_THEME_CHANGED";
+    private static final long IDLE_TIMEOUT_MS = 3000L;
+    private static final int SURFACE_CARD = 0xFF1D1B24;
+    private static final int SURFACE_PILL = 0xFF2B2933;
+    private static final int OUTLINE_COLOR = 0xFF3A3746;
+    private static final int INK_PRIMARY = 0xFFF4EFF4;
+    private static final int INK_SECONDARY = 0xFFB5B0C0;
+    private static final int SCRIM_COLOR = 0xB008080C;
+    private static final int TYPE_VOLUME_OVERLAY = 0x7e4;
+    private static final int TYPE_SYSTEM_ERROR = 0x7da;
+
+    private static PixelVolumeController sInstance;
+
+    private final Context mCtx;
+    private final AudioManager mAudioManager;
+    private final Handler mHandler;
+    private final float mDensity;
+
+    private int mAccent = 0xFFD0BCFF;
+    private int mAccentOn = 0xFF381E72;
+    private int mActiveStream = AudioManager.STREAM_MUSIC;
+    private boolean mDragging = false;
+    private boolean mRingerOpen = false;
+    private boolean mCompactDismissing = false;
+    private boolean mExpandedDismissing = false;
+    private boolean mReceiverRegistered = false;
+
+    // Compact vertical pill dialog
+    private Dialog mCompactDialog;
+    private LinearLayout mCompactRoot;
+    private LinearLayout mRingerSelector;
+    private LinearLayout mCompactPill;
+    private CircleIconBtn mTopRingerBtn;
+    private VerticalVolumePillView mCompactSlider;
+    private CircleIconBtn mMoreBtn;
+    private CircleIconBtn[] mModeBtns;
+    private ValueAnimator mCompactAnim;
+
+    // Expanded 4-stream sheet dialog
+    private Dialog mExpandedDialog;
+    private View mExpandedScrim;
+    private LinearLayout mExpandedCard;
+    private TextView mExpandedModePill;
+    private TextView mDoneBtn;
+    private TextView mSettingsBtn;
+    private final HorizontalVolumePillView[] mSheetSliders = new HorizontalVolumePillView[4];
+    private final TextView[] mSheetLabels = new TextView[4];
+    private ValueAnimator mExpandedAnim;
+
+    // Safe volume warning M3 dialog
+    private Dialog mSafeVolDialog;
+
+    private static final int[] SHEET_STREAMS = {
+            AudioManager.STREAM_MUSIC,
+            AudioManager.STREAM_VOICE_CALL,
+            AudioManager.STREAM_RING,
+            AudioManager.STREAM_ALARM,
+    };
+    private static final String[] SHEET_NAMES = { "Media", "Call", "Ring", "Alarm" };
+
+    private final Runnable mTimeoutRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!mDragging && !mRingerOpen && !isExpandedShowing()) {
+                dismissCompact(true);
+            }
+        }
+    };
+
+    private final BroadcastReceiver mReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            String act = intent != null ? intent.getAction() : "";
+            if (ACTION_THEME_CHANGED.equals(act)) {
+                mHandler.post(new Runnable() {
+                    @Override public void run() { reloadTheme(); }
+                });
+            } else if (AudioManager.RINGER_MODE_CHANGED_ACTION.equals(act)) {
+                mHandler.post(new Runnable() {
+                    @Override public void run() { refreshRingerUi(); }
+                });
+            } else if (Intent.ACTION_CLOSE_SYSTEM_DIALOGS.equals(act)
+                    || Intent.ACTION_SCREEN_OFF.equals(act)) {
+                mHandler.post(new Runnable() {
+                    @Override public void run() {
+                        dismissCompact(false);
+                        dismissExpanded(false);
+                    }
+                });
+            }
+        }
+    };
+
+    private PixelVolumeController(Context ctx) {
+        Context app = ctx.getApplicationContext();
+        mCtx = app != null ? app : ctx;
+        mAudioManager = (AudioManager) mCtx.getSystemService(Context.AUDIO_SERVICE);
+        mHandler = new Handler(Looper.getMainLooper());
+        float d = mCtx.getResources().getDisplayMetrics().density;
+        mDensity = d > 0f ? d : 0.75f;
+        mAccent = PixelVolumeMotion.readAccent(mCtx);
+        mAccentOn = PixelVolumeMotion.readAccentOn(mCtx);
+        registerReceivers();
+    }
+
+    private void registerReceivers() {
+        if (mReceiverRegistered) return;
+        try {
+            IntentFilter f = new IntentFilter();
+            f.addAction(ACTION_THEME_CHANGED);
+            f.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
+            f.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
+            f.addAction(Intent.ACTION_SCREEN_OFF);
+            mCtx.registerReceiver(mReceiver, f);
+            mReceiverRegistered = true;
+        } catch (Throwable ignored) {}
+    }
+
+    private static synchronized PixelVolumeController get(Context ctx) {
+        if (sInstance == null) {
+            sInstance = new PixelVolumeController(ctx);
+        }
+        return sInstance;
+    }
+
+    public static void showVolumeChanged(final Context ctx, final int streamType, final int flags) {
+        if (ctx == null) return;
+        final PixelVolumeController ctrl = get(ctx);
+        ctrl.mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                ctrl.handleVolumeChanged(streamType, flags);
+            }
+        });
+    }
+
+    public static void onMuteChanged(final Context ctx, final int streamType, final int flags) {
+        if (ctx == null) return;
+        final PixelVolumeController ctrl = get(ctx);
+        ctrl.mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (ctrl.isCompactShowing() || ctrl.isExpandedShowing()) {
+                    ctrl.refreshAllSliders(true);
+                }
+            }
+        });
+    }
+
+    public static void onRingerModeChanged(final Context ctx) {
+        if (ctx == null) return;
+        final PixelVolumeController ctrl = get(ctx);
+        ctrl.mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                ctrl.refreshRingerUi();
+            }
+        });
+    }
+
+    public static void showSafeVolumeWarning(final Context ctx, final AudioManager am, final int flags) {
+        if (ctx == null) return;
+        final PixelVolumeController ctrl = get(ctx);
+        ctrl.mHandler.post(new Runnable() {
+            @Override
+            public void run() {
+                ctrl.handleSafeVolumeWarning(am, flags);
+            }
+        });
+    }
+
+    private int dp(float v) {
+        return Math.max(1, Math.round(v * mDensity));
+    }
+
+    private float dpf(float v) {
+        return v * mDensity;
+    }
+
+    private int getMax(int streamType) {
+        if (mAudioManager == null) return 15;
+        int m = mAudioManager.getStreamMaxVolume(streamType);
+        return m > 0 ? m : 1;
+    }
+
+    private int getVol(int streamType) {
+        if (mAudioManager == null) return 0;
+        return Math.max(0, mAudioManager.getStreamVolume(streamType));
+    }
+
+    private void forceVolumeControlStream(int stream) {
+        try {
+            if (mAudioManager != null) {
+                Method m = mAudioManager.getClass().getMethod("forceVolumeControlStream", int.class);
+                m.invoke(mAudioManager, Integer.valueOf(stream));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private int getRingerMode() {
+        if (mAudioManager == null) return AudioManager.RINGER_MODE_NORMAL;
+        return mAudioManager.getRingerMode();
+    }
+
+    private String iconForRinger(int mode) {
+        if (mode == AudioManager.RINGER_MODE_VIBRATE) return "vibration";
+        if (mode == AudioManager.RINGER_MODE_SILENT) return "notifications_off";
+        return "notifications_active";
+    }
+
+    private String labelForRinger(int mode) {
+        if (mode == AudioManager.RINGER_MODE_VIBRATE) return "Vibrate";
+        if (mode == AudioManager.RINGER_MODE_SILENT) return "Silent";
+        return "Ring";
+    }
+
+    private String iconForStream(int streamType, int vol) {
+        if (streamType == AudioManager.STREAM_VOICE_CALL
+                || streamType == 6 /* STREAM_BLUETOOTH_SCO */) {
+            return vol <= 0 ? "volume_off" : "call";
+        }
+        if (streamType == AudioManager.STREAM_ALARM) {
+            return vol <= 0 ? "volume_off" : "alarm";
+        }
+        if (streamType == AudioManager.STREAM_RING
+                || streamType == AudioManager.STREAM_NOTIFICATION
+                || streamType == AudioManager.STREAM_SYSTEM) {
+            int rm = getRingerMode();
+            if (rm == AudioManager.RINGER_MODE_VIBRATE) return "vibration";
+            if (rm == AudioManager.RINGER_MODE_SILENT || vol <= 0) return "notifications_off";
+            return "notifications_active";
+        }
+        return vol <= 0 ? "volume_off" : "music_note";
+    }
+
+    private void reloadTheme() {
+        mAccent = PixelVolumeMotion.readAccent(mCtx);
+        mAccentOn = PixelVolumeMotion.readAccentOn(mCtx);
+        if (mCompactSlider != null) {
+            mCompactSlider.setColors(mAccent, mAccentOn);
+        }
+        if (mTopRingerBtn != null) {
+            updateTopRingerBtnStyle();
+        }
+        updateModeButtons();
+        for (int i = 0; i < mSheetSliders.length; i++) {
+            if (mSheetSliders[i] != null) mSheetSliders[i].setColors(mAccent, mAccentOn);
+        }
+        if (mDoneBtn != null) {
+            mDoneBtn.setBackground(pillDrawable(mAccent, 0, dp(16)));
+            mDoneBtn.setTextColor(mAccentOn);
+        }
+        if (mExpandedModePill != null) {
+            updateExpandedModePill();
+        }
+    }
+
+    private void handleVolumeChanged(int streamType, int flags) {
+        // Ignore remote placeholder (-200) or master (-100) only if invalid
+        int effectiveStream = streamType;
+        if (effectiveStream < 0 || effectiveStream > 10) {
+            effectiveStream = AudioManager.STREAM_MUSIC;
+        }
+        mActiveStream = effectiveStream;
+        mAccent = PixelVolumeMotion.readAccent(mCtx);
+        mAccentOn = PixelVolumeMotion.readAccentOn(mCtx);
+
+        if (isExpandedShowing()) {
+            refreshAllSliders(true);
+            return;
+        }
+        ensureCompactDialog();
+        int vol = getVol(effectiveStream);
+        int max = getMax(effectiveStream);
+        mCompactSlider.setStreamData(effectiveStream, vol, max, iconForStream(effectiveStream, vol), isCompactShowing());
+        mCompactSlider.setColors(mAccent, mAccentOn);
+        updateTopRingerBtnStyle();
+        updateModeButtons();
+
+        if (!isCompactShowing() || mCompactDismissing) {
+            showCompactAnimated(effectiveStream);
+        }
+        resetTimeout();
+    }
+
+    private boolean isCompactShowing() {
+        return mCompactDialog != null && mCompactDialog.isShowing();
+    }
+
+    private boolean isExpandedShowing() {
+        return mExpandedDialog != null && mExpandedDialog.isShowing();
+    }
+
+    private void resetTimeout() {
+        mHandler.removeCallbacks(mTimeoutRunnable);
+        if (!mDragging && !mRingerOpen && !isExpandedShowing()) {
+            mHandler.postDelayed(mTimeoutRunnable, IDLE_TIMEOUT_MS);
+        }
+    }
+
+    private void pauseTimeout() {
+        mHandler.removeCallbacks(mTimeoutRunnable);
+    }
+
+    private GradientDrawable pillDrawable(int fill, int stroke, int radiusPx) {
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(fill);
+        gd.setCornerRadius(radiusPx);
+        if (stroke != 0) gd.setStroke(1, stroke);
+        return gd;
+    }
+
+    private void ensureCompactDialog() {
+        if (mCompactDialog != null) return;
+
+        mCompactDialog = new Dialog(mCtx) {
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                    if (mRingerOpen) {
+                        toggleRingerSelector(false);
+                        resetTimeout();
+                    } else {
+                        dismissCompact(true);
+                    }
+                    return true;
+                }
+                return super.onTouchEvent(event);
+            }
+        };
+        mCompactDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        mCompactDialog.setTitle("Volume control");
+
+        mCompactRoot = new LinearLayout(mCtx);
+        mCompactRoot.setOrientation(LinearLayout.HORIZONTAL);
+        mCompactRoot.setGravity(Gravity.TOP | Gravity.END);
+        mCompactRoot.setClipChildren(false);
+        mCompactRoot.setClipToPadding(false);
+
+        // Collapsible 3-mode ringer selector pill (left of top button)
+        mRingerSelector = new LinearLayout(mCtx);
+        mRingerSelector.setOrientation(LinearLayout.HORIZONTAL);
+        mRingerSelector.setGravity(Gravity.CENTER_VERTICAL);
+        mRingerSelector.setBackground(pillDrawable(SURFACE_CARD, OUTLINE_COLOR, dp(22)));
+        int sp = dp(4);
+        mRingerSelector.setPadding(sp, sp, sp, sp);
+        mRingerSelector.setVisibility(View.GONE);
+
+        final int[] modes = {
+                AudioManager.RINGER_MODE_NORMAL,
+                AudioManager.RINGER_MODE_VIBRATE,
+                AudioManager.RINGER_MODE_SILENT
+        };
+        mModeBtns = new CircleIconBtn[3];
+        for (int i = 0; i < 3; i++) {
+            final int mode = modes[i];
+            CircleIconBtn btn = new CircleIconBtn(mCtx, iconForRinger(mode));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
+            if (i < 2) lp.rightMargin = dp(4);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    setRingerMode(mode);
+                    toggleRingerSelector(false);
+                    resetTimeout();
+                }
+            });
+            mModeBtns[i] = btn;
+            mRingerSelector.addView(btn, lp);
+        }
+        LinearLayout.LayoutParams selLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        selLp.rightMargin = dp(6);
+        selLp.topMargin = dp(2);
+        mCompactRoot.addView(mRingerSelector, selLp);
+
+        // Compact right-edge vertical pill
+        mCompactPill = new LinearLayout(mCtx);
+        mCompactPill.setOrientation(LinearLayout.VERTICAL);
+        mCompactPill.setGravity(Gravity.CENTER_HORIZONTAL);
+        mCompactPill.setBackground(pillDrawable(SURFACE_CARD, OUTLINE_COLOR, dp(26)));
+        int pp = dp(5);
+        mCompactPill.setPadding(pp, pp, pp, pp);
+
+        // Top ringer button
+        mTopRingerBtn = new CircleIconBtn(mCtx, iconForRinger(getRingerMode()));
+        mTopRingerBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                toggleRingerSelector(!mRingerOpen);
+                if (mRingerOpen) pauseTimeout();
+                else resetTimeout();
+            }
+        });
+        mCompactPill.addView(mTopRingerBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        // Middle thick vertical rounded pill slider
+        mCompactSlider = new VerticalVolumePillView(mCtx);
+        LinearLayout.LayoutParams slLp = new LinearLayout.LayoutParams(dp(42), dp(126));
+        slLp.topMargin = dp(6);
+        slLp.bottomMargin = dp(6);
+        mCompactSlider.setListener(new SliderListener() {
+            @Override
+            public void onDragStart() {
+                mDragging = true;
+                pauseTimeout();
+            }
+
+            @Override
+            public void onValueChanged(int streamType, int newVol) {
+                if (mAudioManager != null) {
+                    mAudioManager.setStreamVolume(streamType, newVol, 0);
+                }
+                mCompactSlider.setIcon(iconForStream(streamType, newVol));
+                if (streamType == AudioManager.STREAM_RING) refreshRingerUi();
+            }
+
+            @Override
+            public void onDragEnd() {
+                mDragging = false;
+                resetTimeout();
+            }
+        });
+        mCompactPill.addView(mCompactSlider, slLp);
+
+        // Bottom "..." More button -> expanded 4-stream sheet
+        mMoreBtn = new CircleIconBtn(mCtx, "more_horiz");
+        mMoreBtn.setColors(SURFACE_PILL, INK_PRIMARY);
+        mMoreBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                mRingerOpen = false;
+                mRingerSelector.setVisibility(View.GONE);
+                dismissCompact(false);
+                showExpandedSheet();
+            }
+        });
+        mCompactPill.addView(mMoreBtn, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        mCompactRoot.addView(mCompactPill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        mCompactDialog.setContentView(mCompactRoot);
+        mCompactDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                mHandler.removeCallbacks(mTimeoutRunnable);
+                mRingerOpen = false;
+                if (mRingerSelector != null) mRingerSelector.setVisibility(View.GONE);
+                if (mAudioManager != null && !isExpandedShowing()) {
+                    forceVolumeControlStream(-1);
+                }
+            }
+        });
+
+        Window w = mCompactDialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setWindowAnimations(0);
+            w.setGravity(Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.token = null;
+            lp.type = TYPE_VOLUME_OVERLAY;
+            lp.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.x = dp(8);
+            lp.y = 0;
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+            w.setAttributes(lp);
+        }
+    }
+
+    private void showCompactAnimated(int streamType) {
+        if (mCompactAnim != null) {
+            mCompactAnim.cancel();
+            mCompactAnim = null;
+        }
+        mCompactDismissing = false;
+        mRingerOpen = false;
+        if (mRingerSelector != null) mRingerSelector.setVisibility(View.GONE);
+
+        if (mAudioManager != null) {
+            forceVolumeControlStream(streamType);
+        }
+
+        final float slideDist = dpf(44);
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 220L);
+        if (dur <= 0L) {
+            mCompactRoot.setTranslationX(0f);
+            mCompactRoot.setAlpha(1f);
+            if (!mCompactDialog.isShowing()) mCompactDialog.show();
+            return;
+        }
+        mCompactRoot.setTranslationX(slideDist);
+        mCompactRoot.setAlpha(0f);
+        if (!mCompactDialog.isShowing()) mCompactDialog.show();
+        mCompactAnim = ValueAnimator.ofFloat(0f, 1f);
+        mCompactAnim.setDuration(dur);
+        mCompactAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+        mCompactAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float f = ((Float) a.getAnimatedValue()).floatValue();
+                mCompactRoot.setTranslationX(slideDist * (1f - f));
+                mCompactRoot.setAlpha(f);
+            }
+        });
+        mCompactAnim.start();
+    }
+
+    private void dismissCompact(boolean animate) {
+        if (!isCompactShowing()) return;
+        mHandler.removeCallbacks(mTimeoutRunnable);
+        if (mCompactAnim != null) {
+            mCompactAnim.cancel();
+            mCompactAnim = null;
+        }
+        if (!animate) {
+            mCompactDismissing = false;
+            try { mCompactDialog.dismiss(); } catch (Throwable ignored) {}
+            return;
+        }
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 170L);
+        if (dur <= 0L) {
+            mCompactDismissing = false;
+            try { mCompactDialog.dismiss(); } catch (Throwable ignored) {}
+            return;
+        }
+        mCompactDismissing = true;
+        final float slideDist = dpf(44);
+        mCompactAnim = ValueAnimator.ofFloat(0f, 1f);
+        mCompactAnim.setDuration(dur);
+        mCompactAnim.setInterpolator(PixelVolumeMotion.emphasizedAccel());
+        mCompactAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float f = ((Float) a.getAnimatedValue()).floatValue();
+                mCompactRoot.setTranslationX(slideDist * f);
+                mCompactRoot.setAlpha(1f - f);
+            }
+        });
+        mCompactAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mCompactDismissing) {
+                    mCompactDismissing = false;
+                    try {
+                        if (mCompactDialog != null && mCompactDialog.isShowing()) {
+                            mCompactDialog.dismiss();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+        mCompactAnim.start();
+    }
+
+    private void toggleRingerSelector(boolean open) {
+        mRingerOpen = open;
+        if (mRingerSelector == null) return;
+        updateTopRingerBtnStyle();
+        updateModeButtons();
+        if (open) {
+            mRingerSelector.setVisibility(View.VISIBLE);
+            long dur = PixelVolumeMotion.scaledMs(mCtx, 180L);
+            if (dur > 0L) {
+                mRingerSelector.setAlpha(0f);
+                mRingerSelector.setTranslationX(dpf(18));
+                mRingerSelector.animate().alpha(1f).translationX(0f)
+                        .setDuration(dur)
+                        .setInterpolator(PixelVolumeMotion.emphasizedDecel())
+                        .start();
+            } else {
+                mRingerSelector.setAlpha(1f);
+                mRingerSelector.setTranslationX(0f);
+            }
+        } else {
+            mRingerSelector.setVisibility(View.GONE);
+        }
+    }
+
+    private void setRingerMode(int mode) {
+        try {
+            if (mAudioManager != null) mAudioManager.setRingerMode(mode);
+        } catch (Throwable ignored) {}
+        refreshRingerUi();
+    }
+
+    private void cycleRingerMode() {
+        int cur = getRingerMode();
+        int next = (cur == AudioManager.RINGER_MODE_NORMAL)
+                ? AudioManager.RINGER_MODE_VIBRATE
+                : (cur == AudioManager.RINGER_MODE_VIBRATE
+                        ? AudioManager.RINGER_MODE_SILENT
+                        : AudioManager.RINGER_MODE_NORMAL);
+        setRingerMode(next);
+    }
+
+    private void refreshRingerUi() {
+        int mode = getRingerMode();
+        if (mTopRingerBtn != null) {
+            mTopRingerBtn.setIcon(iconForRinger(mode));
+            updateTopRingerBtnStyle();
+        }
+        updateModeButtons();
+        if (mCompactSlider != null && isCompactShowing()) {
+            int vol = getVol(mActiveStream);
+            int max = getMax(mActiveStream);
+            mCompactSlider.setStreamData(mActiveStream, vol, max, iconForStream(mActiveStream, vol), true);
+        }
+        if (mExpandedModePill != null) {
+            updateExpandedModePill();
+        }
+        if (isExpandedShowing()) {
+            refreshAllSliders(true);
+        }
+    }
+
+    private void updateTopRingerBtnStyle() {
+        if (mTopRingerBtn == null) return;
+        int mode = getRingerMode();
+        if (mRingerOpen || mode == AudioManager.RINGER_MODE_NORMAL) {
+            mTopRingerBtn.setColors(mRingerOpen ? mAccent : SURFACE_PILL,
+                    mRingerOpen ? mAccentOn : mAccent);
+        } else {
+            mTopRingerBtn.setColors(SURFACE_PILL, INK_PRIMARY);
+        }
+    }
+
+    private void updateModeButtons() {
+        if (mModeBtns == null) return;
+        int mode = getRingerMode();
+        int[] modes = {
+                AudioManager.RINGER_MODE_NORMAL,
+                AudioManager.RINGER_MODE_VIBRATE,
+                AudioManager.RINGER_MODE_SILENT
+        };
+        for (int i = 0; i < 3; i++) {
+            boolean active = (modes[i] == mode);
+            mModeBtns[i].setColors(active ? mAccent : SURFACE_PILL, active ? mAccentOn : INK_PRIMARY);
+        }
+    }
+
+    private void updateExpandedModePill() {
+        if (mExpandedModePill == null) return;
+        int mode = getRingerMode();
+        mExpandedModePill.setText(labelForRinger(mode));
+        boolean active = (mode == AudioManager.RINGER_MODE_NORMAL);
+        mExpandedModePill.setBackground(pillDrawable(active ? mAccent : SURFACE_PILL, active ? 0 : OUTLINE_COLOR, dp(14)));
+        mExpandedModePill.setTextColor(active ? mAccentOn : INK_PRIMARY);
+    }
+
+    private void ensureExpandedDialog() {
+        if (mExpandedDialog != null) return;
+
+        mExpandedDialog = new Dialog(mCtx) {
+            @Override
+            public boolean dispatchKeyEvent(KeyEvent event) {
+                int code = event.getKeyCode();
+                if (code == KeyEvent.KEYCODE_VOLUME_UP || code == KeyEvent.KEYCODE_VOLUME_DOWN) {
+                    if (event.getAction() == KeyEvent.ACTION_DOWN && mAudioManager != null) {
+                        int dir = (code == KeyEvent.KEYCODE_VOLUME_UP)
+                                ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+                        mAudioManager.adjustSuggestedStreamVolume(
+                                dir, AudioManager.USE_DEFAULT_STREAM_TYPE, AudioManager.FLAG_SHOW_UI);
+                        refreshAllSliders(true);
+                    }
+                    return true;
+                }
+                if (code == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP) {
+                    dismissExpanded(true);
+                    return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+        };
+        mExpandedDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        mExpandedDialog.setTitle("Volume sheet");
+
+        FrameLayout root = new FrameLayout(mCtx);
+        root.setClipChildren(false);
+
+        mExpandedScrim = new View(mCtx);
+        mExpandedScrim.setBackgroundColor(SCRIM_COLOR);
+        mExpandedScrim.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissExpanded(true);
+            }
+        });
+        root.addView(mExpandedScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        mExpandedCard = new LinearLayout(mCtx);
+        mExpandedCard.setOrientation(LinearLayout.VERTICAL);
+        mExpandedCard.setBackground(pillDrawable(SURFACE_CARD, OUTLINE_COLOR, dp(28)));
+        mExpandedCard.setPadding(dp(14), dp(14), dp(14), dp(14));
+        mExpandedCard.setClickable(true); // prevent tap-through to scrim
+
+        // Header row: title + ringer mode pill
+        LinearLayout header = new LinearLayout(mCtx);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(mCtx);
+        title.setText("Sound & volume");
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(14f));
+        title.setTextColor(INK_PRIMARY);
+        PixelVolumeMotion.applyBold(title);
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        mExpandedModePill = new TextView(mCtx);
+        mExpandedModePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(10.5f));
+        mExpandedModePill.setPadding(dp(10), dp(4), dp(10), dp(4));
+        mExpandedModePill.setGravity(Gravity.CENTER);
+        PixelVolumeMotion.applyMedium(mExpandedModePill);
+        mExpandedModePill.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                cycleRingerMode();
+            }
+        });
+        header.addView(mExpandedModePill, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, dp(24)));
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hLp.bottomMargin = dp(10);
+        mExpandedCard.addView(header, hLp);
+
+        // 4 thick M3 pill sliders: Media, Call, Ring, Alarm
+        for (int i = 0; i < SHEET_STREAMS.length; i++) {
+            final int st = SHEET_STREAMS[i];
+            TextView lbl = new TextView(mCtx);
+            lbl.setText(SHEET_NAMES[i]);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11f));
+            lbl.setTextColor(INK_SECONDARY);
+            PixelVolumeMotion.applyMedium(lbl);
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lLp.bottomMargin = dp(3);
+            lLp.leftMargin = dp(4);
+            mSheetLabels[i] = lbl;
+            mExpandedCard.addView(lbl, lLp);
+
+            final HorizontalVolumePillView sl = new HorizontalVolumePillView(mCtx);
+            sl.setListener(new SliderListener() {
+                @Override public void onDragStart() { mDragging = true; }
+                @Override
+                public void onValueChanged(int streamType, int newVol) {
+                    if (mAudioManager != null) {
+                        mAudioManager.setStreamVolume(streamType, newVol, 0);
+                    }
+                    sl.setIcon(iconForStream(streamType, newVol));
+                    if (streamType == AudioManager.STREAM_RING) refreshRingerUi();
+                }
+                @Override public void onDragEnd() { mDragging = false; }
+            });
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+            sLp.bottomMargin = (i < SHEET_STREAMS.length - 1) ? dp(8) : dp(12);
+            mSheetSliders[i] = sl;
+            mExpandedCard.addView(sl, sLp);
+        }
+
+        // Footer row: Settings pill + Done pill
+        LinearLayout footer = new LinearLayout(mCtx);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        footer.setGravity(Gravity.CENTER_VERTICAL);
+
+        mSettingsBtn = new TextView(mCtx);
+        mSettingsBtn.setText("Settings");
+        mSettingsBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        mSettingsBtn.setTextColor(INK_PRIMARY);
+        mSettingsBtn.setGravity(Gravity.CENTER);
+        mSettingsBtn.setBackground(pillDrawable(SURFACE_PILL, OUTLINE_COLOR, dp(16)));
+        PixelVolumeMotion.applyMedium(mSettingsBtn);
+        mSettingsBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissExpanded(false);
+                try {
+                    Intent i = new Intent(Settings.ACTION_SOUND_SETTINGS);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                    mCtx.startActivity(i);
+                } catch (Throwable ignored) {}
+            }
+        });
+        LinearLayout.LayoutParams stLp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+        stLp.rightMargin = dp(8);
+        footer.addView(mSettingsBtn, stLp);
+
+        mDoneBtn = new TextView(mCtx);
+        mDoneBtn.setText("Done");
+        mDoneBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        mDoneBtn.setGravity(Gravity.CENTER);
+        PixelVolumeMotion.applyBold(mDoneBtn);
+        mDoneBtn.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dismissExpanded(true);
+            }
+        });
+        footer.addView(mDoneBtn, new LinearLayout.LayoutParams(0, dp(32), 1f));
+
+        mExpandedCard.addView(footer, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int screenW = mCtx.getResources().getDisplayMetrics().widthPixels;
+        int cardW = Math.min(screenW - dp(20), dp(296));
+        FrameLayout.LayoutParams cLp = new FrameLayout.LayoutParams(
+                cardW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        root.addView(mExpandedCard, cLp);
+
+        mExpandedDialog.setContentView(root);
+        mExpandedDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                mDragging = false;
+                if (mAudioManager != null) forceVolumeControlStream(-1);
+            }
+        });
+
+        Window w = mExpandedDialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setWindowAnimations(0);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.token = null;
+            lp.type = TYPE_VOLUME_OVERLAY;
+            lp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+            lp.flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                    | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            lp.dimAmount = 0f;
+            w.setAttributes(lp);
+        }
+    }
+
+    private void showExpandedSheet() {
+        ensureExpandedDialog();
+        mAccent = PixelVolumeMotion.readAccent(mCtx);
+        mAccentOn = PixelVolumeMotion.readAccentOn(mCtx);
+        mDoneBtn.setBackground(pillDrawable(mAccent, 0, dp(16)));
+        mDoneBtn.setTextColor(mAccentOn);
+        updateExpandedModePill();
+        refreshAllSliders(false);
+
+        if (mExpandedAnim != null) {
+            mExpandedAnim.cancel();
+            mExpandedAnim = null;
+        }
+        mExpandedDismissing = false;
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 240L);
+        if (dur <= 0L) {
+            mExpandedScrim.setAlpha(1f);
+            mExpandedCard.setAlpha(1f);
+            mExpandedCard.setScaleX(1f);
+            mExpandedCard.setScaleY(1f);
+            if (!mExpandedDialog.isShowing()) mExpandedDialog.show();
+            return;
+        }
+        mExpandedScrim.setAlpha(0f);
+        mExpandedCard.setAlpha(0f);
+        mExpandedCard.setScaleX(0.92f);
+        mExpandedCard.setScaleY(0.92f);
+        if (!mExpandedDialog.isShowing()) mExpandedDialog.show();
+        mExpandedAnim = ValueAnimator.ofFloat(0f, 1f);
+        mExpandedAnim.setDuration(dur);
+        mExpandedAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+        mExpandedAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float f = ((Float) a.getAnimatedValue()).floatValue();
+                mExpandedScrim.setAlpha(f);
+                mExpandedCard.setAlpha(f);
+                float sc = 0.92f + 0.08f * f;
+                mExpandedCard.setScaleX(sc);
+                mExpandedCard.setScaleY(sc);
+            }
+        });
+        mExpandedAnim.start();
+    }
+
+    private void dismissExpanded(boolean animate) {
+        if (!isExpandedShowing()) return;
+        if (mExpandedAnim != null) {
+            mExpandedAnim.cancel();
+            mExpandedAnim = null;
+        }
+        if (!animate) {
+            mExpandedDismissing = false;
+            try { mExpandedDialog.dismiss(); } catch (Throwable ignored) {}
+            return;
+        }
+        long dur = PixelVolumeMotion.scaledMs(mCtx, 180L);
+        if (dur <= 0L) {
+            mExpandedDismissing = false;
+            try { mExpandedDialog.dismiss(); } catch (Throwable ignored) {}
+            return;
+        }
+        mExpandedDismissing = true;
+        mExpandedAnim = ValueAnimator.ofFloat(0f, 1f);
+        mExpandedAnim.setDuration(dur);
+        mExpandedAnim.setInterpolator(PixelVolumeMotion.emphasizedAccel());
+        mExpandedAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                float f = ((Float) a.getAnimatedValue()).floatValue();
+                mExpandedScrim.setAlpha(1f - f);
+                mExpandedCard.setAlpha(1f - f);
+                float sc = 1f - 0.08f * f;
+                mExpandedCard.setScaleX(sc);
+                mExpandedCard.setScaleY(sc);
+            }
+        });
+        mExpandedAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mExpandedDismissing) {
+                    mExpandedDismissing = false;
+                    try {
+                        if (mExpandedDialog != null && mExpandedDialog.isShowing()) {
+                            mExpandedDialog.dismiss();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+        mExpandedAnim.start();
+    }
+
+    private void refreshAllSliders(boolean animate) {
+        if (mCompactSlider != null && isCompactShowing()) {
+            int vol = getVol(mActiveStream);
+            mCompactSlider.setColors(mAccent, mAccentOn);
+            mCompactSlider.setStreamData(mActiveStream, vol, getMax(mActiveStream),
+                    iconForStream(mActiveStream, vol), animate);
+        }
+        for (int i = 0; i < SHEET_STREAMS.length; i++) {
+            if (mSheetSliders[i] != null) {
+                int st = SHEET_STREAMS[i];
+                int vol = getVol(st);
+                mSheetSliders[i].setColors(mAccent, mAccentOn);
+                mSheetSliders[i].setStreamData(st, vol, getMax(st), iconForStream(st, vol), animate);
+            }
+        }
+    }
+
+    private void handleSafeVolumeWarning(final AudioManager am, int flags) {
+        if ((flags & AudioManager.FLAG_SHOW_UI) == 0 && !isCompactShowing() && !isExpandedShowing()) {
+            return;
+        }
+        if (mSafeVolDialog != null && mSafeVolDialog.isShowing()) return;
+        final Dialog d = new Dialog(mCtx);
+        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout card = new LinearLayout(mCtx);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(pillDrawable(SURFACE_CARD, OUTLINE_COLOR, dp(24)));
+        card.setPadding(dp(16), dp(14), dp(16), dp(14));
+
+        TextView t = new TextView(mCtx);
+        t.setText("High volume");
+        t.setTextColor(INK_PRIMARY);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(14f));
+        PixelVolumeMotion.applyBold(t);
+        card.addView(t);
+
+        TextView msg = new TextView(mCtx);
+        msg.setText("Raise volume above safe level?");
+        msg.setTextColor(INK_SECONDARY);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        PixelVolumeMotion.applyRegular(msg);
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        mLp.topMargin = dp(6);
+        mLp.bottomMargin = dp(12);
+        card.addView(msg, mLp);
+
+        LinearLayout row = new LinearLayout(mCtx);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        TextView cancel = new TextView(mCtx);
+        cancel.setText("Cancel");
+        cancel.setTextColor(INK_PRIMARY);
+        cancel.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        cancel.setGravity(Gravity.CENTER);
+        cancel.setBackground(pillDrawable(SURFACE_PILL, OUTLINE_COLOR, dp(16)));
+        PixelVolumeMotion.applyMedium(cancel);
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { d.dismiss(); }
+        });
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+        cLp.rightMargin = dp(8);
+        row.addView(cancel, cLp);
+
+        TextView ok = new TextView(mCtx);
+        ok.setText("OK");
+        ok.setTextColor(mAccentOn);
+        ok.setTextSize(TypedValue.COMPLEX_UNIT_PX, dpf(11.5f));
+        ok.setGravity(Gravity.CENTER);
+        ok.setBackground(pillDrawable(mAccent, 0, dp(16)));
+        PixelVolumeMotion.applyBold(ok);
+        ok.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                try {
+                    if (am != null) {
+                        Method m = am.getClass().getMethod("disableSafeMediaVolume");
+                        m.invoke(am);
+                    }
+                } catch (Throwable ignored) {}
+                d.dismiss();
+            }
+        });
+        row.addView(ok, new LinearLayout.LayoutParams(0, dp(32), 1f));
+        card.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        d.setContentView(card);
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.type = WindowManager.LayoutParams.TYPE_SYSTEM_ERROR;
+            lp.width = dp(268);
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+            lp.flags = WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            lp.dimAmount = 0.6f;
+            w.setAttributes(lp);
+        }
+        mSafeVolDialog = d;
+        d.show();
+    }
+
+    private interface SliderListener {
+        void onDragStart();
+        void onValueChanged(int streamType, int newVol);
+        void onDragEnd();
+    }
+
+    /** Pure-Canvas circular icon button with smooth press feedback (zero black-corner artifacts). */
+    private final class CircleIconBtn extends View {
+        private final Paint mBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF mRect = new RectF();
+        private Bitmap mBmp;
+        private int mBgColor = SURFACE_PILL;
+        private int mIconColor = INK_PRIMARY;
+        private boolean mPressed = false;
+
+        CircleIconBtn(Context ctx, String iconKey) {
+            super(ctx);
+            setClickable(true);
+            setIcon(iconKey);
+            setColors(SURFACE_PILL, INK_PRIMARY);
+        }
+
+        void setIcon(String iconKey) {
+            mBmp = PixelVolumeIcons.get(iconKey);
+            invalidate();
+        }
+
+        void setColors(int bgColor, int iconColor) {
+            mBgColor = bgColor;
+            mIconColor = iconColor;
+            mIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+            invalidate();
+        }
+
+        @Override
+        public void setPressed(boolean pressed) {
+            if (mPressed != pressed) {
+                mPressed = pressed;
+                invalidate();
+            }
+            super.setPressed(pressed);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float inset = mPressed ? dpf(1.5f) : 0f;
+            mBg.setColor(mPressed ? PixelVolumeMotion.mixColor(mBgColor, mIconColor, 0.14f) : mBgColor);
+            float r = Math.min(w, h) / 2f - inset;
+            c.drawCircle(w / 2f, h / 2f, r, mBg);
+            if (mBmp != null && !mBmp.isRecycled()) {
+                float sz = Math.round(Math.min(w, h) * 0.56f);
+                mRect.set(w / 2f - sz / 2f, h / 2f - sz / 2f, w / 2f + sz / 2f, h / 2f + sz / 2f);
+                c.drawBitmap(mBmp, null, mRect, mIcon);
+            }
+        }
+    }
+
+    /** Thick full-width vertical rounded pill slider with bottom-anchored dark-ink stream icon. */
+    private final class VerticalVolumePillView extends View {
+        private final Paint mTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF mRect = new RectF();
+        private final RectF mIconRect = new RectF();
+
+        private int mStream = AudioManager.STREAM_MUSIC;
+        private int mVol = 7;
+        private int mMax = 15;
+        private float mVisualFrac = 0.5f;
+        private int mAccentColor = 0xFFD0BCFF;
+        private int mOnAccentColor = 0xFF381E72;
+        private Bitmap mBmp;
+        private ValueAnimator mAnim;
+        private SliderListener mListener;
+        private boolean mIsDragging = false;
+
+        VerticalVolumePillView(Context ctx) {
+            super(ctx);
+            mTrack.setColor(SURFACE_PILL);
+            setColors(mAccentColor, mOnAccentColor);
+        }
+
+        void setListener(SliderListener l) { mListener = l; }
+
+        void setIcon(String key) {
+            mBmp = PixelVolumeIcons.get(key);
+            invalidate();
+        }
+
+        void setColors(int accent, int onAccent) {
+            mAccentColor = accent;
+            mOnAccentColor = onAccent;
+            invalidate();
+        }
+
+        void setStreamData(int stream, int vol, int max, String iconKey, boolean animate) {
+            mStream = stream;
+            mMax = Math.max(1, max);
+            mVol = Math.max(0, Math.min(mMax, vol));
+            mBmp = PixelVolumeIcons.get(iconKey);
+            float target = mVol / (float) mMax;
+            if (!animate || mIsDragging) {
+                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                mVisualFrac = target;
+                invalidate();
+                return;
+            }
+            long dur = PixelVolumeMotion.scaledMs(mCtx, 150L);
+            if (dur <= 0L || Math.abs(target - mVisualFrac) < 0.002f) {
+                mVisualFrac = target;
+                invalidate();
+                return;
+            }
+            if (mAnim != null) mAnim.cancel();
+            mAnim = ValueAnimator.ofFloat(mVisualFrac, target);
+            mAnim.setDuration(dur);
+            mAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+            mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    mVisualFrac = ((Float) a.getAnimatedValue()).floatValue();
+                    invalidate();
+                }
+            });
+            mAnim.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = w / 2f;
+            mRect.set(0f, 0f, w, h);
+            c.drawRoundRect(mRect, r, r, mTrack);
+
+            float fillH = w + (h - w) * Math.max(0f, Math.min(1f, mVisualFrac));
+            boolean muted = (mVol <= 0 && mVisualFrac <= 0.02f);
+            mFill.setColor(muted ? OUTLINE_COLOR : mAccentColor);
+            mRect.set(0f, h - fillH, w, h);
+            c.drawRoundRect(mRect, r, r, mFill);
+
+            if (mBmp != null && !mBmp.isRecycled()) {
+                mIcon.setColorFilter(new PorterDuffColorFilter(
+                        muted ? INK_SECONDARY : mOnAccentColor, PorterDuff.Mode.SRC_IN));
+                float sz = Math.round(w * 0.56f);
+                float cx = w / 2f;
+                float cy = h - r;
+                mIconRect.set(cx - sz / 2f, cy - sz / 2f, cx + sz / 2f, cy + sz / 2f);
+                c.drawBitmap(mBmp, null, mIconRect, mIcon);
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            int h = getHeight(), w = getWidth();
+            if (h <= w) return false;
+            if (act == MotionEvent.ACTION_DOWN) {
+                mIsDragging = true;
+                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                if (mListener != null) mListener.onDragStart();
+                updateFromY(ev.getY(), w, h);
+                return true;
+            } else if (act == MotionEvent.ACTION_MOVE && mIsDragging) {
+                updateFromY(ev.getY(), w, h);
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                mIsDragging = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (mListener != null) mListener.onDragEnd();
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+
+        private void updateFromY(float y, int w, int h) {
+            float topY = w / 2f;
+            float botY = h - w / 2f;
+            float frac = (botY > topY) ? (botY - y) / (botY - topY) : 0f;
+            frac = Math.max(0f, Math.min(1f, frac));
+            mVisualFrac = frac;
+            int step = Math.round(frac * mMax);
+            if (step != mVol) {
+                mVol = step;
+                if (mListener != null) mListener.onValueChanged(mStream, step);
+            }
+            invalidate();
+        }
+    }
+
+    /** Thick full-height horizontal M3 pill slider for the expanded 4-stream Volume Sheet. */
+    private final class HorizontalVolumePillView extends View {
+        private final Paint mTrack = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF mRect = new RectF();
+        private final RectF mIconRect = new RectF();
+
+        private int mStream = AudioManager.STREAM_MUSIC;
+        private int mVol = 7;
+        private int mMax = 15;
+        private float mVisualFrac = 0.5f;
+        private int mAccentColor = 0xFFD0BCFF;
+        private int mOnAccentColor = 0xFF381E72;
+        private Bitmap mBmp;
+        private ValueAnimator mAnim;
+        private SliderListener mListener;
+        private boolean mIsDragging = false;
+
+        HorizontalVolumePillView(Context ctx) {
+            super(ctx);
+            mTrack.setColor(SURFACE_PILL);
+        }
+
+        void setListener(SliderListener l) { mListener = l; }
+
+        void setIcon(String key) {
+            mBmp = PixelVolumeIcons.get(key);
+            invalidate();
+        }
+
+        void setColors(int accent, int onAccent) {
+            mAccentColor = accent;
+            mOnAccentColor = onAccent;
+            invalidate();
+        }
+
+        void setStreamData(int stream, int vol, int max, String iconKey, boolean animate) {
+            mStream = stream;
+            mMax = Math.max(1, max);
+            mVol = Math.max(0, Math.min(mMax, vol));
+            mBmp = PixelVolumeIcons.get(iconKey);
+            float target = mVol / (float) mMax;
+            if (!animate || mIsDragging) {
+                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                mVisualFrac = target;
+                invalidate();
+                return;
+            }
+            long dur = PixelVolumeMotion.scaledMs(mCtx, 150L);
+            if (dur <= 0L || Math.abs(target - mVisualFrac) < 0.002f) {
+                mVisualFrac = target;
+                invalidate();
+                return;
+            }
+            if (mAnim != null) mAnim.cancel();
+            mAnim = ValueAnimator.ofFloat(mVisualFrac, target);
+            mAnim.setDuration(dur);
+            mAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+            mAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    mVisualFrac = ((Float) a.getAnimatedValue()).floatValue();
+                    invalidate();
+                }
+            });
+            mAnim.start();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = h / 2f;
+            mRect.set(0f, 0f, w, h);
+            c.drawRoundRect(mRect, r, r, mTrack);
+
+            float fillW = h + (w - h) * Math.max(0f, Math.min(1f, mVisualFrac));
+            boolean muted = (mVol <= 0 && mVisualFrac <= 0.02f);
+            mFill.setColor(muted ? OUTLINE_COLOR : mAccentColor);
+            mRect.set(0f, 0f, fillW, h);
+            c.drawRoundRect(mRect, r, r, mFill);
+
+            if (mBmp != null && !mBmp.isRecycled()) {
+                mIcon.setColorFilter(new PorterDuffColorFilter(
+                        muted ? INK_SECONDARY : mOnAccentColor, PorterDuff.Mode.SRC_IN));
+                float sz = Math.round(h * 0.58f);
+                float cx = fillW - r;
+                float cy = h / 2f;
+                mIconRect.set(cx - sz / 2f, cy - sz / 2f, cx + sz / 2f, cy + sz / 2f);
+                c.drawBitmap(mBmp, null, mIconRect, mIcon);
+            }
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            int w = getWidth(), h = getHeight();
+            if (w <= h) return false;
+            if (act == MotionEvent.ACTION_DOWN) {
+                mIsDragging = true;
+                if (mAnim != null) { mAnim.cancel(); mAnim = null; }
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+                if (mListener != null) mListener.onDragStart();
+                updateFromX(ev.getX(), w, h);
+                return true;
+            } else if (act == MotionEvent.ACTION_MOVE && mIsDragging) {
+                updateFromX(ev.getX(), w, h);
+                return true;
+            } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                mIsDragging = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(false);
+                if (mListener != null) mListener.onDragEnd();
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+
+        private void updateFromX(float x, int w, int h) {
+            float minX = h / 2f;
+            float maxX = w - h / 2f;
+            float frac = (maxX > minX) ? (x - minX) / (maxX - minX) : 0f;
+            frac = Math.max(0f, Math.min(1f, frac));
+            mVisualFrac = frac;
+            int step = Math.round(frac * mMax);
+            if (step != mVol) {
+                mVol = step;
+                if (mListener != null) mListener.onValueChanged(mStream, step);
+            }
+            invalidate();
+        }
+    }
+}

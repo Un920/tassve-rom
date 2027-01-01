@@ -443,11 +443,16 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             @Override
             public void onClick(View v) {
                 pulse(v);
-                try {
-                    PowerManager pm = (PowerManager) mCtx.getSystemService(Context.POWER_SERVICE);
-                    if (pm != null) pm.goToSleep(SystemClock.uptimeMillis());
-                } catch (Throwable ignored) {
-                }
+                collapse();
+                postDelayed(new Runnable() {
+                    @Override
+                    public void run() {
+                        try {
+                            mCtx.sendBroadcast(new Intent("com.tassve.ACTION_SHOW_POWER_MENU"));
+                        } catch (Throwable ignored) {
+                        }
+                    }
+                }, 120L);
             }
         }));
         mFooterRow.addView(new View(mCtx), new LinearLayout.LayoutParams(0, 1, 1f));
