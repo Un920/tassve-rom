@@ -22,6 +22,7 @@ import android.media.AudioManager;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.TypedValue;
 import android.view.Choreographer;
@@ -74,16 +75,31 @@ public final class PixelVolumeController {
     private boolean mExpandedDismissing = false;
     private boolean mReceiverRegistered = false;
 
-    // Compact vertical pill dialog
+    // Compact vertical pill dialog (fixed width — NEVER resizes SurfaceFlinger window!)
     private Dialog mCompactDialog;
     private LinearLayout mCompactRoot;
-    private LinearLayout mRingerSelector;
     private LinearLayout mCompactPill;
     private CircleIconBtn mTopRingerBtn;
     private VerticalVolumePillView mCompactSlider;
     private CircleIconBtn mMoreBtn;
-    private CircleIconBtn[] mModeBtns;
     private ValueAnimator mCompactAnim;
+
+    // Dedicated floating ringer drawer dialog (pure-Canvas right-to-left unfold/fold)
+    private Dialog mRingerDialog;
+    private RingerDrawerView mRingerDrawer;
+    private ValueAnimator mRingerAnim;
+    private boolean mRingerDismissing = false;
+    private long mLastRingerOutsideCloseMs = 0L;
+    private int mLastRingerMode = -1;
+    private final Runnable mDelayedRingerClose = new Runnable() {
+        @Override
+        public void run() {
+            if (mRingerOpen && !mRingerDismissing) {
+                toggleRingerSelector(false);
+                resetTimeout();
+            }
+        }
+    };
 
     // Expanded 4-stream sheet dialog
     private Dialog mExpandedDialog;
@@ -337,9 +353,11 @@ public final class PixelVolumeController {
             mCompactSlider.setColors(mAccent, mAccentOn);
         }
         if (mTopRingerBtn != null) {
-            updateTopRingerBtnStyle();
+            updateTopRingerBtnStyle(false);
         }
-        updateModeButtons();
+        if (mRingerDrawer != null) {
+            mRingerDrawer.setColors(mAccent, mAccentOn);
+        }
         for (int i = 0; i < mSheetSliders.length; i++) {
             if (mSheetSliders[i] != null) mSheetSliders[i].setColors(mAccent, mAccentOn);
         }
@@ -371,8 +389,8 @@ public final class PixelVolumeController {
         int max = getMax(effectiveStream);
         mCompactSlider.setStreamData(effectiveStream, vol, max, iconForStream(effectiveStream, vol), isCompactShowing());
         mCompactSlider.setColors(mAccent, mAccentOn);
-        updateTopRingerBtnStyle();
-        updateModeButtons();
+        updateTopRingerBtnStyle(false);
+        if (mRingerDrawer != null) mRingerDrawer.setColors(mAccent, mAccentOn);
 
         if (!isCompactShowing() || mCompactDismissing) {
             showCompactAnimated(effectiveStream);
@@ -434,44 +452,7 @@ public final class PixelVolumeController {
         mCompactRoot.setClipChildren(false);
         mCompactRoot.setClipToPadding(false);
 
-        // Collapsible 3-mode ringer selector pill (left of top button)
-        mRingerSelector = new LinearLayout(mCtx);
-        mRingerSelector.setOrientation(LinearLayout.HORIZONTAL);
-        mRingerSelector.setGravity(Gravity.CENTER_VERTICAL);
-        mRingerSelector.setBackground(pillDrawable(SURFACE_CARD, OUTLINE_COLOR, dp(22)));
-        int sp = dp(4);
-        mRingerSelector.setPadding(sp, sp, sp, sp);
-        mRingerSelector.setVisibility(View.GONE);
-
-        final int[] modes = {
-                AudioManager.RINGER_MODE_NORMAL,
-                AudioManager.RINGER_MODE_VIBRATE,
-                AudioManager.RINGER_MODE_SILENT
-        };
-        mModeBtns = new CircleIconBtn[3];
-        for (int i = 0; i < 3; i++) {
-            final int mode = modes[i];
-            CircleIconBtn btn = new CircleIconBtn(mCtx, iconForRinger(mode));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(36), dp(36));
-            if (i < 2) lp.rightMargin = dp(4);
-            btn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    setRingerMode(mode);
-                    toggleRingerSelector(false);
-                    resetTimeout();
-                }
-            });
-            mModeBtns[i] = btn;
-            mRingerSelector.addView(btn, lp);
-        }
-        LinearLayout.LayoutParams selLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        selLp.rightMargin = dp(6);
-        selLp.topMargin = dp(2);
-        mCompactRoot.addView(mRingerSelector, selLp);
-
-        // Compact right-edge vertical pill
+        // Compact right-edge vertical pill (constant width — ringer drawer lives in its own window)
         mCompactPill = new LinearLayout(mCtx);
         mCompactPill.setOrientation(LinearLayout.VERTICAL);
         mCompactPill.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -484,6 +465,9 @@ public final class PixelVolumeController {
         mTopRingerBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
+                if (!mRingerOpen && (SystemClock.uptimeMillis() - mLastRingerOutsideCloseMs) < 240L) {
+                    return;
+                }
                 toggleRingerSelector(!mRingerOpen);
                 if (mRingerOpen) pauseTimeout();
                 else resetTimeout();
@@ -524,8 +508,7 @@ public final class PixelVolumeController {
         mMoreBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                mRingerOpen = false;
-                mRingerSelector.setVisibility(View.GONE);
+                dismissRingerDialog(false);
                 dismissCompact(false);
                 showExpandedSheet();
             }
@@ -540,8 +523,7 @@ public final class PixelVolumeController {
             @Override
             public void onDismiss(DialogInterface dialog) {
                 mHandler.removeCallbacks(mTimeoutRunnable);
-                mRingerOpen = false;
-                if (mRingerSelector != null) mRingerSelector.setVisibility(View.GONE);
+                dismissRingerDialog(false);
                 if (mAudioManager != null && !isExpandedShowing()) {
                     forceVolumeControlStream(-1);
                 }
@@ -575,8 +557,7 @@ public final class PixelVolumeController {
             mCompactAnim = null;
         }
         mCompactDismissing = false;
-        mRingerOpen = false;
-        if (mRingerSelector != null) mRingerSelector.setVisibility(View.GONE);
+        dismissRingerDialog(false);
 
         if (mAudioManager != null) {
             forceVolumeControlStream(streamType);
@@ -624,6 +605,7 @@ public final class PixelVolumeController {
     }
 
     private void dismissCompact(boolean animate) {
+        dismissRingerDialog(animate);
         if (!isCompactShowing()) return;
         mHandler.removeCallbacks(mTimeoutRunnable);
         if (mCompactAnim != null) {
@@ -670,27 +652,187 @@ public final class PixelVolumeController {
         mCompactAnim.start();
     }
 
-    private void toggleRingerSelector(boolean open) {
-        mRingerOpen = open;
-        if (mRingerSelector == null) return;
-        updateTopRingerBtnStyle();
-        updateModeButtons();
-        if (open) {
-            mRingerSelector.setVisibility(View.VISIBLE);
-            long dur = PixelVolumeMotion.scaledMs(mCtx, 200L);
-            if (dur > 0L) {
-                mRingerSelector.setAlpha(0f);
-                mRingerSelector.setTranslationX(dpf(18));
-                mRingerSelector.animate().alpha(1f).translationX(0f)
-                        .setDuration(dur)
-                        .setInterpolator(PixelVolumeMotion.emphasizedDecel())
-                        .start();
-            } else {
-                mRingerSelector.setAlpha(1f);
-                mRingerSelector.setTranslationX(0f);
+    private void ensureRingerDialog() {
+        if (mRingerDialog != null) return;
+
+        mRingerDialog = new Dialog(mCtx) {
+            @Override
+            public boolean onTouchEvent(MotionEvent event) {
+                if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
+                    mLastRingerOutsideCloseMs = SystemClock.uptimeMillis();
+                    toggleRingerSelector(false);
+                    resetTimeout();
+                    return true;
+                }
+                return super.onTouchEvent(event);
             }
+        };
+        mRingerDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        mRingerDialog.setTitle("Ringer mode");
+
+        mRingerDrawer = new RingerDrawerView(mCtx);
+        mRingerDrawer.setColors(mAccent, mAccentOn);
+        mRingerDrawer.setOnModeSelected(new RingerModeListener() {
+            @Override
+            public void onModeSelected(int mode) {
+                mHandler.removeCallbacks(mDelayedRingerClose);
+                setRingerMode(mode);
+                mHandler.postDelayed(mDelayedRingerClose, 110L);
+            }
+        });
+
+        int dw = dp(124);
+        int dh = dp(44);
+        mRingerDialog.setContentView(mRingerDrawer, new ViewGroup.LayoutParams(dw, dh));
+        mRingerDialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface dialog) {
+                mHandler.removeCallbacks(mDelayedRingerClose);
+                mRingerOpen = false;
+                mRingerDismissing = false;
+                updateTopRingerBtnStyle(true);
+            }
+        });
+
+        Window w = mRingerDialog.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(0));
+            w.setWindowAnimations(0);
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.token = null;
+            lp.type = TYPE_VOLUME_OVERLAY;
+            lp.width = dw;
+            lp.height = dh;
+            lp.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
+                    | WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+            w.setAttributes(lp);
+        }
+    }
+
+    private void positionRingerDialog() {
+        if (mRingerDialog == null) return;
+        Window w = mRingerDialog.getWindow();
+        if (w == null) return;
+        int dw = dp(124);
+        int dh = dp(44);
+        WindowManager.LayoutParams lp = w.getAttributes();
+        int[] loc = new int[2];
+        if (mTopRingerBtn != null && mTopRingerBtn.getHeight() > 0) {
+            mTopRingerBtn.getLocationOnScreen(loc);
+        }
+        if (loc[0] > dw) {
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.x = loc[0] - dw - dp(6);
+            lp.y = loc[1] + Math.round((mTopRingerBtn.getHeight() - dh) / 2f);
         } else {
-            mRingerSelector.setVisibility(View.GONE);
+            lp.gravity = Gravity.RIGHT | Gravity.CENTER_VERTICAL;
+            lp.x = dp(66);
+            lp.y = -dp(90);
+        }
+        w.setAttributes(lp);
+    }
+
+    private void dismissRingerDialog(boolean animate) {
+        mHandler.removeCallbacks(mDelayedRingerClose);
+        if (mRingerDialog == null || !mRingerDialog.isShowing()) {
+            mRingerOpen = false;
+            mRingerDismissing = false;
+            return;
+        }
+        if (mRingerAnim != null) {
+            mRingerAnim.cancel();
+            mRingerAnim = null;
+        }
+        mRingerOpen = false;
+        updateTopRingerBtnStyle(animate);
+        long dur = animate ? PixelVolumeMotion.scaledMs(mCtx, 180L) : 0L;
+        if (dur <= 0L) {
+            mRingerDismissing = false;
+            try { mRingerDialog.dismiss(); } catch (Throwable ignored) {}
+            return;
+        }
+        mRingerDismissing = true;
+        final float start = mRingerDrawer != null ? mRingerDrawer.getExpand() : 1f;
+        mRingerAnim = ValueAnimator.ofFloat(start, 0f);
+        mRingerAnim.setDuration(dur);
+        mRingerAnim.setInterpolator(PixelVolumeMotion.emphasizedAccel());
+        mRingerAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+            @Override
+            public void onAnimationUpdate(ValueAnimator a) {
+                if (mRingerDrawer != null) {
+                    mRingerDrawer.setExpand(((Float) a.getAnimatedValue()).floatValue());
+                }
+            }
+        });
+        mRingerAnim.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator animation) {
+                if (mRingerDismissing) {
+                    mRingerDismissing = false;
+                    try {
+                        if (mRingerDialog != null && mRingerDialog.isShowing()) {
+                            mRingerDialog.dismiss();
+                        }
+                    } catch (Throwable ignored) {}
+                }
+            }
+        });
+        mRingerAnim.start();
+    }
+
+    private void toggleRingerSelector(boolean open) {
+        mHandler.removeCallbacks(mDelayedRingerClose);
+        if (open) {
+            ensureRingerDialog();
+            mRingerOpen = true;
+            mRingerDismissing = false;
+            mRingerDrawer.setColors(mAccent, mAccentOn);
+            mRingerDrawer.setActiveMode(getRingerMode(), false);
+            positionRingerDialog();
+            updateTopRingerBtnStyle(true);
+            if (mRingerAnim != null) {
+                mRingerAnim.cancel();
+                mRingerAnim = null;
+            }
+            final long dur = PixelVolumeMotion.scaledMs(mCtx, 240L);
+            if (dur <= 0L) {
+                mRingerDrawer.setExpand(1f);
+                if (!mRingerDialog.isShowing()) mRingerDialog.show();
+                return;
+            }
+            final float start = mRingerDialog.isShowing() ? mRingerDrawer.getExpand() : 0f;
+            mRingerDrawer.setExpand(start);
+            if (!mRingerDialog.isShowing()) mRingerDialog.show();
+            mRingerDrawer.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    ViewTreeObserver cur = mRingerDrawer.getViewTreeObserver();
+                    if (cur.isAlive()) cur.removeOnPreDrawListener(this);
+                    Choreographer.getInstance().postFrameCallback(new Choreographer.FrameCallback() {
+                        @Override
+                        public void doFrame(long frameTimeNanos) {
+                            if (!mRingerOpen || mRingerDismissing || mRingerDialog == null || !mRingerDialog.isShowing()) return;
+                            if (mRingerAnim != null) mRingerAnim.cancel();
+                            mRingerAnim = ValueAnimator.ofFloat(start, 1f);
+                            mRingerAnim.setDuration(dur);
+                            mRingerAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+                            mRingerAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                                @Override
+                                public void onAnimationUpdate(ValueAnimator a) {
+                                    mRingerDrawer.setExpand(((Float) a.getAnimatedValue()).floatValue());
+                                }
+                            });
+                            mRingerAnim.start();
+                        }
+                    });
+                    return true;
+                }
+            });
+        } else {
+            dismissRingerDialog(true);
         }
     }
 
@@ -698,6 +840,7 @@ public final class PixelVolumeController {
         try {
             if (mAudioManager != null) mAudioManager.setRingerMode(mode);
         } catch (Throwable ignored) {}
+        if (mRingerDrawer != null) mRingerDrawer.setActiveMode(mode, true);
         refreshRingerUi();
     }
 
@@ -713,11 +856,15 @@ public final class PixelVolumeController {
 
     private void refreshRingerUi() {
         int mode = getRingerMode();
+        boolean changed = (mode != mLastRingerMode);
+        mLastRingerMode = mode;
         if (mTopRingerBtn != null) {
-            mTopRingerBtn.setIcon(iconForRinger(mode));
-            updateTopRingerBtnStyle();
+            if (changed) mTopRingerBtn.setIconAnimated(iconForRinger(mode));
+            updateTopRingerBtnStyle(changed);
         }
-        updateModeButtons();
+        if (mRingerDrawer != null && changed) {
+            mRingerDrawer.setActiveMode(mode, true);
+        }
         if (mCompactSlider != null && isCompactShowing()) {
             int vol = getVol(mActiveStream);
             int max = getMax(mActiveStream);
@@ -731,29 +878,19 @@ public final class PixelVolumeController {
         }
     }
 
-    private void updateTopRingerBtnStyle() {
+    private void updateTopRingerBtnStyle(boolean animate) {
         if (mTopRingerBtn == null) return;
         int mode = getRingerMode();
+        int bg, fg;
         if (mRingerOpen || mode == AudioManager.RINGER_MODE_NORMAL) {
-            mTopRingerBtn.setColors(mRingerOpen ? mAccent : SURFACE_PILL,
-                    mRingerOpen ? mAccentOn : mAccent);
+            bg = mRingerOpen ? mAccent : SURFACE_PILL;
+            fg = mRingerOpen ? mAccentOn : mAccent;
         } else {
-            mTopRingerBtn.setColors(SURFACE_PILL, INK_PRIMARY);
+            bg = SURFACE_PILL;
+            fg = INK_PRIMARY;
         }
-    }
-
-    private void updateModeButtons() {
-        if (mModeBtns == null) return;
-        int mode = getRingerMode();
-        int[] modes = {
-                AudioManager.RINGER_MODE_NORMAL,
-                AudioManager.RINGER_MODE_VIBRATE,
-                AudioManager.RINGER_MODE_SILENT
-        };
-        for (int i = 0; i < 3; i++) {
-            boolean active = (modes[i] == mode);
-            mModeBtns[i].setColors(active ? mAccent : SURFACE_PILL, active ? mAccentOn : INK_PRIMARY);
-        }
+        long dur = animate ? PixelVolumeMotion.scaledMs(mCtx, 180L) : 0L;
+        mTopRingerBtn.setColorsAnimated(bg, fg, dur);
     }
 
     private void updateExpandedModePill() {
@@ -1171,14 +1308,214 @@ public final class PixelVolumeController {
         void onDragEnd();
     }
 
-    /** Pure-Canvas circular icon button with smooth press feedback (zero black-corner artifacts). */
+    private interface RingerModeListener {
+        void onModeSelected(int mode);
+    }
+
+    /** Pure-Canvas right-to-left unfolding 3-mode ringer selector capsule (Ring / Vibrate / Silent). */
+    private final class RingerDrawerView extends View {
+        private final int[] mModes = {
+                AudioManager.RINGER_MODE_NORMAL,
+                AudioManager.RINGER_MODE_VIBRATE,
+                AudioManager.RINGER_MODE_SILENT
+        };
+        private final Paint mBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mStroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mActive = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mSlotBg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF mCapsule = new RectF();
+        private final RectF mIconRect = new RectF();
+        private final Bitmap[] mIcons = new Bitmap[3];
+
+        private float mExpand = 0f;
+        private float mActivePos = 0f;
+        private ValueAnimator mActiveAnim;
+        private int mPressedSlot = -1;
+        private int mAccentColor = 0xFFD0BCFF;
+        private int mOnAccentColor = 0xFF381E72;
+        private RingerModeListener mListener;
+
+        RingerDrawerView(Context ctx) {
+            super(ctx);
+            mStroke.setStyle(Paint.Style.STROKE);
+            mStroke.setStrokeWidth(Math.max(1f, dpf(1f)));
+            mIcons[0] = PixelVolumeIcons.get("notifications_active");
+            mIcons[1] = PixelVolumeIcons.get("vibration");
+            mIcons[2] = PixelVolumeIcons.get("notifications_off");
+            setClickable(true);
+        }
+
+        void setOnModeSelected(RingerModeListener l) { mListener = l; }
+
+        void setColors(int accent, int onAccent) {
+            mAccentColor = accent;
+            mOnAccentColor = onAccent;
+            invalidate();
+        }
+
+        float getExpand() { return mExpand; }
+
+        void setExpand(float f) {
+            mExpand = Math.max(0f, Math.min(1f, f));
+            invalidate();
+        }
+
+        void setActiveMode(int mode, boolean animate) {
+            int target = 0;
+            for (int i = 0; i < 3; i++) {
+                if (mModes[i] == mode) { target = i; break; }
+            }
+            if (mActiveAnim != null) {
+                mActiveAnim.cancel();
+                mActiveAnim = null;
+            }
+            long dur = animate ? PixelVolumeMotion.scaledMs(mCtx, 160L) : 0L;
+            if (dur <= 0L || Math.abs(target - mActivePos) < 0.01f) {
+                mActivePos = target;
+                invalidate();
+                return;
+            }
+            mActiveAnim = ValueAnimator.ofFloat(mActivePos, target);
+            mActiveAnim.setDuration(dur);
+            mActiveAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+            mActiveAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    mActivePos = ((Float) a.getAnimatedValue()).floatValue();
+                    invalidate();
+                }
+            });
+            mActiveAnim.start();
+        }
+
+        private float slotCenterX(int idx, float w) {
+            float pad = dpf(4f);
+            float slot = (w - pad * 2f - dpf(8f)) / 3f;
+            return pad + slot * 0.5f + idx * (slot + dpf(4f));
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            int w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0 || mExpand <= 0.005f) return;
+
+            float f = mExpand;
+            float alphaF = Math.min(1f, f * 2.2f);
+            int bgA = Math.round(255f * alphaF);
+            float curW = h + (w - h) * f;
+            float left = w - curW;
+            float r = h / 2f;
+
+            mCapsule.set(left + 0.5f, 0.5f, w - 0.5f, h - 0.5f);
+            mBg.setColor((bgA << 24) | (SURFACE_CARD & 0x00FFFFFF));
+            c.drawRoundRect(mCapsule, r, r, mBg);
+            mStroke.setColor((bgA << 24) | (OUTLINE_COLOR & 0x00FFFFFF));
+            c.drawRoundRect(mCapsule, r, r, mStroke);
+
+            c.save();
+            c.clipRect(left, 0f, w, h);
+
+            float pad = dpf(4f);
+            float slot = (w - pad * 2f - dpf(8f)) / 3f;
+            float slotR = slot / 2f;
+            float cy = h / 2f;
+
+            // Inactive slot circles
+            for (int i = 0; i < 3; i++) {
+                float cx = slotCenterX(i, w);
+                float delay = (2 - i) * 0.14f;
+                float sf = Math.max(0f, Math.min(1f, (f - delay) / Math.max(0.2f, 1f - delay)));
+                if (sf <= 0.01f) continue;
+                float inset = (mPressedSlot == i) ? dpf(1.5f) : 0f;
+                int sCol = (mPressedSlot == i)
+                        ? PixelVolumeMotion.mixColor(SURFACE_PILL, INK_PRIMARY, 0.14f)
+                        : SURFACE_PILL;
+                mSlotBg.setColor((Math.round(255f * sf) << 24) | (sCol & 0x00FFFFFF));
+                c.drawCircle(cx, cy, (slotR - inset) * (0.78f + 0.22f * sf), mSlotBg);
+            }
+
+            // Gliding active accent circle
+            float actCx = slotCenterX(0, w) + mActivePos * (slot + dpf(4f));
+            float actDelay = (2f - mActivePos) * 0.14f;
+            float actF = Math.max(0f, Math.min(1f, (f - actDelay) / Math.max(0.2f, 1f - actDelay)));
+            if (actF > 0.01f) {
+                mActive.setColor((Math.round(255f * actF) << 24) | (mAccentColor & 0x00FFFFFF));
+                c.drawCircle(actCx, cy, slotR * (0.76f + 0.24f * actF), mActive);
+            }
+
+            // 3 crisp icons staggered right-to-left
+            for (int i = 0; i < 3; i++) {
+                Bitmap bmp = mIcons[i];
+                if (bmp == null || bmp.isRecycled()) continue;
+                float delay = (2 - i) * 0.14f;
+                float sf = Math.max(0f, Math.min(1f, (f - delay) / Math.max(0.2f, 1f - delay)));
+                if (sf <= 0.01f) continue;
+                float cx = slotCenterX(i, w);
+                float dist = Math.min(1f, Math.abs(i - mActivePos));
+                int icCol = PixelVolumeMotion.mixColor(mOnAccentColor, INK_PRIMARY, dist);
+                mIcon.setColorFilter(new PorterDuffColorFilter(icCol, PorterDuff.Mode.SRC_IN));
+                mIcon.setAlpha(Math.round(255f * sf));
+                float sz = Math.round(slot * 0.56f) * (0.72f + 0.28f * sf);
+                mIconRect.set(cx - sz / 2f, cy - sz / 2f, cx + sz / 2f, cy + sz / 2f);
+                c.drawBitmap(bmp, null, mIconRect, mIcon);
+            }
+
+            c.restore();
+        }
+
+        private int hitSlot(float x) {
+            float w = getWidth();
+            if (w <= 0f) return -1;
+            int idx = (int) Math.floor((x / w) * 3f);
+            if (idx < 0) return 0;
+            if (idx > 2) return 2;
+            return idx;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent ev) {
+            int act = ev.getActionMasked();
+            if (act == MotionEvent.ACTION_DOWN) {
+                mPressedSlot = hitSlot(ev.getX());
+                invalidate();
+                return true;
+            } else if (act == MotionEvent.ACTION_MOVE) {
+                int s = hitSlot(ev.getX());
+                if (s != mPressedSlot) { mPressedSlot = s; invalidate(); }
+                return true;
+            } else if (act == MotionEvent.ACTION_UP) {
+                int slot = hitSlot(ev.getX());
+                mPressedSlot = -1;
+                invalidate();
+                if (slot >= 0 && slot < 3 && mListener != null) {
+                    mListener.onModeSelected(mModes[slot]);
+                }
+                return true;
+            } else if (act == MotionEvent.ACTION_CANCEL) {
+                mPressedSlot = -1;
+                invalidate();
+                return true;
+            }
+            return super.onTouchEvent(ev);
+        }
+    }
+
+    /** Pure-Canvas circular icon button with smooth press, icon-pop, and color transitions. */
     private final class CircleIconBtn extends View {
         private final Paint mBg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint mIcon = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF mRect = new RectF();
         private Bitmap mBmp;
+        private String mIconKey = "";
         private int mBgColor = SURFACE_PILL;
         private int mIconColor = INK_PRIMARY;
+        private int mTargetBg = SURFACE_PILL;
+        private int mTargetIcon = INK_PRIMARY;
+        private float mIconScale = 1f;
+        private float mIconAlpha = 1f;
+        private ValueAnimator mColorAnim;
+        private ValueAnimator mIconAnim;
         private boolean mPressed = false;
 
         CircleIconBtn(Context ctx, String iconKey) {
@@ -1189,15 +1526,82 @@ public final class PixelVolumeController {
         }
 
         void setIcon(String iconKey) {
-            mBmp = PixelVolumeIcons.get(iconKey);
+            mIconKey = iconKey != null ? iconKey : "";
+            mBmp = PixelVolumeIcons.get(mIconKey);
+            mIconScale = 1f;
+            mIconAlpha = 1f;
             invalidate();
         }
 
+        void setIconAnimated(String iconKey) {
+            String next = iconKey != null ? iconKey : "";
+            if (next.equals(mIconKey)) return;
+            mIconKey = next;
+            mBmp = PixelVolumeIcons.get(mIconKey);
+            if (mIconAnim != null) {
+                mIconAnim.cancel();
+                mIconAnim = null;
+            }
+            long dur = PixelVolumeMotion.scaledMs(mCtx, 160L);
+            if (dur <= 0L) {
+                mIconScale = 1f;
+                mIconAlpha = 1f;
+                invalidate();
+                return;
+            }
+            mIconScale = 0.72f;
+            mIconAlpha = 0.35f;
+            mIconAnim = ValueAnimator.ofFloat(0f, 1f);
+            mIconAnim.setDuration(dur);
+            mIconAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+            mIconAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    float f = ((Float) a.getAnimatedValue()).floatValue();
+                    mIconScale = 0.72f + 0.28f * f;
+                    mIconAlpha = 0.35f + 0.65f * f;
+                    invalidate();
+                }
+            });
+            mIconAnim.start();
+        }
+
         void setColors(int bgColor, int iconColor) {
-            mBgColor = bgColor;
-            mIconColor = iconColor;
+            if (mColorAnim != null) { mColorAnim.cancel(); mColorAnim = null; }
+            mBgColor = mTargetBg = bgColor;
+            mIconColor = mTargetIcon = iconColor;
             mIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
             invalidate();
+        }
+
+        void setColorsAnimated(final int bgColor, final int iconColor, long dur) {
+            if (bgColor == mTargetBg && iconColor == mTargetIcon) return;
+            mTargetBg = bgColor;
+            mTargetIcon = iconColor;
+            if (mColorAnim != null) { mColorAnim.cancel(); mColorAnim = null; }
+            if (dur <= 0L) {
+                mBgColor = bgColor;
+                mIconColor = iconColor;
+                mIcon.setColorFilter(new PorterDuffColorFilter(iconColor, PorterDuff.Mode.SRC_IN));
+                invalidate();
+                return;
+            }
+            final int startBg = mBgColor;
+            final int startIc = mIconColor;
+            mColorAnim = ValueAnimator.ofFloat(0f, 1f);
+            mColorAnim.setDuration(dur);
+            mColorAnim.setInterpolator(PixelVolumeMotion.emphasizedDecel());
+            mColorAnim.addUpdateListener(new ValueAnimator.AnimatorUpdateListener() {
+                @Override
+                public void onAnimationUpdate(ValueAnimator a) {
+                    float f = ((Float) a.getAnimatedValue()).floatValue();
+                    mBgColor = PixelVolumeMotion.mixColor(startBg, bgColor, f);
+                    mIconColor = PixelVolumeMotion.mixColor(startIc, iconColor, f);
+                    mIcon.setColorFilter(new PorterDuffColorFilter(mIconColor, PorterDuff.Mode.SRC_IN));
+                    invalidate();
+                }
+            });
+            mColorAnim.start();
         }
 
         @Override
@@ -1218,7 +1622,8 @@ public final class PixelVolumeController {
             float r = Math.min(w, h) / 2f - inset;
             c.drawCircle(w / 2f, h / 2f, r, mBg);
             if (mBmp != null && !mBmp.isRecycled()) {
-                float sz = Math.round(Math.min(w, h) * 0.56f);
+                float sz = Math.round(Math.min(w, h) * 0.56f) * mIconScale;
+                mIcon.setAlpha(Math.round(255f * mIconAlpha));
                 mRect.set(w / 2f - sz / 2f, h / 2f - sz / 2f, w / 2f + sz / 2f, h / 2f + sz / 2f);
                 c.drawBitmap(mBmp, null, mRect, mIcon);
             }
