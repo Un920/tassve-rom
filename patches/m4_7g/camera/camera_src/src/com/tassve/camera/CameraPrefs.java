@@ -57,6 +57,12 @@ final class CameraPrefs {
     int videoQuality(int camId) { return mSp.getInt("video_quality_" + camId, -1); }
     void setVideoQuality(int camId, int q) { mSp.edit().putInt("video_quality_" + camId, q).apply(); }
 
+    String videoSize(int camId) { return mSp.getString("video_size_" + camId, ""); }
+    void setVideoSize(int camId, String wxh) { mSp.edit().putString("video_size_" + camId, wxh).apply(); }
+
+    boolean saveLocation() { return mSp.getBoolean("save_location", false); }
+    void setSaveLocation(boolean on) { mSp.edit().putBoolean("save_location", on).apply(); }
+
     String whiteBalance() { return mSp.getString("white_balance", "auto"); }
     void setWhiteBalance(String wb) { mSp.edit().putString("white_balance", wb).apply(); }
 

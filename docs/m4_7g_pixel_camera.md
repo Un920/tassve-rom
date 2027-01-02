@@ -8,7 +8,7 @@ Executed on 2027-01-02 strictly against `tassve_kk_mod` (`emulator-5554`). Basel
 
 - **LineageOS Aperture** (`android_packages_apps_Aperture`, Apache-2.0, cloned shallowly to `..\artifacts\m4_ref\aperture_src`): inspected `activity_camera.xml`, `count_down_view.xml`, and vector drawables (`ic_flash_*`, `ic_timer_*`, `ic_grid_*`, `ic_aspect_ratio`, `ic_settings`, `ic_close`, `ic_check`, `ic_image`).
 - **Google Pixel Camera M3 specs:** OLED `#000000` chrome, rounded-corner preview, solid white shutter ring morphing into red video circle / rounded stop square, flanking circular thumbnail & camera-flip/quick-settings button, compact bottom-sheet Quick Settings with tonal cards and active pill highlights.
-- **Asset generation** ([gen_camera_assets.py](../patches/m4_7g/camera/gen_camera_assets.py)): rasterized 25 crisp `22x22` LDPI white PNG glyphs via `resvg-py` + PIL plus `48x48` dark-slate `#3C4043` `ic_launcher.png` matching `gen_m4_7b_assets.py`.
+- **Asset generation** ([gen_camera_assets.py](../patches/m4_7g/camera/gen_camera_assets.py)): rasterized 26 crisp `22x22` LDPI white PNG glyphs via `resvg-py` + PIL (incl. `ic_location`) plus `48x48` dark-slate `#3C4043` `ic_launcher.png` matching `gen_m4_7b_assets.py`.
 
 ## 2. Legacy Camera Preservation & Disable
 
@@ -31,21 +31,23 @@ Built as zero-dependency API 19 Java (`package="com.tassve.camera"`, `android:la
   - Full intent handling: `STILL_IMAGE_CAMERA`, `VIDEO_CAMERA`, `ACTION_IMAGE_CAPTURE` (`EXTRA_OUTPUT` URI or thumbnail bitmap return), and `ACTION_VIDEO_CAPTURE`, plus Retake/Use review overlay.
 - **`CameraController.java`:**
   - Hardware-safe API 19 capability probing via `Camera.getNumberOfCameras()`, `Camera.getCameraInfo()`, `Camera.Parameters`, and `CamcorderProfile.hasProfile()`. Every `setParameters()` call is guarded against `RuntimeException`.
-  - QEMU emulated camera probed on `tassve_kk_mod`: `1` camera (`Facing: BACK`, `Orientation: 90`), single-camera flip gracefully hidden, unsupported flash/color-effect controls gracefully hidden, `640x480` / `352x288` / `320x240` photo sizes, `320x240` `CamcorderProfile` video profile, `Auto` / `Daylight` / `Warm` white balance.
-  - Saves JPEGs to `/sdcard/DCIM/Camera/IMG_yyyyMMdd_HHmmss.jpg` with EXIF metadata (`MAKE`, `MODEL`, `DATETIME`, `ORIENTATION`) and immediate `MediaScannerConnection.scanFile()` + `ACTION_MEDIA_SCANNER_SCAN_FILE`.
+  - QEMU emulated camera probed on `tassve_kk_mod`: `1` camera (`Facing: BACK`, `Orientation: 90`), single-camera flip gracefully hidden, unsupported flash/color-effects gracefully hidden, `640x480` (`0.3 MP`) / `352x288` / `320x240` (`0.1 MP`) photo sizes, `CamcorderProfile` + `getSupportedVideoSizes()` video profiles, `Auto` / `Daylight` / `Warm` white balance.
+  - Real GT-S5570I sensor label mapping & probing: `2048x1536` (`3.2 MP`), `1600x1200` (`2.0 MP`), `1280x960` (`1.3 MP`), `320x240` (`0.1 MP`) for photos; `QVGA (320x240)` and `QCIF (176x144)` (plus any higher driver profiles) for video.
+  - Hardware-safe GPS geotagging (`LocationManager` GPS/Network providers, `Camera.Parameters` GPS tags + `ExifInterface` DMS `TAG_GPS_*` + `MediaRecorder.setLocation()`, live `GPS` status chip, cleanly removed when off).
+  - Saves JPEGs to `/sdcard/DCIM/Camera/IMG_yyyyMMdd_HHmmss.jpg` with EXIF metadata (`MAKE`, `MODEL`, `DATETIME`, `ORIENTATION`, optional `GPS_*`) and immediate `MediaScannerConnection.scanFile()` + `ACTION_MEDIA_SCANNER_SCAN_FILE`.
   - Video recording via `MediaRecorder` with automatic video-only fallback (`MPEG_4` + `MPEG_4_SP`) if audio capture init fails.
 - **`ViewfinderOverlays.java`:** pure-`Canvas` `CornerMaskView`, `GridOverlayView` (`Off` / `3x3` / `4x4` / `Golden Ratio`), `FocusEvOverlayView`, `ShutterButtonView`, and `CircularThumbView`.
-- **`QuickSettingsSheet.java`:** unified M4.7F-style flush `#1E1C24` bottom sheet hosted in a dedicated `android.app.Dialog` window (above `SurfaceView` in SurfaceFlinger) with drag handle, swipe-down-to-dismiss, tonal `#2B2933` cards, live accent active pills, and `"More settings"` pill. Pauses camera preview (`stopPreviewSafe()`) while open and resumes cleanly on dismiss, completely eliminating `-gpu off` `SurfaceView` tearing.
-- **`CameraSettingsActivity.java`:** grouped-card M3 Settings (Photo resolution, JPEG quality, Video quality, Shutter sound M3 switch, Volume keys action, Keep screen bright M3 switch, Save location with live DCIM count, Reset camera settings). All choice/confirm dialogs delegate to `AlertDialog.Builder` and inherit M4.7F bottom sheets automatically.
+- **`QuickSettingsSheet.java`:** unified M4.7F-style flush `#1E1C24` bottom sheet hosted in a dedicated `android.app.Dialog` window (above `SurfaceView` in SurfaceFlinger) with drag handle, swipe-down-to-dismiss, tonal `#2B2933` cards, live accent active pills, 5-step timer (`Off` / `2s` / `3s` / `5s` / `10s`), mode-aware photo/video resolution chips, `Location (GPS)` toggle, and a **pinned** `"More settings"` pill below a height-capped `ScrollView`. Pauses camera preview (`stopPreviewSafe()`) while open and resumes cleanly on dismiss, completely eliminating `-gpu off` `SurfaceView` tearing.
+- **`CameraSettingsActivity.java`:** grouped-card M3 Settings (Photo resolution w/ exact MP labels, JPEG quality, Video quality incl. `QVGA 320x240` & `QCIF 176x144`, Shutter sound M3 switch, Volume keys action, Keep screen bright M3 switch, Save location (GPS) M3 switch, Save folder with live DCIM count, Reset camera settings). All choice/confirm dialogs delegate to `AlertDialog.Builder` and inherit M4.7F bottom sheets automatically.
 - **`CameraTheme.java` & `CameraPrefs.java`:** live `tassve_accent_color` / `tassve_accent_on_color` + `ANIMATOR_DURATION_SCALE` reader, pure-`Canvas` `M3Switch` with `1.5f` inset, and `SharedPreferences` persistence.
 - **Launcher integration:** registered `com.tassve.camera -> camera` in `IconPackManager.java` (crisp transparent monochrome glyph, zero solid blobs) and updated `LayoutStore.java` to hide legacy `com.android.camera` / `com.android.camera2`, migrate existing shortcuts, and prefer `com.tassve.camera`.
 
 ## 4. Metrics & Verification
 
 - **Built APKs:**
-  - `TassVECamera.apk`: **`80,460 B` (`78.6 KB`)**, DEX `101,252 B`, SHA-256 `E3FDC8862CC9` (`-96.9%` vs `LegacyCamera.apk` `2,625,439 B`; well under `184,320 B` cap).
+  - `TassVECamera.apk`: **`84,639 B` (`82.7 KB`)**, DEX `109,840 B`, SHA-256 `868D09000099` (`-96.8%` vs `LegacyCamera.apk` `2,625,439 B`; well under `184,320 B` cap).
   - `TassVELauncher.apk`: **`150,937 B` (`147.4 KB`)**, DEX `155,124 B`, SHA-256 `EBD4F5436A61`.
-- **Camera PSS:** **`6,803 KB` (`6.6 MB`)** live (`dumpsys meminfo com.tassve.camera`).
+- **Camera PSS:** **`5,869 KB` (`5.7 MB`)** live (`dumpsys meminfo com.tassve.camera`, after parity update).
 - **Live Capture & Gallery Link:**
   - Captured `/sdcard/DCIM/Camera/IMG_20270101_201836.jpg` (`27,208 B`).
   - Verified MediaStore row `_id=1108` (`_display_name=IMG_20270101_201836.jpg`, `_size=27208`).
@@ -65,6 +67,6 @@ Built as zero-dependency API 19 Java (`package="com.tassve.camera"`, `android:la
 - **Proof screenshots** (`..\artifacts\screenshots\`):
   - `m4_7g_launcher_normal.png`, `m4_7g_launcher_mono.png`
   - `m4_7g_photo_viewfinder.png`, `m4_7g_video_mode.png`
-  - `m4_7g_quick_settings.png`, `m4_7g_camera_settings.png`
+  - `m4_7g_quick_settings.png`, `m4_7g_qs_parity.png`, `m4_7g_qs_gps.png`, `m4_7g_camera_settings.png`, `m4_7g_settings_gps.png`
   - `m4_7g_after_capture.png`, `m4_7g_thumbnail_to_gallery.png`
 - **Backup & Rollback:** `..\artifacts\backups_m4_7g\` (`manifest.json` + pre-M4.7G `TassVELauncher.apk`, `IconPackManager.java`, `LayoutStore.java`); rollback via [rollback_m4_7g.ps1](../patches/m4_7g/rollback_m4_7g.ps1).

@@ -8,6 +8,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.graphics.Rect;
 import android.hardware.Camera;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
 import android.media.CamcorderProfile;
 import android.media.ExifInterface;
 import android.media.MediaActionSound;
@@ -16,6 +19,7 @@ import android.media.MediaRecorder;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
+import android.os.Bundle;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -35,6 +39,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TimeZone;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -119,6 +124,7 @@ final class CameraController {
         void onVideoStarted(File file);
         void onVideoStopped(File file, Bitmap thumb);
         void onVideoFailed(String msg);
+        void onLocationStateChanged(boolean hasFix);
     }
 
     private final Context mCtx;
@@ -132,6 +138,9 @@ final class CameraController {
     private SurfaceHolder mHolder;
     private MediaRecorder mRecorder;
     private MediaActionSound mSound;
+    private LocationManager mLocMgr;
+    private Location mLastLocation;
+    private boolean mLocActive;
     private File mVideoFile;
     private long mVideoStartMs;
     private boolean mRecording;
@@ -140,10 +149,26 @@ final class CameraController {
     private int mZoomIdx;
     private int mEvIdx;
 
+    private final LocationListener mLocListener = new LocationListener() {
+        @Override public void onLocationChanged(Location location) {
+            if (location == null) return;
+            mLastLocation = location;
+            mListener.onLocationStateChanged(true);
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) {}
+        @Override public void onProviderEnabled(String provider) {}
+        @Override public void onProviderDisabled(String provider) {}
+    };
+
     CameraController(Context ctx, CameraPrefs prefs, Listener listener) {
         mCtx = ctx.getApplicationContext();
         mPrefs = prefs;
         mListener = listener;
+        try {
+            mLocMgr = (LocationManager) mCtx.getSystemService(Context.LOCATION_SERVICE);
+        } catch (Throwable ignored) {
+            mLocMgr = null;
+        }
         try {
             mSound = new MediaActionSound();
             mSound.load(MediaActionSound.SHUTTER_CLICK);
@@ -156,8 +181,44 @@ final class CameraController {
     boolean isOpen() { return mCamera != null; }
     boolean isRecording() { return mRecording; }
     boolean isCapturing() { return mCapturing; }
+    boolean hasLocationFix() { return mLastLocation != null; }
     int zoomIndex() { return mZoomIdx; }
     int evIndex() { return mEvIdx; }
+
+    void startLocationUpdates() {
+        if (!mPrefs.saveLocation() || mLocMgr == null || mLocActive) return;
+        try {
+            Location best = null;
+            for (String prov : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                try {
+                    Location l = mLocMgr.getLastKnownLocation(prov);
+                    if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+                } catch (Throwable ignored) {}
+            }
+            if (best != null) {
+                mLastLocation = best;
+                mListener.onLocationStateChanged(true);
+            }
+            boolean registered = false;
+            for (String prov : new String[]{LocationManager.GPS_PROVIDER, LocationManager.NETWORK_PROVIDER}) {
+                try {
+                    if (mLocMgr.getProvider(prov) != null) {
+                        mLocMgr.requestLocationUpdates(prov, 4000L, 5f, mLocListener, Looper.getMainLooper());
+                        registered = true;
+                    }
+                } catch (Throwable ignored) {}
+            }
+            mLocActive = registered;
+        } catch (Throwable ignored) {
+            mLocActive = false;
+        }
+    }
+
+    void stopLocationUpdates() {
+        if (!mLocActive || mLocMgr == null) return;
+        try { mLocMgr.removeUpdates(mLocListener); } catch (Throwable ignored) {}
+        mLocActive = false;
+    }
 
     void setSurfaceHolder(SurfaceHolder holder) { mHolder = holder; }
 
@@ -216,6 +277,7 @@ final class CameraController {
     }
 
     void release() {
+        stopLocationUpdates();
         if (mRecording) {
             stopVideoRecording(false);
         }
@@ -317,13 +379,13 @@ final class CameraController {
             if (!"none".equals(fx) && c.colorEffects.size() < 8) c.colorEffects.add(fx);
         }
 
-        // Picture sizes (largest first, deduped)
+        // Picture sizes (largest first, deduped, includes 320x240 0.1MP & GT-S5570I sizes)
         List<Camera.Size> rawPic = p.getSupportedPictureSizes();
         if (rawPic != null) {
             Set<String> seen = new HashSet<String>();
             boolean has43 = false, has169 = false;
             for (Camera.Size s : rawPic) {
-                if (s == null || s.width < 320 || s.height < 240) continue;
+                if (s == null || s.width < 160 || s.height < 120) continue;
                 String k = s.width + "x" + s.height;
                 if (seen.add(k)) {
                     c.pictureSizes.add(s);
@@ -344,34 +406,101 @@ final class CameraController {
         List<Camera.Size> rawPrev = p.getSupportedPreviewSizes();
         if (rawPrev != null) c.previewSizes.addAll(rawPrev);
 
-        // Video qualities via CamcorderProfile
+        // Video qualities via CamcorderProfile + getSupportedVideoSizes()
+        c.videoQualities.addAll(probeVideoQualities(camId, p));
+
+        mCaps = c;
+    }
+
+    /** Formats photo size label with exact GT-S5570I sensor names (e.g. 3.2 MP (2048x1536)). */
+    static String formatPhotoSizeLabel(int w, int h, boolean compact) {
+        String key = w + "x" + h;
+        String mp;
+        if ("2048x1536".equals(key)) mp = "3.2";
+        else if ("1600x1200".equals(key)) mp = "2.0";
+        else if ("1280x960".equals(key)) mp = "1.3";
+        else if ("320x240".equals(key)) mp = "0.1";
+        else {
+            float raw = (w * h) / 1000000f;
+            mp = raw >= 0.05f ? String.format(Locale.US, "%.1f", raw) : "";
+        }
+        if (compact) {
+            return mp.length() > 0 ? (mp + "M") : key;
+        }
+        return mp.length() > 0 ? (mp + " MP (" + key + ")") : key;
+    }
+
+    /** Probes all supported video profiles & sizes including QVGA (320x240) and QCIF (176x144). */
+    static List<VideoQualityOpt> probeVideoQualities(int camId, Camera.Parameters p) {
+        List<VideoQualityOpt> out = new ArrayList<VideoQualityOpt>();
+        Set<String> seen = new HashSet<String>();
         int[] qOrder = {
+                CamcorderProfile.QUALITY_1080P,
                 CamcorderProfile.QUALITY_720P,
                 CamcorderProfile.QUALITY_480P,
                 CamcorderProfile.QUALITY_CIF,
+                CamcorderProfile.QUALITY_QVGA,
                 CamcorderProfile.QUALITY_QCIF,
                 CamcorderProfile.QUALITY_HIGH,
                 CamcorderProfile.QUALITY_LOW
         };
-        String[] qNames = {"720p HD", "480p SD", "CIF", "QCIF", "High", "Low"};
-        Set<String> seenRes = new HashSet<String>();
-        for (int i = 0; i < qOrder.length; i++) {
+        for (int q : qOrder) {
             try {
-                if (CamcorderProfile.hasProfile(camId, qOrder[i])) {
-                    CamcorderProfile cp = CamcorderProfile.get(camId, qOrder[i]);
+                if (CamcorderProfile.hasProfile(camId, q)) {
+                    CamcorderProfile cp = CamcorderProfile.get(camId, q);
                     if (cp != null && cp.videoFrameWidth > 0 && cp.videoFrameHeight > 0) {
                         String key = cp.videoFrameWidth + "x" + cp.videoFrameHeight;
-                        if (seenRes.add(key)) {
-                            c.videoQualities.add(new VideoQualityOpt(
-                                    qOrder[i], qNames[i] + " (" + key + ")",
+                        if (seen.add(key)) {
+                            out.add(new VideoQualityOpt(
+                                    q, labelForVideo(cp.videoFrameWidth, cp.videoFrameHeight),
                                     cp.videoFrameWidth, cp.videoFrameHeight));
                         }
                     }
                 }
             } catch (Throwable ignored) {}
         }
+        if (p != null) {
+            try {
+                List<Camera.Size> vs = p.getSupportedVideoSizes();
+                if (vs != null) {
+                    List<Camera.Size> sorted = new ArrayList<Camera.Size>();
+                    for (Camera.Size s : vs) {
+                        if (s != null && s.width >= 176 && s.height >= 144
+                                && s.width <= 1280 && s.height <= 720) {
+                            sorted.add(s);
+                        }
+                    }
+                    Collections.sort(sorted, new Comparator<Camera.Size>() {
+                        @Override public int compare(Camera.Size a, Camera.Size b) {
+                            return (b.width * b.height) - (a.width * a.height);
+                        }
+                    });
+                    for (Camera.Size s : sorted) {
+                        String key = s.width + "x" + s.height;
+                        if (seen.add(key)) {
+                            out.add(new VideoQualityOpt(-1, labelForVideo(s.width, s.height), s.width, s.height));
+                        }
+                    }
+                }
+            } catch (Throwable ignored) {}
+        }
+        Collections.sort(out, new Comparator<VideoQualityOpt>() {
+            @Override public int compare(VideoQualityOpt a, VideoQualityOpt b) {
+                return (b.width * b.height) - (a.width * a.height);
+            }
+        });
+        return out;
+    }
 
-        mCaps = c;
+    private static String labelForVideo(int w, int h) {
+        String key = w + "x" + h;
+        if (w == 1280 && h == 720) return "720p HD (" + key + ")";
+        if (w == 720 && h == 480) return "480p (" + key + ")";
+        if (w == 640 && h == 480) return "VGA (" + key + ")";
+        if (w == 352 && h == 288) return "CIF (" + key + ")";
+        if (w == 320 && h == 240) return "QVGA (" + key + ")";
+        if (w == 176 && h == 144) return "QCIF (" + key + ")";
+        return key;
     }
 
     /** Returns displayed (width, height) after applying sensor displayOrientation. */
@@ -520,13 +649,21 @@ final class CameraController {
 
     VideoQualityOpt selectedVideoQuality() {
         if (mCaps.videoQualities.isEmpty()) return null;
+        String wantSize = mPrefs.videoSize(mCaps.cameraId);
+        if (wantSize != null && wantSize.length() > 0) {
+            for (VideoQualityOpt o : mCaps.videoQualities) {
+                if ((o.width + "x" + o.height).equals(wantSize)) return o;
+            }
+        }
         int want = mPrefs.videoQuality(mCaps.cameraId);
         for (VideoQualityOpt o : mCaps.videoQualities) {
-            if (o.profile == want) return o;
+            if (o.profile >= 0 && o.profile == want) return o;
         }
-        // Prefer 480p or smaller for lean emulator & GT-S5570I encoding
         for (VideoQualityOpt o : mCaps.videoQualities) {
             if (o.profile == CamcorderProfile.QUALITY_480P) return o;
+        }
+        for (VideoQualityOpt o : mCaps.videoQualities) {
+            if (o.width == 320 && o.height == 240) return o;
         }
         return mCaps.videoQualities.get(0);
     }
@@ -630,10 +767,23 @@ final class CameraController {
         if (mCamera == null || mCapturing || mRecording) return;
         mCapturing = true;
         final int jpegRot = computeJpegRotation();
+        final Location loc = mPrefs.saveLocation() ? mLastLocation : null;
         try {
             Camera.Parameters p = mCamera.getParameters();
             try { p.setRotation(jpegRot); } catch (Throwable ignored) {}
             try { p.setJpegQuality(mPrefs.jpegQuality()); } catch (Throwable ignored) {}
+            try {
+                if (loc != null) {
+                    p.setGpsLatitude(loc.getLatitude());
+                    p.setGpsLongitude(loc.getLongitude());
+                    if (loc.hasAltitude()) p.setGpsAltitude(loc.getAltitude());
+                    p.setGpsTimestamp(loc.getTime() / 1000L);
+                    String prov = loc.getProvider();
+                    if (prov != null) p.setGpsProcessingMethod(prov.toUpperCase(Locale.US));
+                } else {
+                    p.removeGpsData();
+                }
+            } catch (Throwable ignored) {}
             mCamera.setParameters(p);
         } catch (Throwable ignored) {}
 
@@ -659,7 +809,7 @@ final class CameraController {
                     }
                     mIo.execute(new Runnable() {
                         @Override public void run() {
-                            savePhotoWork(data, extraOutputUri);
+                            savePhotoWork(data, extraOutputUri, loc);
                         }
                     });
                 }
@@ -672,7 +822,7 @@ final class CameraController {
         }
     }
 
-    private void savePhotoWork(final byte[] data, Uri extraOutputUri) {
+    private void savePhotoWork(final byte[] data, Uri extraOutputUri, Location loc) {
         File saved = null;
         try {
             if (extraOutputUri != null) {
@@ -703,7 +853,7 @@ final class CameraController {
                 } finally {
                     fos.close();
                 }
-                writeExif(out);
+                writeExif(out, loc);
                 scanMediaFile(mCtx, out);
                 saved = out;
             }
@@ -724,7 +874,7 @@ final class CameraController {
         }
     }
 
-    private static void writeExif(File f) {
+    private static void writeExif(File f, Location loc) {
         try {
             ExifInterface exif = new ExifInterface(f.getAbsolutePath());
             if (exif.getAttribute(ExifInterface.TAG_MAKE) == null) {
@@ -741,8 +891,31 @@ final class CameraController {
                 exif.setAttribute(ExifInterface.TAG_ORIENTATION,
                         String.valueOf(ExifInterface.ORIENTATION_NORMAL));
             }
+            if (loc != null) {
+                double lat = loc.getLatitude();
+                double lon = loc.getLongitude();
+                exif.setAttribute(ExifInterface.TAG_GPS_LATITUDE, toExifDms(Math.abs(lat)));
+                exif.setAttribute(ExifInterface.TAG_GPS_LATITUDE_REF, lat >= 0 ? "N" : "S");
+                exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE, toExifDms(Math.abs(lon)));
+                exif.setAttribute(ExifInterface.TAG_GPS_LONGITUDE_REF, lon >= 0 ? "E" : "W");
+                Date dt = new Date(loc.getTime() > 0 ? loc.getTime() : System.currentTimeMillis());
+                SimpleDateFormat tf = new SimpleDateFormat("HH:mm:ss", Locale.US);
+                tf.setTimeZone(TimeZone.getTimeZone("UTC"));
+                SimpleDateFormat df = new SimpleDateFormat("yyyy:MM:dd", Locale.US);
+                df.setTimeZone(TimeZone.getTimeZone("UTC"));
+                exif.setAttribute(ExifInterface.TAG_GPS_TIMESTAMP, tf.format(dt));
+                exif.setAttribute(ExifInterface.TAG_GPS_DATESTAMP, df.format(dt));
+            }
             exif.saveAttributes();
         } catch (Throwable ignored) {}
+    }
+
+    private static String toExifDms(double coord) {
+        int deg = (int) coord;
+        double rem = (coord - deg) * 60.0;
+        int min = (int) rem;
+        int sec = (int) Math.round((rem - min) * 60000.0);
+        return deg + "/1," + min + "/1," + sec + "/1000";
     }
 
     void startVideoRecording(Uri extraOutputUri) {
@@ -782,8 +955,18 @@ final class CameraController {
             mr.setVideoSource(MediaRecorder.VideoSource.CAMERA);
 
             VideoQualityOpt vq = selectedVideoQuality();
-            if (withAudio && vq != null && CamcorderProfile.hasProfile(mCaps.cameraId, vq.profile)) {
+            if (withAudio && vq != null && vq.profile >= 0 && CamcorderProfile.hasProfile(mCaps.cameraId, vq.profile)) {
                 mr.setProfile(CamcorderProfile.get(mCaps.cameraId, vq.profile));
+            } else if (withAudio && vq != null && (CamcorderProfile.hasProfile(mCaps.cameraId, CamcorderProfile.QUALITY_HIGH)
+                    || CamcorderProfile.hasProfile(mCaps.cameraId, CamcorderProfile.QUALITY_LOW))) {
+                int baseQ = CamcorderProfile.hasProfile(mCaps.cameraId, CamcorderProfile.QUALITY_LOW)
+                        ? CamcorderProfile.QUALITY_LOW : CamcorderProfile.QUALITY_HIGH;
+                CamcorderProfile cp = CamcorderProfile.get(mCaps.cameraId, baseQ);
+                cp.videoFrameWidth = vq.width;
+                cp.videoFrameHeight = vq.height;
+                if (vq.width <= 176 && vq.height <= 144) cp.videoBitRate = 256000;
+                else if (vq.width <= 320 && vq.height <= 240) cp.videoBitRate = 512000;
+                mr.setProfile(cp);
             } else {
                 mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
                 mr.setVideoEncoder(MediaRecorder.VideoEncoder.MPEG_4_SP);
@@ -792,10 +975,15 @@ final class CameraController {
                 if (vw > 640 || vh > 480) { vw = 320; vh = 240; }
                 mr.setVideoSize(vw, vh);
                 mr.setVideoFrameRate(15);
-                mr.setVideoEncodingBitRate(600000);
+                mr.setVideoEncodingBitRate(vw <= 176 ? 256000 : (vw <= 320 ? 512000 : 800000));
                 if (withAudio) {
                     mr.setAudioEncoder(MediaRecorder.AudioEncoder.AMR_NB);
                 }
+            }
+            if (mPrefs.saveLocation() && mLastLocation != null) {
+                try {
+                    mr.setLocation((float) mLastLocation.getLatitude(), (float) mLastLocation.getLongitude());
+                } catch (Throwable ignored) {}
             }
             mr.setOutputFile(outFile.getAbsolutePath());
             mr.setOrientationHint(computeJpegRotation());

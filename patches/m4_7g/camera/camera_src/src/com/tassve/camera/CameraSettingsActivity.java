@@ -42,7 +42,7 @@ public final class CameraSettingsActivity extends Activity {
 
     private final List<String> mPicSizeKeys = new ArrayList<String>();
     private final List<String> mPicSizeLabels = new ArrayList<String>();
-    private final List<Integer> mVidQualVals = new ArrayList<Integer>();
+    private final List<CameraController.VideoQualityOpt> mVidOpts = new ArrayList<CameraController.VideoQualityOpt>();
     private final List<String> mVidQualLabels = new ArrayList<String>();
 
     private final BroadcastReceiver mThemeRx = new BroadcastReceiver() {
@@ -92,20 +92,21 @@ public final class CameraSettingsActivity extends Activity {
     private void probeSizes() {
         mPicSizeKeys.clear();
         mPicSizeLabels.clear();
-        mVidQualVals.clear();
+        mVidOpts.clear();
         mVidQualLabels.clear();
 
-        // Probe picture sizes safely
+        // Probe picture sizes & video qualities safely using shared CameraController helpers
         Camera cam = null;
+        Camera.Parameters p = null;
         try {
             cam = Camera.open(mCamId);
-            Camera.Parameters p = cam.getParameters();
+            p = cam.getParameters();
             List<Camera.Size> sizes = p.getSupportedPictureSizes();
             if (sizes != null) {
                 List<Camera.Size> filtered = new ArrayList<Camera.Size>();
                 Set<String> seen = new HashSet<String>();
                 for (Camera.Size s : sizes) {
-                    if (s == null || s.width < 320 || s.height < 240) continue;
+                    if (s == null || s.width < 160 || s.height < 120) continue;
                     String k = s.width + "x" + s.height;
                     if (seen.add(k)) filtered.add(s);
                 }
@@ -115,41 +116,21 @@ public final class CameraSettingsActivity extends Activity {
                     }
                 });
                 for (Camera.Size s : filtered) {
-                    String k = s.width + "x" + s.height;
-                    float mp = (s.width * s.height) / 1000000f;
-                    mPicSizeKeys.add(k);
-                    mPicSizeLabels.add(mp >= 1f ? String.format("%.1f MP (%s)", mp, k) : k);
+                    mPicSizeKeys.add(s.width + "x" + s.height);
+                    mPicSizeLabels.add(CameraController.formatPhotoSizeLabel(s.width, s.height, false));
                 }
             }
+            mVidOpts.addAll(CameraController.probeVideoQualities(mCamId, p));
         } catch (Throwable ignored) {
+            if (mVidOpts.isEmpty()) {
+                mVidOpts.addAll(CameraController.probeVideoQualities(mCamId, null));
+            }
         } finally {
             if (cam != null) try { cam.release(); } catch (Throwable ignored) {}
         }
 
-        // Probe video profiles via CamcorderProfile
-        int[] qOrder = {
-                CamcorderProfile.QUALITY_720P,
-                CamcorderProfile.QUALITY_480P,
-                CamcorderProfile.QUALITY_CIF,
-                CamcorderProfile.QUALITY_QCIF,
-                CamcorderProfile.QUALITY_HIGH,
-                CamcorderProfile.QUALITY_LOW
-        };
-        String[] qNames = {"720p HD", "480p SD", "CIF", "QCIF", "High", "Low"};
-        Set<String> seenVid = new HashSet<String>();
-        for (int i = 0; i < qOrder.length; i++) {
-            try {
-                if (CamcorderProfile.hasProfile(mCamId, qOrder[i])) {
-                    CamcorderProfile cp = CamcorderProfile.get(mCamId, qOrder[i]);
-                    if (cp != null && cp.videoFrameWidth > 0 && cp.videoFrameHeight > 0) {
-                        String key = cp.videoFrameWidth + "x" + cp.videoFrameHeight;
-                        if (seenVid.add(key)) {
-                            mVidQualVals.add(qOrder[i]);
-                            mVidQualLabels.add(qNames[i] + " (" + key + ")");
-                        }
-                    }
-                }
-            } catch (Throwable ignored) {}
+        for (CameraController.VideoQualityOpt o : mVidOpts) {
+            mVidQualLabels.add(o.label);
         }
     }
 
@@ -223,8 +204,20 @@ public final class CameraSettingsActivity extends Activity {
 
         // Video
         addSection("Video");
+        String vSizeCur = mPrefs.videoSize(mCamId);
         int vCur = mPrefs.videoQuality(mCamId);
-        final int vidSel = Math.max(0, mVidQualVals.indexOf(vCur));
+        int foundVid = 0;
+        for (int i = 0; i < mVidOpts.size(); i++) {
+            CameraController.VideoQualityOpt o = mVidOpts.get(i);
+            if (vSizeCur.length() > 0 && (o.width + "x" + o.height).equals(vSizeCur)) {
+                foundVid = i;
+                break;
+            }
+            if (vSizeCur.length() == 0 && o.profile >= 0 && o.profile == vCur) {
+                foundVid = i;
+            }
+        }
+        final int vidSel = foundVid;
         String vidSummary = mVidQualLabels.isEmpty() ? "Default"
                 : mVidQualLabels.get(vidSel);
         addChoiceRow("Video quality", vidSummary, 0, 1, new View.OnClickListener() {
@@ -233,7 +226,9 @@ public final class CameraSettingsActivity extends Activity {
                 mTheme.showChoiceDialog(CameraSettingsActivity.this, "Video quality",
                         mVidQualLabels.toArray(new String[0]), vidSel, new CameraTheme.IntCb() {
                             @Override public void onSelect(int idx) {
-                                mPrefs.setVideoQuality(mCamId, mVidQualVals.get(idx));
+                                CameraController.VideoQualityOpt o = mVidOpts.get(idx);
+                                mPrefs.setVideoSize(mCamId, o.width + "x" + o.height);
+                                if (o.profile >= 0) mPrefs.setVideoQuality(mCamId, o.profile);
                                 rebuild();
                             }
                         });
@@ -263,11 +258,15 @@ public final class CameraSettingsActivity extends Activity {
                     @Override public void onToggle(boolean on) { mPrefs.setKeepBright(on); }
                 });
 
-        // Storage & reset
-        addSection("Storage & reset");
+        // Storage & location
+        addSection("Storage & location");
+        addSwitchRow("Save location (GPS)", "Tag photos and videos with GPS coordinates",
+                mPrefs.saveLocation(), 0, 3, new SwitchCb() {
+                    @Override public void onToggle(boolean on) { mPrefs.setSaveLocation(on); }
+                });
         int count = CameraController.countDcimFiles();
-        addChoiceRow("Save location", "/sdcard/DCIM/Camera (" + count + " items)", 0, 2, null);
-        addChoiceRow("Reset camera settings", "Restore all defaults", 1, 2, new View.OnClickListener() {
+        addChoiceRow("Save folder", "/sdcard/DCIM/Camera (" + count + " items)", 1, 3, null);
+        addChoiceRow("Reset camera settings", "Restore all defaults", 2, 3, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 mTheme.showConfirmDialog(CameraSettingsActivity.this,
                         "Reset camera settings?",

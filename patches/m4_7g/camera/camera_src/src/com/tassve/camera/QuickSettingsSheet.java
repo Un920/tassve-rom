@@ -43,11 +43,23 @@ final class QuickSettingsSheet {
     private final FrameLayout mRoot;
     private final LinearLayout mSheet;
     private final LinearLayout mBody;
+    private final LinearLayout mMoreBtn;
+    private final ImageView mMoreGear;
+    private final TextView mMoreText;
     private boolean mOpen;
+    private int mMode = CameraPrefs.MODE_PHOTO;
     private CameraController.CameraCapabilities mCaps;
     private VelocityTracker mVt;
     private float mDownY;
     private boolean mDragging;
+
+    private static final class CappedScrollView extends ScrollView {
+        private final int mMaxH;
+        CappedScrollView(Context c, int maxH) { super(c); mMaxH = maxH; }
+        @Override protected void onMeasure(int widthSpec, int heightSpec) {
+            super.onMeasure(widthSpec, View.MeasureSpec.makeMeasureSpec(mMaxH, View.MeasureSpec.AT_MOST));
+        }
+    }
 
     QuickSettingsSheet(Context ctx, CameraTheme theme, CameraPrefs prefs, Callbacks cb) {
         mCtx = ctx;
@@ -99,15 +111,36 @@ final class QuickSettingsSheet {
         attachSwipeDismiss(handleWrap);
         mSheet.addView(handleWrap);
 
-        ScrollView sv = new ScrollView(ctx);
+        ScrollView sv = new CappedScrollView(ctx, 196);
         sv.setVerticalScrollBarEnabled(false);
         mBody = new LinearLayout(ctx);
         mBody.setOrientation(LinearLayout.VERTICAL);
         sv.addView(mBody);
-        LinearLayout.LayoutParams svLp = new LinearLayout.LayoutParams(
+        mSheet.addView(sv, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Pinned footer "More settings" pill (always visible without scrolling)
+        mMoreBtn = new LinearLayout(ctx);
+        mMoreBtn.setOrientation(LinearLayout.HORIZONTAL);
+        mMoreBtn.setGravity(Gravity.CENTER);
+        mMoreBtn.setPadding(12, 7, 12, 7);
+        mMoreGear = mTheme.icon(ctx, R.drawable.ic_settings, mTheme.accent);
+        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(14, 14);
+        glp.rightMargin = 6;
+        mMoreBtn.addView(mMoreGear, glp);
+        mMoreText = mTheme.label(ctx, "More settings", 10.5f, mTheme.accent, true);
+        mMoreBtn.addView(mMoreText);
+        mMoreBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                hide();
+                mCb.onMoreSettings();
+            }
+        });
+        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        svLp.weight = 1f;
-        mSheet.addView(sv, svLp);
+        mlp.topMargin = 4;
+        mlp.bottomMargin = 2;
+        mSheet.addView(mMoreBtn, mlp);
 
         FrameLayout.LayoutParams sheetLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
@@ -137,8 +170,9 @@ final class QuickSettingsSheet {
     View view() { return new View(mCtx); }
     boolean isOpen() { return mOpen && mDialog.isShowing(); }
 
-    void show(CameraController.CameraCapabilities caps) {
+    void show(CameraController.CameraCapabilities caps, int mode) {
         mCaps = caps;
+        mMode = mode;
         rebuild();
         mSheet.setTranslationY(0f);
         mOpen = true;
@@ -214,14 +248,24 @@ final class QuickSettingsSheet {
         mBody.removeAllViews();
         if (mCaps == null) return;
 
-        // 1. Timer
+        // Refresh pinned "More settings" button theme
+        mMoreBtn.setBackground(CameraTheme.pressable(mTheme.containerColor(),
+                CameraTheme.blend(mTheme.containerColor(), Color.WHITE, 0.14f), 14f));
+        mMoreGear.setColorFilter(mTheme.accent, android.graphics.PorterDuff.Mode.SRC_IN);
+        mMoreText.setTextColor(mTheme.accent);
+
+        // 1. Timer (5-step: Off / 2s / 3s / 5s / 10s)
+        final int[] timerVals = {0, 2, 3, 5, 10};
+        String[] timerLabels = {"Off", "2s", "3s", "5s", "10s"};
         int curTimer = mPrefs.timerSec();
-        addChipCard("Timer", R.drawable.ic_timer_off,
-                new String[]{"Off", "3s", "10s"},
-                curTimer == 3 ? 1 : (curTimer == 10 ? 2 : 0),
+        int timerSel = 0;
+        for (int i = 0; i < timerVals.length; i++) {
+            if (timerVals[i] == curTimer) timerSel = i;
+        }
+        addChipCard("Timer", R.drawable.ic_timer_off, timerLabels, timerSel,
                 new OnPick() {
                     @Override public void onPick(int idx) {
-                        mPrefs.setTimerSec(idx == 1 ? 3 : (idx == 2 ? 10 : 0));
+                        mPrefs.setTimerSec(timerVals[idx]);
                         rebuild();
                         mCb.onSettingChanged();
                     }
@@ -246,38 +290,60 @@ final class QuickSettingsSheet {
             });
         }
 
-        // 3. Aspect / Resolution quick toggle
-        if (mCaps.hasWideAspect) {
-            int sel = "16:9".equals(mPrefs.aspectPref()) ? 1 : 0;
-            addChipCard("Aspect ratio", R.drawable.ic_aspect,
-                    new String[]{"4:3", "16:9"}, sel, new OnPick() {
-                        @Override public void onPick(int idx) {
-                            mPrefs.setAspectPref(idx == 1 ? "16:9" : "4:3");
-                            mPrefs.setPictureSize(mCaps.cameraId, "");
-                            rebuild();
-                            mCb.onSettingChanged();
-                        }
-                    });
-        } else if (mCaps.pictureSizes.size() > 1) {
-            int n = Math.min(3, mCaps.pictureSizes.size());
-            final String[] vals = new String[n];
-            String[] labels = new String[n];
+        // 3. Resolution / Video quality quick toggle
+        if (mMode == CameraPrefs.MODE_VIDEO && mCaps.videoQualities.size() > 1) {
+            final List<CameraController.VideoQualityOpt> vqs = mCaps.videoQualities;
+            String[] labels = new String[vqs.size()];
+            String curSize = mPrefs.videoSize(mCaps.cameraId);
             int sel = 0;
-            String cur = mPrefs.pictureSize(mCaps.cameraId);
-            String[] tier = {"High", "Med", "Low"};
-            for (int i = 0; i < n; i++) {
-                android.hardware.Camera.Size s = mCaps.pictureSizes.get(i);
-                vals[i] = s.width + "x" + s.height;
-                labels[i] = tier[i] + " " + s.width + "x" + s.height;
-                if (vals[i].equals(cur)) sel = i;
+            for (int i = 0; i < vqs.size(); i++) {
+                CameraController.VideoQualityOpt o = vqs.get(i);
+                labels[i] = o.label;
+                if ((o.width + "x" + o.height).equals(curSize)) sel = i;
             }
-            addChipCard("Resolution", R.drawable.ic_aspect, labels, sel, new OnPick() {
+            addChipCard("Video quality", R.drawable.ic_video, labels, sel, new OnPick() {
                 @Override public void onPick(int idx) {
-                    mPrefs.setPictureSize(mCaps.cameraId, vals[idx]);
+                    CameraController.VideoQualityOpt o = vqs.get(idx);
+                    mPrefs.setVideoSize(mCaps.cameraId, o.width + "x" + o.height);
+                    if (o.profile >= 0) mPrefs.setVideoQuality(mCaps.cameraId, o.profile);
                     rebuild();
                     mCb.onSettingChanged();
                 }
             });
+        } else {
+            if (mCaps.hasWideAspect) {
+                int sel = "16:9".equals(mPrefs.aspectPref()) ? 1 : 0;
+                addChipCard("Aspect ratio", R.drawable.ic_aspect,
+                        new String[]{"4:3", "16:9"}, sel, new OnPick() {
+                            @Override public void onPick(int idx) {
+                                mPrefs.setAspectPref(idx == 1 ? "16:9" : "4:3");
+                                mPrefs.setPictureSize(mCaps.cameraId, "");
+                                rebuild();
+                                mCb.onSettingChanged();
+                            }
+                        });
+            }
+            if (mCaps.pictureSizes.size() > 1) {
+                int n = Math.min(6, mCaps.pictureSizes.size());
+                final String[] vals = new String[n];
+                String[] labels = new String[n];
+                int sel = 0;
+                String cur = mPrefs.pictureSize(mCaps.cameraId);
+                for (int i = 0; i < n; i++) {
+                    android.hardware.Camera.Size s = mCaps.pictureSizes.get(i);
+                    vals[i] = s.width + "x" + s.height;
+                    labels[i] = CameraController.formatPhotoSizeLabel(s.width, s.height, true)
+                            + " " + vals[i];
+                    if (vals[i].equals(cur)) sel = i;
+                }
+                addChipCard("Resolution", R.drawable.ic_aspect, labels, sel, new OnPick() {
+                    @Override public void onPick(int idx) {
+                        mPrefs.setPictureSize(mCaps.cameraId, vals[idx]);
+                        rebuild();
+                        mCb.onSettingChanged();
+                    }
+                });
+            }
         }
 
         // 4. Grid lines
@@ -291,7 +357,19 @@ final class QuickSettingsSheet {
                     }
                 });
 
-        // 5. White balance (capability gated)
+        // 5. Location (GPS) geotagging
+        addChipCard("Location (GPS)", R.drawable.ic_location,
+                new String[]{"Off", "On"},
+                mPrefs.saveLocation() ? 1 : 0,
+                new OnPick() {
+                    @Override public void onPick(int idx) {
+                        mPrefs.setSaveLocation(idx == 1);
+                        rebuild();
+                        mCb.onSettingChanged();
+                    }
+                });
+
+        // 6. White balance (capability gated)
         if (mCaps.whiteBalanceModes.size() > 1) {
             final List<String> wb = mCaps.whiteBalanceModes;
             String[] labels = new String[wb.size()];
@@ -310,7 +388,7 @@ final class QuickSettingsSheet {
             });
         }
 
-        // 6. Color effect (capability gated)
+        // 7. Color effect (capability gated)
         if (mCaps.colorEffects.size() > 1) {
             final List<String> fx = mCaps.colorEffects;
             String[] labels = new String[fx.size()];
@@ -328,30 +406,6 @@ final class QuickSettingsSheet {
                 }
             });
         }
-
-        // Footer "More settings" pill
-        LinearLayout more = new LinearLayout(mCtx);
-        more.setOrientation(LinearLayout.HORIZONTAL);
-        more.setGravity(Gravity.CENTER);
-        more.setPadding(12, 7, 12, 7);
-        more.setBackground(CameraTheme.pressable(mTheme.containerColor(),
-                CameraTheme.blend(mTheme.containerColor(), Color.WHITE, 0.14f), 14f));
-        ImageView gear = mTheme.icon(mCtx, R.drawable.ic_settings, mTheme.accent);
-        LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(14, 14);
-        glp.rightMargin = 6;
-        more.addView(gear, glp);
-        more.addView(mTheme.label(mCtx, "More settings", 10.5f, mTheme.accent, true));
-        more.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                hide();
-                mCb.onMoreSettings();
-            }
-        });
-        LinearLayout.LayoutParams mlp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        mlp.topMargin = 3;
-        mlp.bottomMargin = 2;
-        mBody.addView(more, mlp);
     }
 
     private interface OnPick { void onPick(int idx); }

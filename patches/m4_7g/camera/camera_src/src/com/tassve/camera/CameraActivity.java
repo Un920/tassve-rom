@@ -287,7 +287,7 @@ public final class CameraActivity extends Activity
         mQsPill.addView(mQsChev, chLp);
         mQsPill.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                if (!mCam.isRecording()) mQsSheet.show(mCam.caps());
+                if (!mCam.isRecording()) mQsSheet.show(mCam.caps(), mMode);
             }
         });
         topBar.addView(mQsPill, new FrameLayout.LayoutParams(
@@ -421,6 +421,8 @@ public final class CameraActivity extends Activity
         mQsSheet = new QuickSettingsSheet(this, mTheme, mPrefs, new QuickSettingsSheet.Callbacks() {
             @Override public void onSettingChanged() {
                 mGridView.setMode(mPrefs.gridMode());
+                if (mPrefs.saveLocation()) mCam.startLocationUpdates();
+                else mCam.stopLocationUpdates();
                 mCam.applyAllParameters(mMode);
                 updatePreviewBounds();
                 updateStatusChips();
@@ -555,7 +557,7 @@ public final class CameraActivity extends Activity
                                     ly / Math.max(1f, mPreviewFrame.getHeight()));
                         }
                     } else if (dy > 42f && Math.abs(dy) > Math.abs(dx) && !mCam.isRecording()) {
-                        mQsSheet.show(mCam.caps());
+                        mQsSheet.show(mCam.caps(), mMode);
                     } else if (Math.abs(dx) > 46f && Math.abs(dx) > Math.abs(dy) && !mLockMode && !mCam.isRecording()) {
                         if (dx < 0 && mMode == CameraPrefs.MODE_PHOTO) switchMode(CameraPrefs.MODE_VIDEO);
                         else if (dx > 0 && mMode == CameraPrefs.MODE_VIDEO) switchMode(CameraPrefs.MODE_PHOTO);
@@ -633,7 +635,7 @@ public final class CameraActivity extends Activity
             int nextId = (mCam.caps().cameraId + 1) % mCam.caps().numCameras;
             mCam.open(nextId, mMode);
         } else {
-            mQsSheet.show(mCam.caps());
+            mQsSheet.show(mCam.caps(), mMode);
         }
     }
 
@@ -752,6 +754,9 @@ public final class CameraActivity extends Activity
         CameraController.CameraCapabilities c = mCam.caps();
         if (mPrefs.timerSec() > 0) {
             addStatusChip(mPrefs.timerSec() + "s", mTheme.accent);
+        }
+        if (mPrefs.saveLocation()) {
+            addStatusChip("GPS", mCam.hasLocationFix() ? mTheme.accent : CameraTheme.INK2);
         }
         if (c.hasFlash && !"off".equals(mPrefs.flashMode())) {
             addStatusChip("on".equals(mPrefs.flashMode()) ? "FLASH" : "A", Color.WHITE);
@@ -888,6 +893,11 @@ public final class CameraActivity extends Activity
     }
 
     @Override
+    public void onLocationStateChanged(boolean hasFix) {
+        updateStatusChips();
+    }
+
+    @Override
     public void onPhotoSaved(File file, byte[] jpeg, Bitmap thumb) {
         if (mCaptureIntent) {
             mReviewJpeg = jpeg;
@@ -993,6 +1003,8 @@ public final class CameraActivity extends Activity
         applyThemeLive();
         applyBrightness();
         mGridView.setMode(mPrefs.gridMode());
+        if (mPrefs.saveLocation()) mCam.startLocationUpdates();
+        else mCam.stopLocationUpdates();
         if (mSurfaceReady && !mCam.isOpen()) {
             mCam.open(mPrefs.cameraId(), mMode);
         } else if (mCam.isOpen()) {
@@ -1025,6 +1037,8 @@ public final class CameraActivity extends Activity
         if (req == REQ_SETTINGS) {
             applyBrightness();
             mGridView.setMode(mPrefs.gridMode());
+            if (mPrefs.saveLocation()) mCam.startLocationUpdates();
+            else mCam.stopLocationUpdates();
             if (mCam.isOpen()) {
                 mCam.applyAllParameters(mMode);
                 updatePreviewBounds();

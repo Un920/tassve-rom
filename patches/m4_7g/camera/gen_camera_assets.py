@@ -42,6 +42,7 @@ XML_ICON_MAP = {
     "ic_aspect": (APERTURE_DRW, "ic_aspect_ratio.xml"),
     "ic_video": (GCONTACTS_DRW, "gs_videocam_fill1_vd_theme_24.xml"),
     "ic_gallery_placeholder": (APERTURE_DRW, "ic_image.xml"),
+    "ic_location": (APERTURE_DRW, "ic_location_on.xml"),
 }
 
 # Material Symbols Rounded SVGs staged locally

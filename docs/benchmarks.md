@@ -81,7 +81,7 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **Gallery** (`Gallery.apk`) | `651,968 B` (`636.7 KB`) | **`645,043 B` (`629.9 KB`)** | `-1.1%` | Kept internal (`android.media`); UI disabled for `TassVEGallery` |
 | **Gallery** (`TassVEGallery`, M4.7E) | — | **`110,200 B` (`107.6 KB`)** | `+107.6 KB` | Pure M3 rebuild + editor + VideoView, `7.3 MB` PSS (`m4_7e_pixel_gallery`: `67.57 MB` idle ActiveUsed, `91.96 MB` Total PSS, `0` crashes) |
 | **Camera** (`LegacyCamera.apk`) | `2,625,439 B` (`2.50 MB`) | `2,625,439 B` (`2.50 MB`) | `0%` | Kept intact for rollback; UI disabled for `TassVECamera` |
-| **Camera** (`TassVECamera`, M4.7G) | `2,625,439 B` (`2.50 MB`) | **`80,460 B` (`78.6 KB`)** | **`-96.9%`** | Pure M3 rebuild + Quick Settings Dialog + M3 Settings, `6.6 MB` PSS (`m4_7g_pixel_camera`: `69.54 MB` idle ActiveUsed, `93.16 MB` Total PSS, `0` crashes) |
+| **Camera** (`TassVECamera`, M4.7G) | `2,625,439 B` (`2.50 MB`) | **`84,639 B` (`82.7 KB`)** | **`-96.8%`** | Pure M3 rebuild + full photo/video sizes + 5-step timer + GPS + Quick Settings Dialog, `5.7 MB` PSS (`m4_7g_pixel_camera`: `69.54 MB` idle ActiveUsed, `93.16 MB` Total PSS, `0` crashes) |
 | **Keyboard** (`LatinIME.apk`) | `12,621,985 B` (`12.04 MB`) | **`12,606,673 B` (`12.02 MB`)** | `-0.1%` | Flat dark skin, 252 dicts byte-identical |
 | **Framework** (`framework-res.apk`) | `11,041,175 B` (`10.53 MB`) | **`11,021,724 B` (`10.51 MB`)** | `-0.2%` | 110 compiled `npTc` + 12 Pixel anim XMLs |
 | **Browser** (`Browser.apk`) | `2,352,942 B` (`2.24 MB`) | *Removed* | **`-100%`** | Removed cleanly in M4.6B |
