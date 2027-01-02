@@ -1,21 +1,43 @@
 [CmdletBinding()]
 param(
     [string]$AvdName = 'tassve_kk_mod',
-    [string]$Serial = 'emulator-5554'
+    [string]$Serial = 'emulator-5554',
+    [switch]$SkipDeploy
 )
-$ErrorActionPreference = 'Stop'
-. (Join-Path (Split-Path -Parent $PSScriptRoot) 'm3_5\_common_m3_5.ps1')
-Assert-ModSlotAllowed -AvdName $AvdName
 
-$BackupDir = Join-Path $script:M33ArtifactsDir 'backups_fix_m4_7g'
-$manifest = Get-Content (Join-Path $BackupDir 'manifest.json') -Raw | ConvertFrom-Json
-Enable-SystemRw -Serial $Serial
-foreach ($m in $manifest) {
-    $local = Join-Path $BackupDir $m.file
-    $tmp = "$($m.remote).rb"
-    Push-GuestFile -Serial $Serial -LocalPath $local -RemotePath $tmp -Mode '0644' -Owner 'root:root'
-    $null = Invoke-GuestSh -Serial $Serial -Cmd "mv '$tmp' '$($m.remote)' && chmod 0644 '$($m.remote)' && chown root:root '$($m.remote)' && rm -f /data/dalvik-cache/*$($m.file)@classes.dex"
-    Write-Host "RESTORED $($m.remote)"
+$ErrorActionPreference = 'Stop'
+
+$ScriptDir = $PSScriptRoot
+$RepoRoot = Split-Path -Parent (Split-Path -Parent $ScriptDir)
+$ArtifactsDir = Join-Path (Split-Path -Parent $RepoRoot) 'artifacts'
+$BackupDir = Join-Path $ArtifactsDir 'backups_m4_7g'
+$ManifestPath = Join-Path $BackupDir 'manifest.json'
+
+if (-not (Test-Path $ManifestPath)) { throw "Missing backup manifest: $ManifestPath" }
+
+# Restore Launcher source files
+foreach ($f in @('IconPackManager.java', 'LayoutStore.java')) {
+    Copy-Item "$BackupDir\src\$f" (Join-Path $RepoRoot "patches\m4_3\launcher_src\src\com\tassve\launcher\$f") -Force
 }
-Sync-AndRemountRo -Serial $Serial
-Write-Host "=== [M4.7G] ROLLBACK COMPLETE (cold reboot next) ==="
+Write-Host "[M4.7G Camera Rollback] Restored Launcher source files from $BackupDir\src"
+
+if (-not $SkipDeploy) {
+    . (Join-Path (Split-Path -Parent $ScriptDir) 'm3_5\_common_m3_5.ps1')
+    Assert-ModSlotAllowed -AvdName $AvdName
+    Enable-SystemRw -Serial $Serial
+
+    $null = Invoke-GuestSh -Serial $Serial -Cmd "rm -f /system/app/TassVECamera.apk /data/dalvik-cache/*TassVECamera.apk@classes.dex"
+    Write-Host "[M4.7G Camera Rollback] Removed /system/app/TassVECamera.apk"
+
+    $launcherApk = "$BackupDir\apks\TassVELauncher.apk"
+    if (Test-Path $launcherApk) {
+        $tmp = '/system/priv-app/TassVELauncher.apk.rb'
+        Push-GuestFile -Serial $Serial -LocalPath $launcherApk -RemotePath $tmp -Mode '0644' -Owner 'root:root'
+        $null = Invoke-GuestSh -Serial $Serial -Cmd "mv '$tmp' '/system/priv-app/TassVELauncher.apk' && chmod 644 '/system/priv-app/TassVELauncher.apk' && chown root:root '/system/priv-app/TassVELauncher.apk' && rm -f /data/dalvik-cache/*TassVELauncher.apk@classes.dex"
+        Write-Host "[M4.7G Camera Rollback] Restored /system/priv-app/TassVELauncher.apk"
+    }
+
+    $null = Invoke-GuestSh -Serial $Serial -Cmd "pm enable com.android.camera/com.android.camera.Camera 2>/dev/null; pm enable com.android.camera/com.android.camera.VideoCamera 2>/dev/null; true"
+    Sync-AndRemountRo -Serial $Serial
+}
+Write-Host "[M4.7G Camera Rollback] COMPLETE (cold reboot next)"

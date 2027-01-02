@@ -87,6 +87,7 @@ final class IconPackManager {
         mPkgMap.put("com.tassve.contacts", "contacts");
         mPkgMap.put("com.tassve.messages", "messaging");
         mPkgMap.put("com.tassve.gallery", "gallery");
+        mPkgMap.put("com.tassve.camera", "camera");
     }
 
     void syncTheme(ThemeManager theme) {

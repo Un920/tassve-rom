@@ -51,6 +51,7 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **M4.7D Essential Apps & In-Call UI** | **`45.6 s`** | `70.88 MB` | `95.69 MB` | `199.12 / 174.31 MB` | `80.74 MB` | `101.55 MB` | **`1079`** / `1750 / 1153 / 0 ms` | `167.2M / 374.7M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
 | **M4.7D-2 Pixel Clock Replica** | `62.4 s` | `68.90 MB` | `91.17 MB` | `201.10 / 178.83 MB` | `80.32 MB` | `103.05 MB` | `1444 / 1714 / 1239 / 0 ms` | `167.2M / 374.7M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
 | **M4.7D-3 Clock Polish & Wake Fixes** | `60.3 s` | `72.38 MB` | `94.16 MB` | `197.62 / 175.84 MB` | **`78.28 MB`** | **`100.90 MB`** | `1550 / `**`1456`**` / `**`1100`**` / 0 ms` | `167.2M / 374.7M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
+| **M4.7G Pixel Camera (`TassVECamera`)** | `67.2 s` | `69.54 MB` | `93.16 MB` | `200.46 / 176.84 MB` | `79.23 MB` | `102.01 MB` | `2534 / 2350 / 1452 / 0 ms` | `167.2M / 374.7M` | **`0/0/0/0/0`** | **`0`** | **`174 / Yes`** |
 
 *†M4.3 probe still targeted removed `launcher2.Launcher`; fixed in M4.4 to `com.tassve.launcher/.TassveLauncherActivity`.*
 *‡M4.4 cold boot was a first-boot post-dexopt run.*
@@ -79,6 +80,8 @@ For historical context, the unmodified **Android 4.0.4 ICS baseline (`tassve_ics
 | **Dialer / Contacts / Mms (fallback)** | `4.03 MB` combined | `4.08 MB` kept internal | — | Hidden in launcher; `TeleService` intact |
 | **Gallery** (`Gallery.apk`) | `651,968 B` (`636.7 KB`) | **`645,043 B` (`629.9 KB`)** | `-1.1%` | Kept internal (`android.media`); UI disabled for `TassVEGallery` |
 | **Gallery** (`TassVEGallery`, M4.7E) | — | **`110,200 B` (`107.6 KB`)** | `+107.6 KB` | Pure M3 rebuild + editor + VideoView, `7.3 MB` PSS (`m4_7e_pixel_gallery`: `67.57 MB` idle ActiveUsed, `91.96 MB` Total PSS, `0` crashes) |
+| **Camera** (`LegacyCamera.apk`) | `2,625,439 B` (`2.50 MB`) | `2,625,439 B` (`2.50 MB`) | `0%` | Kept intact for rollback; UI disabled for `TassVECamera` |
+| **Camera** (`TassVECamera`, M4.7G) | `2,625,439 B` (`2.50 MB`) | **`80,460 B` (`78.6 KB`)** | **`-96.9%`** | Pure M3 rebuild + Quick Settings Dialog + M3 Settings, `6.6 MB` PSS (`m4_7g_pixel_camera`: `69.54 MB` idle ActiveUsed, `93.16 MB` Total PSS, `0` crashes) |
 | **Keyboard** (`LatinIME.apk`) | `12,621,985 B` (`12.04 MB`) | **`12,606,673 B` (`12.02 MB`)** | `-0.1%` | Flat dark skin, 252 dicts byte-identical |
 | **Framework** (`framework-res.apk`) | `11,041,175 B` (`10.53 MB`) | **`11,021,724 B` (`10.51 MB`)** | `-0.2%` | 110 compiled `npTc` + 12 Pixel anim XMLs |
 | **Browser** (`Browser.apk`) | `2,352,942 B` (`2.24 MB`) | *Removed* | **`-100%`** | Removed cleanly in M4.6B |

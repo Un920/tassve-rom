@@ -69,6 +69,7 @@ final class LayoutStore {
             if ("com.android.dialer".equals(pkg) && presentPkgs.contains("com.tassve.phone")) continue;
             if ("com.android.contacts".equals(pkg) && presentPkgs.contains("com.tassve.contacts")) continue;
             if ("com.android.mms".equals(pkg) && presentPkgs.contains("com.tassve.messages")) continue;
+            if (("com.android.camera".equals(pkg) || "com.android.camera2".equals(pkg)) && presentPkgs.contains("com.tassve.camera")) continue;
             if ("com.android.providers.downloads.ui".equals(pkg)) continue;
             String cls = ri.activityInfo.name;
             CharSequence cs = ri.loadLabel(pm);
@@ -218,6 +219,9 @@ final class LayoutStore {
         if (pkg.length() == 0) return null;
         AppItem match = byComp.get(pkg + "/" + cls);
         if (match == null) match = byPkg.get(pkg);
+        if (match == null && ("com.android.camera".equals(pkg) || "com.android.camera2".equals(pkg))) {
+            match = byPkg.get("com.tassve.camera");
+        }
         if (match == null) return null;
         return match.copyWithSlot(slot);
     }
@@ -233,7 +237,7 @@ final class LayoutStore {
                 byPkg.get("com.tassve.phone") != null ? byPkg.get("com.tassve.phone") : findByPkgOrClass(installed, "com.android.dialer", "dialtacts"),
                 byPkg.get("com.tassve.messages") != null ? byPkg.get("com.tassve.messages") : byPkg.get("com.android.mms"),
                 byPkg.get("com.tassve.contacts") != null ? byPkg.get("com.tassve.contacts") : byPkg.get("com.android.contacts"),
-                findByClass(installed, "camera")
+                byPkg.get("com.tassve.camera") != null ? byPkg.get("com.tassve.camera") : findByClass(installed, "camera")
         };
         int dSlot = 0;
         for (AppItem match : dockPrefs) {
