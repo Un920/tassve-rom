@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0–M4.7G, and **M4.8 (Full ROM Audit, Optimization & Pre-Hardware Readiness Pass)** are **AUDITED & LOCKED** (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [docs/m4_8_rom_audit.md](docs/m4_8_rom_audit.md)). Rollbacks: `.\patches\m4_8\rollback_m4_8.ps1` (M4.8 audit/optimizations), `.\patches\m4_7e\rollback_m4_7e*.ps1`, `.\patches\m4_7f\rollback_m4_7f_bottom_sheets.ps1`, `.\patches\m4_7g\rollback_m4_7g.ps1` (Camera), `.\patches\m4_7g\rollback_m4_7g_settings.ps1` (Settings), `.\patches\fix_mono_icons\rollback_fix_mono_icons.ps1`, `.\patches\fix_volume_ringer\rollback_fix_volume_ringer.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0–M4.8 (**AUDITED & LOCKED**), and **M5.1 (GT-S5570I CM11 Base, MTD Recovery & Odin Rescue Sourcing + Deep Audit)** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [docs/m5_1_hardware_sourcing_audit.md](docs/m5_1_hardware_sourcing_audit.md)). Hardware artifacts live strictly outside Git in `..\artifacts\m5_hardware\`. Rollbacks: `.\patches\m4_8\rollback_m4_8.ps1` (M4.8 audit/optimizations), `.\patches\m4_7e\rollback_m4_7e*.ps1`, `.\patches\m4_7f\rollback_m4_7f_bottom_sheets.ps1`, `.\patches\m4_7g\rollback_m4_7g.ps1` (Camera), `.\patches\m4_7g\rollback_m4_7g_settings.ps1` (Settings), `.\patches\fix_mono_icons\rollback_fix_mono_icons.ps1`, `.\patches\fix_volume_ringer\rollback_fix_volume_ringer.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-**Milestone 5** — Real GT-S5570I Hardware Port / CM11 packaging.
+**Milestone 5.2** — Automated GT-S5570I Flashable ZIP Builder (incl. `CWM_6.0.5.3_tassve_MTD_flasher.zip` bridge, `wifi.interface=eth0` + `bcmdhd.ko` check, `sec_key.kl`/`sec_keypad.kl` key `139`, `framework.jar` `63,188/65,535` method budget, and CM11 rebase).
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.
