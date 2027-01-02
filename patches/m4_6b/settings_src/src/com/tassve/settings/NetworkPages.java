@@ -2,8 +2,10 @@ package com.tassve.settings;
 
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
+import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.net.ConnectivityManager;
 import android.net.wifi.ScanResult;
 import android.net.wifi.WifiConfiguration;
@@ -34,10 +36,22 @@ final class NetworkPages {
     private static final int C_NET = 0xFF8AB4F8;
     private static final int C_BT = 0xFF7DD9B2;
 
+    static boolean hasWifiHardware(Context ctx) {
+        if (ctx == null) return false;
+        WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
+        if (wm == null) return false;
+        if (new File("/sys/class/net/wlan0").exists()) return true;
+        try {
+            return ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     // 1. Network & internet HUB
     static void renderNetwork(final SettingsActivity act, LinearLayout content) {
         WifiManager wm = (WifiManager) act.getSystemService(SettingsActivity.WIFI_SERVICE);
-        boolean hasWlan = new File("/sys/class/net/wlan0").exists();
+        boolean hasWlan = hasWifiHardware(act);
         boolean wifiOn = hasWlan && wm != null && wm.isWifiEnabled();
         boolean airOn = SettingsStore.getGlobalInt(act.getContentResolver(), Settings.Global.AIRPLANE_MODE_ON, 0) != 0;
 
@@ -88,7 +102,7 @@ final class NetworkPages {
     // 2. Dedicated Wi-Fi screen
     static void renderWifi(final SettingsActivity act, LinearLayout content) {
         final WifiManager wm = (WifiManager) act.getSystemService(SettingsActivity.WIFI_SERVICE);
-        final boolean hasWlan = new File("/sys/class/net/wlan0").exists();
+        final boolean hasWlan = hasWifiHardware(act);
         boolean wifiOn = wm != null && wm.isWifiEnabled();
 
         M3Ui.Group master = new M3Ui.Group(act);
@@ -277,7 +291,7 @@ final class NetworkPages {
     static void renderHotspot(final SettingsActivity act, LinearLayout content) {
         final WifiManager wm = (WifiManager) act.getSystemService(SettingsActivity.WIFI_SERVICE);
         final ConnectivityManager cm = (ConnectivityManager) act.getSystemService(SettingsActivity.CONNECTIVITY_SERVICE);
-        final boolean hasWlan = new File("/sys/class/net/wlan0").exists();
+        final boolean hasWlan = hasWifiHardware(act);
         boolean apOn = isWifiApEnabled(wm);
         WifiConfiguration curCfg = null;
         try { curCfg = (WifiConfiguration) wm.getClass().getMethod("getWifiApConfiguration").invoke(wm); } catch (Throwable ignored) {}

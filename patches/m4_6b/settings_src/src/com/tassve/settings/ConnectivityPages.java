@@ -311,7 +311,7 @@ final class ConnectivityPages {
 
     // ---------------- Item 6: Wi-Fi Direct ----------------
     static void renderWifiDirect(final SettingsActivity act, LinearLayout content) {
-        final boolean hasWlan = new File("/sys/class/net/wlan0").exists();
+        final boolean hasWlan = NetworkPages.hasWifiHardware(act);
         M3Ui.Group g = new M3Ui.Group(act);
         if (!hasWlan) {
             g.add(M3Ui.makeInfoRow(act, "Wi-Fi Direct unavailable",

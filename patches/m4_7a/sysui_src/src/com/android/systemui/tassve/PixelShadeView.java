@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothDevice;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -1182,12 +1183,23 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         return tv;
     }
 
+    private boolean hasWifiHardware() {
+        WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
+        if (wm == null) return false;
+        if (new File("/sys/class/net/wlan0").exists()) return true;
+        try {
+            return mCtx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     private void bindTileState(TileViews tv) {
         String id = tv.id, title = "", sub = "", icon = "mp_ic_settings";
         boolean active = false;
         if ("wifi".equals(id)) {
             title = "Internet";
-            boolean hasNic = new File("/sys/class/net/wlan0").exists();
+            boolean hasNic = hasWifiHardware();
             WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
             if (!hasNic) { sub = "No Wi-Fi"; icon = "mp_ic_wifi_off"; }
             else if (wm != null && wm.isWifiEnabled()) { sub = "On"; icon = "mp_ic_wifi"; active = true; }
@@ -1256,7 +1268,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
 
     private void onTileClick(String id) {
         if ("wifi".equals(id)) {
-            boolean hasNic = new File("/sys/class/net/wlan0").exists();
+            boolean hasNic = hasWifiHardware();
             WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
             if (!hasNic) Toast.makeText(mCtx, "No Wi-Fi hardware (emulator eth0)", Toast.LENGTH_SHORT).show();
             else if (wm != null && !wm.setWifiEnabled(!wm.isWifiEnabled()))
@@ -1461,7 +1473,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             final LinearLayout card = new LinearLayout(mCtx);
             final Dialog d = buildM3Modal(card);
             final WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
-            final boolean hasNic = new File("/sys/class/net/wlan0").exists();
+            final boolean hasNic = hasWifiHardware();
 
             LinearLayout header = new LinearLayout(mCtx);
             header.setOrientation(LinearLayout.HORIZONTAL);

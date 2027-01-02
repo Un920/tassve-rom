@@ -19,7 +19,19 @@ public final class PixelScreenshotHelper {
             "com.tassve.ACTION_TASK_THUMBNAIL_UPDATED";
     public static final String EXTRA_TASK_ID = "task_id";
 
+    private static final boolean IS_QEMU = detectQemu();
     private static volatile boolean sLayerShotFailed = false;
+
+    private static boolean detectQemu() {
+        try {
+            Object val = Class.forName("android.os.SystemProperties")
+                    .getMethod("get", String.class)
+                    .invoke(null, "ro.kernel.qemu");
+            return "1".equals(val);
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
 
     public static boolean isValidThumbnail(Bitmap bm) {
         if (bm == null || bm.isRecycled()) return false;
@@ -51,13 +63,16 @@ public final class PixelScreenshotHelper {
     }
 
     public static Bitmap screenshot(int width, int height, int minLayer, int maxLayer) {
-        if (sLayerShotFailed) {
+        if (IS_QEMU && sLayerShotFailed) {
             return null;
         }
         Bitmap bm = SurfaceControl.screenshot(width, height, minLayer, maxLayer);
         if (bm == null) {
             // Avoid repeated glCheckFramebufferStatusOES errors / stalls on libagl (-gpu off).
-            sLayerShotFailed = true;
+            // Never permanently latch on real hardware where transient FLAG_SECURE/boot nulls occur.
+            if (IS_QEMU) {
+                sLayerShotFailed = true;
+            }
             return null;
         }
         if (!isValidThumbnail(bm)) {
