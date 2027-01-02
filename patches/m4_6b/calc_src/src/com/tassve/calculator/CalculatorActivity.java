@@ -1146,72 +1146,16 @@ public final class CalculatorActivity extends Activity {
     }
 
     private void showClearConfirm() {
-        final Dialog d = new Dialog(this);
-        d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.setCanceledOnTouchOutside(true);
-        Window w = d.getWindow();
-        if (w != null) {
-            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.62f;
-            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
-            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.gravity = Gravity.CENTER;
-            w.setAttributes(lp);
-        }
-
-        LinearLayout card = new LinearLayout(this);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(14, 14, 14, 12);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF211F26);
-        bg.setCornerRadius(20f);
-        bg.setStroke(1, 0x26FFFFFF);
-        card.setBackground(bg);
-
-        TextView msg = new TextView(this);
-        msg.setText("Clear history and memory?");
-        msg.setTypeface(mBold);
-        msg.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
-        msg.setTextColor(INK_PRIMARY);
-        msg.setPadding(2, 0, 2, 12);
-        card.addView(msg);
-
-        LinearLayout btns = new LinearLayout(this);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.RIGHT);
-
-        CalcKeyButton cancel = new CalcKeyButton(this);
-        cancel.setLabel("Cancel", 10.5f, mBold);
-        cancel.setStyle(0x00000000, SURFACE_PILL_PRS, INK_SECONDARY);
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
-        });
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(56, 26);
-        clp.rightMargin = 6;
-        btns.addView(cancel, clp);
-
-        CalcKeyButton clear = new CalcKeyButton(this);
-        clear.setLabel("Clear", 10.5f, mBold);
-        clear.setStyle(mAccent, mix(mAccent, 0xFFFFFFFF, 0.22f), mAccentOn);
-        clear.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                mHistoryStore.clear();
-                rebuildHistoryList();
-                d.dismiss();
-            }
-        });
-        btns.addView(clear, new LinearLayout.LayoutParams(56, 26));
-        card.addView(btns);
-
-        FrameLayout wrap = new FrameLayout(this);
-        FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        wlp.setMargins(14, 0, 14, 0);
-        wrap.addView(card, wlp);
-        d.setContentView(wrap);
-        d.show();
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Clear history and memory?")
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Clear", new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        mHistoryStore.clear();
+                        rebuildHistoryList();
+                    }
+                })
+                .show();
     }
 
     private void copyToClipboard(String txt) {

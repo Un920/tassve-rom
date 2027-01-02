@@ -148,12 +148,12 @@ final class M3Dialog {
                 ? (InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD)
                 : InputType.TYPE_CLASS_TEXT);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(M3Ui.CARD);
-        bg.setCornerRadius(10f);
+        bg.setColor(0xFF2B2933);
+        bg.setCornerRadius(14f);
         et.setBackground(bg);
-        et.setPadding(10, 6, 10, 6);
+        et.setPadding(12, 8, 12, 8);
         box.addView(et, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 30));
+                LinearLayout.LayoutParams.MATCH_PARENT, 34));
 
         AlertDialog d = new AlertDialog.Builder(ctx)
                 .setTitle(title)
@@ -188,19 +188,5 @@ final class M3Dialog {
 
     private static void showStyled(AlertDialog d, int accent) {
         d.show();
-        Typeface med = Typeface.create("sans-serif-medium", Typeface.NORMAL);
-        int[] ids = {
-                DialogInterface.BUTTON_POSITIVE,
-                DialogInterface.BUTTON_NEGATIVE,
-                DialogInterface.BUTTON_NEUTRAL
-        };
-        for (int id : ids) {
-            Button b = d.getButton(id);
-            if (b != null) {
-                b.setTextColor(accent);
-                b.setAllCaps(false);
-                b.setTypeface(med);
-            }
-        }
     }
 }

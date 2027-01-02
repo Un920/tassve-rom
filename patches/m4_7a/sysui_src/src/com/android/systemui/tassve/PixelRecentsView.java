@@ -1356,11 +1356,44 @@ public final class PixelRecentsView extends FrameLayout {
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
         final LinearLayout root = new LinearLayout(mActivity);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(18), dp(18), dp(18), dp(14));
+        root.setPadding(dp(16), dp(8), dp(16), dp(14));
         GradientDrawable cardBg = new GradientDrawable();
-        cardBg.setColor(0xFF211F26);
-        cardBg.setCornerRadius(dpf(24));
+        cardBg.setColor(0xFF1E1C24);
+        float topR = dpf(25);
+        cardBg.setCornerRadii(new float[] { topR, topR, topR, topR, 0f, 0f, 0f, 0f });
         root.setBackground(cardBg);
+
+        // Centered drag handle pill (32dp x 3dp, #5E5A68) + swipe-down-to-dismiss
+        FrameLayout grip = new FrameLayout(mActivity);
+        View pill = new View(mActivity);
+        GradientDrawable pd = new GradientDrawable();
+        pd.setColor(0xFF5E5A68);
+        pd.setCornerRadius(dpf(2));
+        pill.setBackground(pd);
+        grip.addView(pill, new FrameLayout.LayoutParams(dp(32), dp(3), Gravity.CENTER));
+        grip.setOnTouchListener(new OnTouchListener() {
+            private float mStartY;
+            private float mLastDy;
+            @Override public boolean onTouch(View v, MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) { mStartY = ev.getRawY(); mLastDy = 0f; return true; }
+                if (act == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0f, ev.getRawY() - mStartY);
+                    mLastDy = dy;
+                    root.setTranslationY(dy);
+                    return true;
+                }
+                if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    if (mLastDy > Math.max(dp(36), root.getHeight() * 0.28f)) dismissOptionsDialog();
+                    else root.animate().translationY(0f).setDuration(150L)
+                            .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+                    return true;
+                }
+                return false;
+            }
+        });
+        root.addView(grip, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(18)));
 
         // Header: icon + app title
         LinearLayout hdr = new LinearLayout(mActivity);
@@ -1445,23 +1478,32 @@ public final class PixelRecentsView extends FrameLayout {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.55f;
-            lp.width = dp(248);
+            lp.dimAmount = 0.62f;
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.x = 0;
+            lp.y = 0;
+            lp.horizontalMargin = 0f;
+            lp.verticalMargin = 0f;
             w.setAttributes(lp);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+            View content = w.findViewById(android.R.id.content);
+            if (content != null) content.setPadding(0, 0, 0, 0);
         }
         d.setCanceledOnTouchOutside(true);
         mOptionsDialog = d;
         d.show();
 
-        // Smooth M3 scale-in
+        // Smooth M3 bottom-sheet slide-up + fade
         float s = readAnimScale();
         if (s > 0f) {
-            root.setScaleX(0.92f);
-            root.setScaleY(0.92f);
+            root.setTranslationY(dpf(180));
             root.setAlpha(0f);
-            root.animate().scaleX(1f).scaleY(1f).alpha(1f)
-                    .setDuration(Math.max(80L, Math.round(180f * Math.min(s, 1.5f))))
+            root.animate().translationY(0f).alpha(1f)
+                    .setDuration(Math.max(80L, Math.round(240f * Math.min(s, 1.5f))))
                     .setInterpolator(PixelPathInterpolator.emphasizedDecel())
                     .start();
         }

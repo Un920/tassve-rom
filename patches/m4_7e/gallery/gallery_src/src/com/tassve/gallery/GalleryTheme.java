@@ -197,98 +197,39 @@ final class GalleryTheme {
 
     void showConfirm(Activity act, String title, String msg, String confirmLabel,
                      final boolean danger, final Runnable onOk) {
-        final Dialog d = createDialog(act);
-        LinearLayout card = dialogCard(act, title);
-        TextView body = label(act, msg, 10.2f, INK2, false);
-        body.setPadding(2, 0, 2, 12);
-        card.addView(body);
-
-        LinearLayout row = new LinearLayout(act);
-        row.setGravity(Gravity.END | Gravity.CENTER_VERTICAL);
-        TextView cancel = dialogBtn(act, "Cancel", false);
-        cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
-        });
-        TextView ok = label(act, confirmLabel, 10.5f, danger ? DANGER : accentOn, true);
-        ok.setGravity(Gravity.CENTER);
-        ok.setPadding(12, 6, 12, 6);
-        ok.setBackground(pressable(danger ? DANGER_BG : accent,
-                danger ? 0xFF7A2628 : blend(accent, 0xFF000000, 0.16f), 12f));
-        ok.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) {
-                d.dismiss();
-                if (onOk != null) onOk.run();
+        android.app.AlertDialog d = new android.app.AlertDialog.Builder(act)
+                .setTitle(title)
+                .setMessage(msg)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(confirmLabel, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (onOk != null) onOk.run();
+                    }
+                })
+                .create();
+        d.show();
+        if (danger) {
+            android.widget.Button ok = d.getButton(android.content.DialogInterface.BUTTON_POSITIVE);
+            if (ok != null) {
+                ok.setBackground(pressable(DANGER_BG, 0xFF7A2628, 14f));
+                ok.setTextColor(DANGER);
             }
-        });
-        row.addView(cancel);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.leftMargin = 6;
-        row.addView(ok, lp);
-        card.addView(row);
-        d.setContentView(card);
-        showM3Dialog(d);
+        }
     }
 
     interface IntCb { void onSelect(int idx); }
 
     void showChoiceDialog(Activity act, String title, String[] items, int selected, final IntCb cb) {
-        final Dialog d = createDialog(act);
-        LinearLayout card = dialogCard(act, title);
-        ScrollView sv = new ScrollView(act);
-        LinearLayout list = new LinearLayout(act);
-        list.setOrientation(LinearLayout.VERTICAL);
-        for (int i = 0; i < items.length; i++) {
-            final int idx = i;
-            boolean sel = (i == selected);
-            LinearLayout r = new LinearLayout(act);
-            r.setOrientation(LinearLayout.HORIZONTAL);
-            r.setGravity(Gravity.CENTER_VERTICAL);
-            r.setPadding(8, 8, 8, 8);
-            r.setBackground(pressable(sel ? withAlpha(accent, 0x26) : Color.TRANSPARENT,
-                    withAlpha(accent, 0x3A), 10f));
-
-            View dot = new View(act);
-            GradientDrawable ring = new GradientDrawable();
-            ring.setShape(GradientDrawable.OVAL);
-            if (sel) {
-                ring.setColor(accent);
-            } else {
-                ring.setColor(Color.TRANSPARENT);
-                ring.setStroke(2, HINT);
-            }
-            dot.setBackground(ring);
-            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(10, 10);
-            dlp.rightMargin = 9;
-            r.addView(dot, dlp);
-
-            TextView tv = label(act, items[i], 10.8f, sel ? accent : INK, sel);
-            r.addView(tv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            r.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
-                    d.dismiss();
-                    if (cb != null) cb.onSelect(idx);
-                }
-            });
-            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rlp.bottomMargin = 2;
-            list.addView(r, rlp);
-        }
-        sv.addView(list);
-        card.addView(sv, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        LinearLayout foot = new LinearLayout(act);
-        foot.setGravity(Gravity.END);
-        foot.setPadding(0, 8, 0, 0);
-        TextView close = dialogBtn(act, "Cancel", false);
-        close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
-        });
-        foot.addView(close);
-        card.addView(foot);
-        d.setContentView(card);
-        showM3Dialog(d);
+        new android.app.AlertDialog.Builder(act)
+                .setTitle(title)
+                .setSingleChoiceItems(items, selected, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        dialog.dismiss();
+                        if (cb != null) cb.onSelect(which);
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
     }
 
     /** Pure-Canvas M3 animated switch with 1.5f inset so OFF pill never clips. */

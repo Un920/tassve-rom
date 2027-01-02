@@ -12,6 +12,7 @@ import android.graphics.Color;
 import android.graphics.PorterDuff;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.net.Uri;
 import android.os.Bundle;
@@ -602,15 +603,40 @@ public final class ContactsSettingsActivity extends Activity {
     private Dialog newDialog() {
         Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            android.view.WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = android.view.WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = android.view.WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.62f;
+            lp.flags |= android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+        }
         return d;
     }
 
     private LinearLayout newDialogBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new M3RoundedBg(DIALOG_BG, 16f));
-        box.setPadding(12, 12, 12, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1C24);
+        float r = 25f * getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+        box.setBackground(bg);
+        box.setPadding(14, 10, 14, 12);
+        View handle = new View(this);
+        GradientDrawable hd = new GradientDrawable();
+        hd.setColor(0xFF5E5A68);
+        hd.setCornerRadius(2f);
+        handle.setBackground(hd);
+        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(28, 3);
+        hlp.gravity = Gravity.CENTER_HORIZONTAL;
+        hlp.bottomMargin = 8;
+        box.addView(handle, hlp);
         return box;
     }
 

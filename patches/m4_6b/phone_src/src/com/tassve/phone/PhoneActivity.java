@@ -36,6 +36,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.view.animation.AccelerateInterpolator;
 import android.view.animation.DecelerateInterpolator;
 import android.view.animation.OvershootInterpolator;
@@ -741,11 +742,27 @@ public final class PhoneActivity extends Activity {
     private void confirmClearHistory() {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.62f;
+            lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
-        box.setPadding(14, 14, 14, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1C24);
+        float r = 25f * getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+        box.setBackground(bg);
+        box.setPadding(14, 12, 14, 12);
 
         TextView t = new TextView(this);
         t.setText("Clear call history?");
@@ -1271,11 +1288,27 @@ public final class PhoneActivity extends Activity {
     private void showSaveNumberSheet(final String num) {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.62f;
+            lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
-        box.setPadding(12, 12, 12, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1C24);
+        float r = 25f * getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+        box.setBackground(bg);
+        box.setPadding(14, 12, 14, 12);
 
         TextView title = new TextView(this);
         title.setText(num);
@@ -1317,11 +1350,27 @@ public final class PhoneActivity extends Activity {
         if (mAllContacts.isEmpty()) { openAddContact(num); return; }
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.62f;
+            lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
-        box.setPadding(12, 12, 12, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1C24);
+        float r = 25f * getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+        box.setBackground(bg);
+        box.setPadding(14, 12, 14, 12);
 
         TextView title = new TextView(this);
         title.setText("Add to contact");
@@ -1652,11 +1701,27 @@ public final class PhoneActivity extends Activity {
     private void showAssignSpeedDialDialog(final int digit) {
         final Dialog d = new Dialog(this);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        d.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+        Window w = d.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.dimAmount = 0.62f;
+            lp.flags |= WindowManager.LayoutParams.FLAG_DIM_BEHIND;
+            w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
+        }
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackground(new M3RoundedBg(0xFF211F26, 16f));
-        box.setPadding(13, 12, 13, 10);
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(0xFF1E1C24);
+        float r = 25f * getResources().getDisplayMetrics().density;
+        bg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+        box.setBackground(bg);
+        box.setPadding(14, 12, 14, 12);
 
         TextView title = new TextView(this);
         title.setText("Assign speed dial #" + digit);

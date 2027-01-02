@@ -57,24 +57,50 @@ final class M3SheetHelper {
 
         final LinearLayout sheet = new LinearLayout(ctx);
         sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setPadding(10, 8, 10, 14);
+        sheet.setPadding(12, 8, 12, 12);
         GradientDrawable bg = new GradientDrawable();
-        bg.setColor(0xFF2B2930);
-        // 28dp rounded top corners (at 120dpi LDPI 28dp = 21px)
-        float r = dp(ctx, 28f);
+        bg.setColor(0xFF1E1C24);
+        // 25dp rounded top corners, flat 0dp bottom corners (zero border)
+        float r = dp(ctx, 25f);
         bg.setCornerRadii(new float[]{r, r, r, r, 0f, 0f, 0f, 0f});
         sheet.setBackground(bg);
 
-        // Drag handle pill
+        // Drag handle pill (32dp x 3dp, #5E5A68) + swipe-down-to-dismiss
+        FrameLayout grip = new FrameLayout(ctx);
         View handle = new View(ctx);
         GradientDrawable hd = new GradientDrawable();
-        hd.setColor(0x66B5B0C0);
+        hd.setColor(0xFF5E5A68);
         hd.setCornerRadius(dp(ctx, 2f));
         handle.setBackground(hd);
-        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(dp(ctx, 32), dp(ctx, 3));
-        hLp.gravity = Gravity.CENTER_HORIZONTAL;
-        hLp.bottomMargin = dp(ctx, 8);
-        sheet.addView(handle, hLp);
+        grip.addView(handle, new FrameLayout.LayoutParams(dp(ctx, 32), dp(ctx, 3), Gravity.CENTER));
+        grip.setOnTouchListener(new View.OnTouchListener() {
+            private float mStartY;
+            private float mLastDy;
+            @Override public boolean onTouch(View v, android.view.MotionEvent ev) {
+                int act = ev.getActionMasked();
+                if (act == android.view.MotionEvent.ACTION_DOWN) { mStartY = ev.getRawY(); mLastDy = 0f; return true; }
+                if (act == android.view.MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0f, ev.getRawY() - mStartY);
+                    mLastDy = dy;
+                    sheet.setTranslationY(dy);
+                    return true;
+                }
+                if (act == android.view.MotionEvent.ACTION_UP || act == android.view.MotionEvent.ACTION_CANCEL) {
+                    if (mLastDy > Math.max(dp(ctx, 36), sheet.getHeight() * 0.28f)) {
+                        dismissOverlay(root, scrim, sheet);
+                    } else {
+                        sheet.animate().translationY(0f).setDuration(160L)
+                                .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(ctx, 18));
+        hLp.bottomMargin = dp(ctx, 4);
+        sheet.addView(grip, hLp);
 
         if (title != null && title.length() > 0) {
             TextView tvTitle = new TextView(ctx);
@@ -100,13 +126,13 @@ final class M3SheetHelper {
             row.setPadding(8, 6, 10, 6);
 
             GradientDrawable rowBg = new GradientDrawable();
-            rowBg.setColor(0xFF36333D);
-            rowBg.setCornerRadius(dp(ctx, 18f));
+            rowBg.setColor(0xFF2B2933);
+            rowBg.setCornerRadius(dp(ctx, 16f));
             row.setBackground(rowBg);
 
             LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = 4;
+            rLp.bottomMargin = 5;
 
             if (it.glyphRes != null) {
                 int resId = ctx.getResources().getIdentifier(it.glyphRes, "drawable", ctx.getPackageName());
@@ -117,9 +143,10 @@ final class M3SheetHelper {
                     iv.setPadding(4, 4, 4, 4);
                     GradientDrawable ib = new GradientDrawable();
                     ib.setShape(GradientDrawable.OVAL);
-                    ib.setColor(it.destructive ? 0x33FFB4AB : 0x26D0BCFF);
+                    int badgeBase = it.destructive ? 0xFFFFB4AB : theme.accentColor;
+                    ib.setColor((0x26 << 24) | (badgeBase & 0x00FFFFFF));
                     iv.setBackground(ib);
-                    iv.setColorFilter(it.destructive ? 0xFFFFB4AB : theme.accentColor);
+                    iv.setColorFilter(badgeBase);
                     LinearLayout.LayoutParams ivLp = new LinearLayout.LayoutParams(24, 24);
                     ivLp.rightMargin = 9;
                     row.addView(iv, ivLp);
@@ -166,7 +193,7 @@ final class M3SheetHelper {
         FrameLayout.LayoutParams shLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         shLp.gravity = Gravity.BOTTOM;
-        shLp.setMargins(6, 0, 6, 0);
+        shLp.setMargins(0, 0, 0, 0);
         scrim.addView(sheet, shLp);
 
         scrim.setOnClickListener(new View.OnClickListener() {

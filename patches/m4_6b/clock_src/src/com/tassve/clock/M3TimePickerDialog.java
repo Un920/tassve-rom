@@ -314,45 +314,16 @@ final class M3TimePickerDialog {
 
     static void showConfirm(Context ctx, String title, String message, String positive,
                             int accent, float animScale, final OnConfirm cb) {
-        final Dialog d = makeBaseDialog(ctx);
-        Typeface bold = Typeface.create("sans-serif", Typeface.BOLD);
-        Typeface norm = Typeface.create("sans-serif", Typeface.NORMAL);
-        LinearLayout card = new LinearLayout(ctx);
-        card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(14, 12, 14, 10);
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(SURFACE);
-        bg.setCornerRadius(18f);
-        bg.setStroke(1, 0x26FFFFFF);
-        card.setBackground(bg);
-
-        TextView tvT = new TextView(ctx);
-        tvT.setText(title); tvT.setTypeface(bold);
-        tvT.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f); tvT.setTextColor(INK);
-        card.addView(tvT);
-
-        TextView tvM = new TextView(ctx);
-        tvM.setText(message); tvM.setTypeface(norm);
-        tvM.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10.5f); tvM.setTextColor(INK2);
-        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ml.topMargin = 5;
-        card.addView(tvM, ml);
-
-        LinearLayout btns = new LinearLayout(ctx);
-        btns.setOrientation(LinearLayout.HORIZONTAL);
-        btns.setGravity(Gravity.RIGHT);
-        LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, 28);
-        bl.topMargin = 10;
-        btns.addView(actionBtn(ctx, "Cancel", norm, accent, new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); }
-        }));
-        btns.addView(actionBtn(ctx, positive, bold, ERR_RED, new View.OnClickListener() {
-            @Override public void onClick(View v) { d.dismiss(); if (cb != null) cb.onConfirm(); }
-        }));
-        card.addView(btns, bl);
-        showAnimated(d, card, animScale > 0f ? animScale : 0.65f);
+        new android.app.AlertDialog.Builder(ctx)
+                .setTitle(title)
+                .setMessage(message)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton(positive, new android.content.DialogInterface.OnClickListener() {
+                    @Override public void onClick(android.content.DialogInterface dialog, int which) {
+                        if (cb != null) cb.onConfirm();
+                    }
+                })
+                .show();
     }
 
     private static Dialog makeBaseDialog(Context ctx) {
@@ -364,33 +335,49 @@ final class M3TimePickerDialog {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
-            lp.dimAmount = 0.65f;
+            lp.dimAmount = 0.62f;
             lp.width = WindowManager.LayoutParams.MATCH_PARENT;
             lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            lp.gravity = Gravity.CENTER;
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.x = 0;
+            lp.y = 0;
+            lp.horizontalMargin = 0f;
+            lp.verticalMargin = 0f;
             w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
         }
         return d;
     }
 
     private static void showAnimated(Dialog d, View card, float animScale) {
         int sw = d.getContext().getResources().getDisplayMetrics().widthPixels;
+        if (card instanceof LinearLayout) {
+            GradientDrawable sheetBg = new GradientDrawable();
+            sheetBg.setColor(0xFF1E1C24);
+            float r = 25f * d.getContext().getResources().getDisplayMetrics().density;
+            sheetBg.setCornerRadii(new float[] { r, r, r, r, 0f, 0f, 0f, 0f });
+            card.setBackground(sheetBg);
+        }
         FrameLayout wrap = new FrameLayout(d.getContext());
         FrameLayout.LayoutParams wlp = new FrameLayout.LayoutParams(
-                sw - 24, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         wrap.addView(card, wlp);
         d.setContentView(wrap);
         Window w = d.getWindow();
-        if (w != null) w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
+        if (w != null) {
+            w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
+            View content = w.findViewById(android.R.id.content);
+            if (content != null) content.setPadding(0, 0, 0, 0);
+        }
         d.show();
         if (w != null) w.setLayout(sw, ViewGroup.LayoutParams.WRAP_CONTENT);
-        long dur = Math.round(210L * animScale);
+        long dur = Math.round(240L * animScale);
         if (dur > 0L) {
-            card.setScaleX(0.90f);
-            card.setScaleY(0.90f);
+            card.setTranslationY(180f);
             card.setAlpha(0f);
-            card.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(dur)
-                    .setInterpolator(new DecelerateInterpolator(2.0f)).start();
+            card.animate().translationY(0f).alpha(1f).setDuration(dur)
+                    .setInterpolator(new DecelerateInterpolator(2.2f)).start();
         }
     }
 

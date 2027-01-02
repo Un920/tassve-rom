@@ -1319,11 +1319,12 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     }
 
     // ------------------------------------------------------------------
-    // Pure Material 3 Rounded Modal Dialogs (ZERO Holo divider line!)
+    // Unified Pixel Material 3 Bottom Sheet Modals (flush #1E1C24)
     // ------------------------------------------------------------------
-    private Dialog buildM3Modal(LinearLayout outCard) {
-        Dialog d = new Dialog(mCtx);
+    private Dialog buildM3Modal(final LinearLayout outCard) {
+        final Dialog d = new Dialog(mCtx);
         d.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        d.setCanceledOnTouchOutside(true);
         Window w = d.getWindow();
         if (w != null) {
             w.setType(WindowManager.LayoutParams.TYPE_STATUS_BAR_PANEL);
@@ -1331,36 +1332,122 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
             w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.dimAmount = 0.62f;
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            lp.x = 0;
+            lp.y = 0;
+            lp.horizontalMargin = 0f;
+            lp.verticalMargin = 0f;
             w.setAttributes(lp);
+            View decor = w.getDecorView();
+            if (decor != null) decor.setPadding(0, 0, 0, 0);
         }
         GradientDrawable cBg = new GradientDrawable();
-        cBg.setColor(0xFF211F26);
-        cBg.setCornerRadius(dp(26));
+        cBg.setColor(0xFF1E1C24);
+        float topR = dpf(25f);
+        cBg.setCornerRadii(new float[] { topR, topR, topR, topR, 0f, 0f, 0f, 0f });
         outCard.setOrientation(LinearLayout.VERTICAL);
-        outCard.setPadding(dp(18), dp(18), dp(18), dp(16));
+        outCard.setPadding(dp(16), dp(8), dp(16), dp(14));
         outCard.setBackground(cBg);
+
+        // Centered drag handle pill (32dp x 3dp, #5E5A68) + swipe-down-to-dismiss
+        FrameLayout grip = new FrameLayout(mCtx);
+        View pill = new View(mCtx);
+        GradientDrawable pd = new GradientDrawable();
+        pd.setColor(0xFF5E5A68);
+        pd.setCornerRadius(dpf(2f));
+        pill.setBackground(pd);
+        grip.addView(pill, new FrameLayout.LayoutParams(dp(32), dp(3), Gravity.CENTER));
+        grip.setOnTouchListener(new OnTouchListener() {
+            private float mStartY;
+            private float mLastDy;
+            private boolean mClosing;
+            @Override public boolean onTouch(View v, MotionEvent ev) {
+                if (mClosing) return false;
+                int act = ev.getActionMasked();
+                if (act == MotionEvent.ACTION_DOWN) {
+                    mStartY = ev.getRawY();
+                    mLastDy = 0f;
+                    return true;
+                } else if (act == MotionEvent.ACTION_MOVE) {
+                    float dy = Math.max(0f, ev.getRawY() - mStartY);
+                    mLastDy = dy;
+                    outCard.setTranslationY(dy);
+                    int sh = Math.max(1, outCard.getHeight());
+                    outCard.setAlpha(1f - 0.25f * Math.min(1f, dy / (float) sh));
+                    return true;
+                } else if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) {
+                    int sh = Math.max(1, outCard.getHeight());
+                    if (mLastDy > Math.max(dp(40), sh * 0.28f)) {
+                        mClosing = true;
+                        dismissM3Animated(d, outCard, null);
+                    } else {
+                        long dur = Math.round(170f * readAnimScaleSafe());
+                        if (dur <= 0L) {
+                            outCard.setTranslationY(0f);
+                            outCard.setAlpha(1f);
+                        } else {
+                            outCard.animate().translationY(0f).alpha(1f).setDuration(dur)
+                                    .setInterpolator(PixelPathInterpolator.emphasizedDecel()).start();
+                        }
+                    }
+                    return true;
+                }
+                return false;
+            }
+        });
+        outCard.addView(grip, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(18)));
         return d;
     }
 
-    private void showM3Animated(Dialog d, LinearLayout card) {
+    private float readAnimScaleSafe() {
+        try {
+            float s = Settings.Global.getFloat(mCtx.getContentResolver(), "animator_duration_scale", 0.5f);
+            return Math.max(0f, Math.min(2f, s));
+        } catch (Throwable ignored) {
+            return 0.5f;
+        }
+    }
+
+    private void showM3Animated(Dialog d, final LinearLayout card) {
         d.setContentView(card);
         Window w = d.getWindow();
-        if (w != null) w.setLayout(dp(276), ViewGroup.LayoutParams.WRAP_CONTENT);
-        card.setAlpha(0f);
-        card.setScaleX(0.86f);
-        card.setScaleY(0.86f);
-        card.setTranslationY(-dp(8));
+        if (w != null) {
+            WindowManager.LayoutParams lp = w.getAttributes();
+            lp.gravity = Gravity.BOTTOM | Gravity.FILL_HORIZONTAL;
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            lp.height = WindowManager.LayoutParams.WRAP_CONTENT;
+            w.setAttributes(lp);
+            w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            View content = w.findViewById(android.R.id.content);
+            if (content != null) content.setPadding(0, 0, 0, 0);
+        }
+        final long dur = Math.round(250f * readAnimScaleSafe());
+        final int startY = Math.max(dp(180), card.getMeasuredHeight());
+        card.setAlpha(dur > 0L ? 0f : 1f);
+        card.setTranslationY(dur > 0L ? startY : 0f);
         d.show();
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f)
-                .setDuration(260)
-                .setInterpolator(PixelPathInterpolator.emphasizedDecel())
-                .start();
+        if (dur > 0L) {
+            card.animate().alpha(1f).translationY(0f)
+                    .setDuration(dur)
+                    .setInterpolator(PixelPathInterpolator.emphasizedDecel())
+                    .setListener(null)
+                    .start();
+        }
     }
 
     private void dismissM3Animated(final Dialog d, final View card, final Runnable after) {
-        if (card == null) { d.dismiss(); if (after != null) after.run(); return; }
-        card.animate().alpha(0f).scaleX(0.90f).scaleY(0.90f).translationY(-dp(6))
-                .setDuration(160)
+        long dur = Math.round(180f * readAnimScaleSafe());
+        if (card == null || dur <= 0L) {
+            try { d.dismiss(); } catch (Throwable ignored) {}
+            if (after != null) after.run();
+            return;
+        }
+        int dist = Math.max(dp(180), card.getHeight());
+        card.animate().alpha(0f).translationY(dist)
+                .setDuration(dur)
+                .setInterpolator(PixelPathInterpolator.emphasizedAccel())
                 .setListener(new AnimatorListenerAdapter() {
                     @Override public void onAnimationEnd(Animator a) {
                         try { d.dismiss(); } catch (Throwable ignored) {}

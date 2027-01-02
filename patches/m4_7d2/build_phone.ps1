@@ -73,9 +73,11 @@ $Keystore = Join-Path $ArtifactsDir 'work\m4_6b\phone_build\tassve_phone.jks'
 if (-not (Test-Path $Keystore)) {
     $Keystore = Join-Path $WorkDir 'tassve_phone.jks'
     if (-not (Test-Path $Keystore)) {
+        $prev = $ErrorActionPreference; $ErrorActionPreference = 'Continue'
         & keytool -genkeypair -keystore $Keystore -storepass tassve19 -keypass tassve19 `
             -alias tassve_phone -keyalg RSA -keysize 2048 -validity 10000 `
             -sigalg SHA256withRSA -dname "CN=TassVE Phone,O=TassVE,C=US" 2>&1 | Out-Null
+        $ErrorActionPreference = $prev
     }
 }
 

@@ -500,15 +500,6 @@ public final class StyleActivity extends Activity {
 
     private void showStyledAlert(AlertDialog d) {
         d.show();
-        int[] ids = new int[] { DialogInterface.BUTTON_POSITIVE, DialogInterface.BUTTON_NEGATIVE, DialogInterface.BUTTON_NEUTRAL };
-        for (int id : ids) {
-            Button b = d.getButton(id);
-            if (b != null) {
-                b.setTextColor(mStore.accentColor);
-                b.setAllCaps(false);
-                b.setTypeface(mBold);
-            }
-        }
     }
 
     private void refreshUi(boolean animate) {
