@@ -221,7 +221,7 @@ final class ViewfinderOverlays {
 
         private float sliderTop() {
             float h = getHeight();
-            return Math.max(26f, Math.min(h - 90f, mFy - 36f));
+            return Math.max(52f, Math.min(h - 172f, mFy - 36f));
         }
 
         private float sliderBot() {

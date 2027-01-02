@@ -290,26 +290,28 @@ final class QuickSettingsSheet {
             });
         }
 
-        // 3. Resolution / Video quality quick toggle
-        if (mMode == CameraPrefs.MODE_VIDEO && mCaps.videoQualities.size() > 1) {
+        // 3. Mode-separated Resolution quick toggle (never mixes photo & video sizes!)
+        if (mMode == CameraPrefs.MODE_VIDEO) {
             final List<CameraController.VideoQualityOpt> vqs = mCaps.videoQualities;
-            String[] labels = new String[vqs.size()];
-            String curSize = mPrefs.videoSize(mCaps.cameraId);
-            int sel = 0;
-            for (int i = 0; i < vqs.size(); i++) {
-                CameraController.VideoQualityOpt o = vqs.get(i);
-                labels[i] = o.label;
-                if ((o.width + "x" + o.height).equals(curSize)) sel = i;
-            }
-            addChipCard("Video quality", R.drawable.ic_video, labels, sel, new OnPick() {
-                @Override public void onPick(int idx) {
-                    CameraController.VideoQualityOpt o = vqs.get(idx);
-                    mPrefs.setVideoSize(mCaps.cameraId, o.width + "x" + o.height);
-                    if (o.profile >= 0) mPrefs.setVideoQuality(mCaps.cameraId, o.profile);
-                    rebuild();
-                    mCb.onSettingChanged();
+            if (!vqs.isEmpty()) {
+                String[] labels = new String[vqs.size()];
+                String curSize = mPrefs.videoSize(mCaps.cameraId);
+                int sel = 0;
+                for (int i = 0; i < vqs.size(); i++) {
+                    CameraController.VideoQualityOpt o = vqs.get(i);
+                    labels[i] = o.width + "x" + o.height;
+                    if (labels[i].equals(curSize)) sel = i;
                 }
-            });
+                addChipCard("Video resolution", R.drawable.ic_video, labels, sel, new OnPick() {
+                    @Override public void onPick(int idx) {
+                        CameraController.VideoQualityOpt o = vqs.get(idx);
+                        mPrefs.setVideoSize(mCaps.cameraId, o.width + "x" + o.height);
+                        if (o.profile >= 0) mPrefs.setVideoQuality(mCaps.cameraId, o.profile);
+                        rebuild();
+                        mCb.onSettingChanged();
+                    }
+                });
+            }
         } else {
             if (mCaps.hasWideAspect) {
                 int sel = "16:9".equals(mPrefs.aspectPref()) ? 1 : 0;
@@ -323,20 +325,17 @@ final class QuickSettingsSheet {
                             }
                         });
             }
-            if (mCaps.pictureSizes.size() > 1) {
-                int n = Math.min(6, mCaps.pictureSizes.size());
+            if (!mCaps.photoOptions.isEmpty()) {
+                int n = mCaps.photoOptions.size();
                 final String[] vals = new String[n];
-                String[] labels = new String[n];
                 int sel = 0;
                 String cur = mPrefs.pictureSize(mCaps.cameraId);
                 for (int i = 0; i < n; i++) {
-                    android.hardware.Camera.Size s = mCaps.pictureSizes.get(i);
-                    vals[i] = s.width + "x" + s.height;
-                    labels[i] = CameraController.formatPhotoSizeLabel(s.width, s.height, true)
-                            + " " + vals[i];
+                    int[] sz = mCaps.photoOptions.get(i);
+                    vals[i] = sz[0] + "x" + sz[1];
                     if (vals[i].equals(cur)) sel = i;
                 }
-                addChipCard("Resolution", R.drawable.ic_aspect, labels, sel, new OnPick() {
+                addChipCard("Resolution", R.drawable.ic_aspect, vals, sel, new OnPick() {
                     @Override public void onPick(int idx) {
                         mPrefs.setPictureSize(mCaps.cameraId, vals[idx]);
                         rebuild();

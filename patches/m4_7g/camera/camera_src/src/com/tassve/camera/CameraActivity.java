@@ -47,8 +47,8 @@ public final class CameraActivity extends Activity
 
     private static final int REQ_SETTINGS = 701;
 
-    private static final int STAGE_W = 232;
-    private static final int STAGE_H = 206;
+    private static final int STAGE_W = 240;
+    private static final int STAGE_H = 320;
 
     private CameraTheme mTheme;
     private CameraPrefs mPrefs;
@@ -215,16 +215,15 @@ public final class CameraActivity extends Activity
         mRoot = new FrameLayout(this);
         mRoot.setBackgroundColor(CameraTheme.OLED);
 
-        // Viewfinder stage (below transparent status bar)
+        // Full-screen 3:4 viewfinder stage (edge-to-edge 240x320)
         mStage = new FrameLayout(this);
         FrameLayout.LayoutParams stageLp = new FrameLayout.LayoutParams(
-                STAGE_W, STAGE_H, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        stageLp.topMargin = CameraTheme.STATUS_PAD;
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         mRoot.addView(mStage, stageLp);
 
-        // Aspect-matched rounded preview container
+        // Full-bleed aspect-matched preview container
         mPreviewFrame = new FrameLayout(this);
-        mPreviewFrame.setBackgroundColor(0xFF0A0A0D);
+        mPreviewFrame.setBackgroundColor(CameraTheme.OLED);
         mStage.addView(mPreviewFrame, new FrameLayout.LayoutParams(
                 STAGE_W, STAGE_H, Gravity.CENTER));
 
@@ -240,11 +239,6 @@ public final class CameraActivity extends Activity
 
         mFocusView = new ViewfinderOverlays.FocusEvOverlayView(this);
         mPreviewFrame.addView(mFocusView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        // Rounded corner OLED black mask (software-render safe on QEMU -gpu off)
-        ViewfinderOverlays.CornerMaskView mask = new ViewfinderOverlays.CornerMaskView(this, 16f);
-        mPreviewFrame.addView(mask, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         // Flash blink / camera switch fade veil
@@ -271,9 +265,16 @@ public final class CameraActivity extends Activity
         mStage.addView(mErrorText, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
-        // Top minimal floating bar
+        // Top minimal floating bar over subtle top scrim
+        View topScrim = new View(this);
+        topScrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x88000000, 0x00000000}));
+        mStage.addView(topScrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 54, Gravity.TOP));
+
         FrameLayout topBar = new FrameLayout(this);
-        topBar.setPadding(6, 6, 6, 0);
+        topBar.setPadding(8, CameraTheme.STATUS_PAD + 4, 8, 0);
         mQsPill = new LinearLayout(this);
         mQsPill.setOrientation(LinearLayout.HORIZONTAL);
         mQsPill.setGravity(Gravity.CENTER_VERTICAL);
@@ -333,22 +334,24 @@ public final class CameraActivity extends Activity
         FrameLayout.LayoutParams zLp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        zLp.bottomMargin = 6;
+        zLp.bottomMargin = 98;
         mStage.addView(mZoomPill, zLp);
 
         // Viewfinder touch router (tap focus, EV drag, pinch zoom, pull-down QS, swipe mode)
         setupViewfinderGestures();
 
-        // Bottom Pixel dock (height 94px, OLED black)
+        // Bottom Pixel dock floating over translucent scrim gradient
         LinearLayout dock = new LinearLayout(this);
         dock.setOrientation(LinearLayout.VERTICAL);
         dock.setGravity(Gravity.CENTER_HORIZONTAL);
-        dock.setBackgroundColor(CameraTheme.OLED);
+        dock.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x00000000, 0x99000000, 0xD8000000}));
         dock.setPadding(12, 4, 12, 8);
 
         // Mode switcher pill row
         mModeTrack = new FrameLayout(this);
-        mModeTrack.setBackground(CameraTheme.roundRect(0xFF151419, 12f));
+        mModeTrack.setBackground(CameraTheme.roundRect(0x99151419, 12f));
         mModeHighlight = new View(this);
         mModeHighlight.setBackground(CameraTheme.roundRect(CameraTheme.PILL, 10f));
         FrameLayout.LayoutParams hlLp = new FrameLayout.LayoutParams(54, 20, Gravity.LEFT | Gravity.CENTER_VERTICAL);
@@ -398,7 +401,7 @@ public final class CameraActivity extends Activity
                 54, 54, Gravity.CENTER));
 
         mRightBtn = new FrameLayout(this);
-        mRightBtn.setBackground(CameraTheme.pressable(CameraTheme.PILL, 0xFF3A3746, 19f));
+        mRightBtn.setBackground(CameraTheme.pressable(0xB82B2933, 0xCC3A3746, 19f));
         mRightIcon = mTheme.icon(this, R.drawable.ic_tune, Color.WHITE);
         mRightIcon.setPadding(9, 9, 9, 9);
         mRightBtn.addView(mRightIcon, new FrameLayout.LayoutParams(38, 38));
@@ -523,6 +526,9 @@ public final class CameraActivity extends Activity
         mStage.setOnTouchListener(new View.OnTouchListener() {
             @Override public boolean onTouch(View v, MotionEvent ev) {
                 if (mQsSheet.isOpen() || mReviewOverlay.getVisibility() == View.VISIBLE) return false;
+                if (ev.getActionMasked() == MotionEvent.ACTION_DOWN && ev.getY() > STAGE_H - 94) {
+                    return false;
+                }
                 // Route EV slider drag first (translated into mPreviewFrame coords)
                 MotionEvent pfEv = MotionEvent.obtain(ev);
                 pfEv.offsetLocation(-mPreviewFrame.getLeft(), -mPreviewFrame.getTop());

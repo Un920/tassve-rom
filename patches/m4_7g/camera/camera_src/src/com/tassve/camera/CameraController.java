@@ -92,6 +92,7 @@ final class CameraController {
         final List<String> whiteBalanceModes = new ArrayList<String>();
         final List<String> colorEffects = new ArrayList<String>();
         final List<Camera.Size> pictureSizes = new ArrayList<Camera.Size>();
+        final List<int[]> photoOptions = new ArrayList<int[]>();
         final List<Camera.Size> previewSizes = new ArrayList<Camera.Size>();
         boolean hasWideAspect;
 
@@ -407,30 +408,54 @@ final class CameraController {
         if (rawPrev != null) c.previewSizes.addAll(rawPrev);
 
         // Video qualities via CamcorderProfile + getSupportedVideoSizes()
+        c.photoOptions.addAll(buildPhotoSizeOptions(c.pictureSizes));
         c.videoQualities.addAll(probeVideoQualities(camId, p));
 
         mCaps = c;
     }
 
-    /** Formats photo size label with exact GT-S5570I sensor names (e.g. 3.2 MP (2048x1536)). */
-    static String formatPhotoSizeLabel(int w, int h, boolean compact) {
-        String key = w + "x" + h;
-        String mp;
-        if ("2048x1536".equals(key)) mp = "3.2";
-        else if ("1600x1200".equals(key)) mp = "2.0";
-        else if ("1280x960".equals(key)) mp = "1.3";
-        else if ("320x240".equals(key)) mp = "0.1";
-        else {
-            float raw = (w * h) / 1000000f;
-            mp = raw >= 0.05f ? String.format(Locale.US, "%.1f", raw) : "";
+    /** Exact GT-S5570I supported photo resolutions (largest first). */
+    static final int[][] GT_S5570I_PHOTO_SIZES = {
+            {2048, 1536},
+            {1600, 1200},
+            {1280, 960},
+            {320, 240}
+    };
+
+    /** Builds UI photo resolution list: native driver sizes if >= 2048x1536, else GT-S5570I set. */
+    static List<int[]> buildPhotoSizeOptions(List<Camera.Size> hwSizes) {
+        List<int[]> out = new ArrayList<int[]>();
+        boolean hasFullSensor = false;
+        if (hwSizes != null) {
+            for (Camera.Size s : hwSizes) {
+                if (s != null && s.width * s.height >= 2048 * 1536) {
+                    hasFullSensor = true;
+                    break;
+                }
+            }
         }
-        if (compact) {
-            return mp.length() > 0 ? (mp + "M") : key;
+        if (hasFullSensor) {
+            Set<String> seen = new HashSet<String>();
+            for (Camera.Size s : hwSizes) {
+                if (s == null || s.width < 160 || s.height < 120) continue;
+                if (seen.add(s.width + "x" + s.height)) {
+                    out.add(new int[]{s.width, s.height});
+                }
+            }
+            Collections.sort(out, new Comparator<int[]>() {
+                @Override public int compare(int[] a, int[] b) {
+                    return (b[0] * b[1]) - (a[0] * a[1]);
+                }
+            });
+        } else {
+            for (int[] sz : GT_S5570I_PHOTO_SIZES) {
+                out.add(new int[]{sz[0], sz[1]});
+            }
         }
-        return mp.length() > 0 ? (mp + " MP (" + key + ")") : key;
+        return out;
     }
 
-    /** Probes all supported video profiles & sizes including QVGA (320x240) and QCIF (176x144). */
+    /** Probes all supported video profiles & sizes, always including 320x240 and 176x144. */
     static List<VideoQualityOpt> probeVideoQualities(int camId, Camera.Parameters p) {
         List<VideoQualityOpt> out = new ArrayList<VideoQualityOpt>();
         Set<String> seen = new HashSet<String>();
@@ -451,9 +476,7 @@ final class CameraController {
                     if (cp != null && cp.videoFrameWidth > 0 && cp.videoFrameHeight > 0) {
                         String key = cp.videoFrameWidth + "x" + cp.videoFrameHeight;
                         if (seen.add(key)) {
-                            out.add(new VideoQualityOpt(
-                                    q, labelForVideo(cp.videoFrameWidth, cp.videoFrameHeight),
-                                    cp.videoFrameWidth, cp.videoFrameHeight));
+                            out.add(new VideoQualityOpt(q, key, cp.videoFrameWidth, cp.videoFrameHeight));
                         }
                     }
                 }
@@ -463,26 +486,24 @@ final class CameraController {
             try {
                 List<Camera.Size> vs = p.getSupportedVideoSizes();
                 if (vs != null) {
-                    List<Camera.Size> sorted = new ArrayList<Camera.Size>();
                     for (Camera.Size s : vs) {
                         if (s != null && s.width >= 176 && s.height >= 144
                                 && s.width <= 1280 && s.height <= 720) {
-                            sorted.add(s);
-                        }
-                    }
-                    Collections.sort(sorted, new Comparator<Camera.Size>() {
-                        @Override public int compare(Camera.Size a, Camera.Size b) {
-                            return (b.width * b.height) - (a.width * a.height);
-                        }
-                    });
-                    for (Camera.Size s : sorted) {
-                        String key = s.width + "x" + s.height;
-                        if (seen.add(key)) {
-                            out.add(new VideoQualityOpt(-1, labelForVideo(s.width, s.height), s.width, s.height));
+                            String key = s.width + "x" + s.height;
+                            if (seen.add(key)) {
+                                out.add(new VideoQualityOpt(-1, key, s.width, s.height));
+                            }
                         }
                     }
                 }
             } catch (Throwable ignored) {}
+        }
+        // Always expose GT-S5570I video resolutions (320x240 and 176x144)
+        for (int[] sz : new int[][]{{320, 240}, {176, 144}}) {
+            String key = sz[0] + "x" + sz[1];
+            if (seen.add(key)) {
+                out.add(new VideoQualityOpt(-1, key, sz[0], sz[1]));
+            }
         }
         Collections.sort(out, new Comparator<VideoQualityOpt>() {
             @Override public int compare(VideoQualityOpt a, VideoQualityOpt b) {
@@ -490,17 +511,6 @@ final class CameraController {
             }
         });
         return out;
-    }
-
-    private static String labelForVideo(int w, int h) {
-        String key = w + "x" + h;
-        if (w == 1280 && h == 720) return "720p HD (" + key + ")";
-        if (w == 720 && h == 480) return "480p (" + key + ")";
-        if (w == 640 && h == 480) return "VGA (" + key + ")";
-        if (w == 352 && h == 288) return "CIF (" + key + ")";
-        if (w == 320 && h == 240) return "QVGA (" + key + ")";
-        if (w == 176 && h == 144) return "QCIF (" + key + ")";
-        return key;
     }
 
     /** Returns displayed (width, height) after applying sensor displayOrientation. */

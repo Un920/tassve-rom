@@ -102,26 +102,21 @@ public final class CameraSettingsActivity extends Activity {
             cam = Camera.open(mCamId);
             p = cam.getParameters();
             List<Camera.Size> sizes = p.getSupportedPictureSizes();
-            if (sizes != null) {
-                List<Camera.Size> filtered = new ArrayList<Camera.Size>();
-                Set<String> seen = new HashSet<String>();
-                for (Camera.Size s : sizes) {
-                    if (s == null || s.width < 160 || s.height < 120) continue;
-                    String k = s.width + "x" + s.height;
-                    if (seen.add(k)) filtered.add(s);
-                }
-                Collections.sort(filtered, new Comparator<Camera.Size>() {
-                    @Override public int compare(Camera.Size a, Camera.Size b) {
-                        return (b.width * b.height) - (a.width * a.height);
-                    }
-                });
-                for (Camera.Size s : filtered) {
-                    mPicSizeKeys.add(s.width + "x" + s.height);
-                    mPicSizeLabels.add(CameraController.formatPhotoSizeLabel(s.width, s.height, false));
-                }
+            List<int[]> opts = CameraController.buildPhotoSizeOptions(sizes);
+            for (int[] sz : opts) {
+                String k = sz[0] + "x" + sz[1];
+                mPicSizeKeys.add(k);
+                mPicSizeLabels.add(k);
             }
             mVidOpts.addAll(CameraController.probeVideoQualities(mCamId, p));
         } catch (Throwable ignored) {
+            if (mPicSizeKeys.isEmpty()) {
+                for (int[] sz : CameraController.GT_S5570I_PHOTO_SIZES) {
+                    String k = sz[0] + "x" + sz[1];
+                    mPicSizeKeys.add(k);
+                    mPicSizeLabels.add(k);
+                }
+            }
             if (mVidOpts.isEmpty()) {
                 mVidOpts.addAll(CameraController.probeVideoQualities(mCamId, null));
             }
@@ -130,7 +125,7 @@ public final class CameraSettingsActivity extends Activity {
         }
 
         for (CameraController.VideoQualityOpt o : mVidOpts) {
-            mVidQualLabels.add(o.label);
+            mVidQualLabels.add(o.width + "x" + o.height);
         }
     }
 
@@ -171,9 +166,8 @@ public final class CameraSettingsActivity extends Activity {
         addSection("Photo");
         String curPic = mPrefs.pictureSize(mCamId);
         final int picSel = Math.max(0, mPicSizeKeys.indexOf(curPic));
-        String picSummary = mPicSizeLabels.isEmpty() ? "Auto"
-                : (curPic.length() == 0 ? ("Auto (" + mPicSizeLabels.get(0) + ")")
-                : mPicSizeLabels.get(picSel));
+        String picSummary = mPicSizeLabels.isEmpty() ? "2048x1536"
+                : (curPic.length() == 0 ? mPicSizeLabels.get(0) : mPicSizeLabels.get(picSel));
         addChoiceRow("Photo resolution", picSummary, 0, 2, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (mPicSizeLabels.isEmpty()) return;

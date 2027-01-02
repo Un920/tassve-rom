@@ -24,15 +24,16 @@ Live audit of `tassve_kk_mod` confirmed:
 Built as zero-dependency API 19 Java (`package="com.tassve.camera"`, `android:largeHeap="false"`, Google Sans Flex `sans-serif`, live `com.tassve.ACTION_THEME_CHANGED` reactive, respecting live `Settings.Global.ANIMATOR_DURATION_SCALE`):
 
 - **`CameraActivity.java`:**
-  - Immersive OLED `#000000` chrome with rounded-corner `SurfaceView` masked by pure-`Canvas` `CornerMaskView` (software-render safe on `-gpu off`) sized to the exact displayed preview aspect ratio (zero stretch/distortion).
+  - Full-screen `240x320` (`3:4`) edge-to-edge live `SurfaceView` preview filling the entire display with zero stretch or pillarbars, framed by subtle top & bottom vertical gradient scrims so the full preview shines behind the floating Pixel controls.
   - Top minimal bar: Quick Settings pill (top-left), live Timer/Flash/EV status chips, and red elapsed-time recording pill (`00:00`) when recording video.
   - Gestures: pinch-to-zoom (`ScaleGestureDetector`) with floating animated zoom pill (`1.0x`), tap-to-focus/meter animated ring + auto-fading vertical EV slider, vertical pull-down to open Quick Settings, horizontal swipe to switch Photo <-> Video.
   - Bottom Pixel dock: gliding Photo/Video tonal pill row, tactile center `ShutterButtonView` (spring squeeze + smooth white circle -> red video circle -> rounded stop square morph), left circular live DCIM thumbnail launching `com.tassve.gallery/.ViewerActivity`, right circular camera-flip button (180° flip animation when `numCameras > 1`; swaps gracefully to Quick Settings on single-camera hardware).
   - Full intent handling: `STILL_IMAGE_CAMERA`, `VIDEO_CAMERA`, `ACTION_IMAGE_CAPTURE` (`EXTRA_OUTPUT` URI or thumbnail bitmap return), and `ACTION_VIDEO_CAPTURE`, plus Retake/Use review overlay.
 - **`CameraController.java`:**
   - Hardware-safe API 19 capability probing via `Camera.getNumberOfCameras()`, `Camera.getCameraInfo()`, `Camera.Parameters`, and `CamcorderProfile.hasProfile()`. Every `setParameters()` call is guarded against `RuntimeException`.
-  - QEMU emulated camera probed on `tassve_kk_mod`: `1` camera (`Facing: BACK`, `Orientation: 90`), single-camera flip gracefully hidden, unsupported flash/color-effects gracefully hidden, `640x480` (`0.3 MP`) / `352x288` / `320x240` (`0.1 MP`) photo sizes, `CamcorderProfile` + `getSupportedVideoSizes()` video profiles, `Auto` / `Daylight` / `Warm` white balance.
-  - Real GT-S5570I sensor label mapping & probing: `2048x1536` (`3.2 MP`), `1600x1200` (`2.0 MP`), `1280x960` (`1.3 MP`), `320x240` (`0.1 MP`) for photos; `QVGA (320x240)` and `QCIF (176x144)` (plus any higher driver profiles) for video.
+  - Exact GT-S5570I photo & video resolution lists formatted strictly as `WxH` (zero MP clutter):
+    - Photo: `2048x1536`, `1600x1200`, `1280x960`, `320x240` (bound natively on real hardware, safely mapped to closest driver size on QEMU with zero `RuntimeException`).
+    - Video: `320x240`, `176x144` (strictly separated from Photo mode in Quick Settings and Full Settings).
   - Hardware-safe GPS geotagging (`LocationManager` GPS/Network providers, `Camera.Parameters` GPS tags + `ExifInterface` DMS `TAG_GPS_*` + `MediaRecorder.setLocation()`, live `GPS` status chip, cleanly removed when off).
   - Saves JPEGs to `/sdcard/DCIM/Camera/IMG_yyyyMMdd_HHmmss.jpg` with EXIF metadata (`MAKE`, `MODEL`, `DATETIME`, `ORIENTATION`, optional `GPS_*`) and immediate `MediaScannerConnection.scanFile()` + `ACTION_MEDIA_SCANNER_SCAN_FILE`.
   - Video recording via `MediaRecorder` with automatic video-only fallback (`MPEG_4` + `MPEG_4_SP`) if audio capture init fails.
@@ -45,7 +46,7 @@ Built as zero-dependency API 19 Java (`package="com.tassve.camera"`, `android:la
 ## 4. Metrics & Verification
 
 - **Built APKs:**
-  - `TassVECamera.apk`: **`84,639 B` (`82.7 KB`)**, DEX `109,840 B`, SHA-256 `868D09000099` (`-96.8%` vs `LegacyCamera.apk` `2,625,439 B`; well under `184,320 B` cap).
+  - `TassVECamera.apk`: **`84,639 B` (`82.7 KB`)**, DEX `109,228 B`, SHA-256 `4968A412539F` (`-96.8%` vs `LegacyCamera.apk` `2,625,439 B`; well under `184,320 B` cap).
   - `TassVELauncher.apk`: **`150,937 B` (`147.4 KB`)**, DEX `155,124 B`, SHA-256 `EBD4F5436A61`.
 - **Camera PSS:** **`5,869 KB` (`5.7 MB`)** live (`dumpsys meminfo com.tassve.camera`, after parity update).
 - **Live Capture & Gallery Link:**
@@ -67,6 +68,6 @@ Built as zero-dependency API 19 Java (`package="com.tassve.camera"`, `android:la
 - **Proof screenshots** (`..\artifacts\screenshots\`):
   - `m4_7g_launcher_normal.png`, `m4_7g_launcher_mono.png`
   - `m4_7g_photo_viewfinder.png`, `m4_7g_video_mode.png`
-  - `m4_7g_quick_settings.png`, `m4_7g_qs_parity.png`, `m4_7g_qs_gps.png`, `m4_7g_camera_settings.png`, `m4_7g_settings_gps.png`
+  - `m4_7g_quick_settings.png`, `m4_7g_video_qs.png`, `m4_7g_qs_parity.png`, `m4_7g_qs_gps.png`, `m4_7g_camera_settings.png`, `m4_7g_settings_gps.png`
   - `m4_7g_after_capture.png`, `m4_7g_thumbnail_to_gallery.png`
 - **Backup & Rollback:** `..\artifacts\backups_m4_7g\` (`manifest.json` + pre-M4.7G `TassVELauncher.apk`, `IconPackManager.java`, `LayoutStore.java`); rollback via [rollback_m4_7g.ps1](../patches/m4_7g/rollback_m4_7g.ps1).
