@@ -40,7 +40,15 @@ final class NetworkPages {
         if (ctx == null) return false;
         WifiManager wm = (WifiManager) ctx.getSystemService(Context.WIFI_SERVICE);
         if (wm == null) return false;
-        if (new File("/sys/class/net/wlan0").exists()) return true;
+        String iface = "wlan0";
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object val = sp.getMethod("get", String.class, String.class).invoke(null, "wifi.interface", "wlan0");
+            if (val instanceof String && ((String) val).length() > 0) iface = (String) val;
+        } catch (Throwable ignored) {}
+        if (new File("/sys/class/net/" + iface).exists()
+                || new File("/sys/class/net/wlan0").exists()
+                || new File("/sys/class/net/eth0").exists()) return true;
         try {
             return ctx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI);
         } catch (Throwable ignored) {
@@ -57,7 +65,7 @@ final class NetworkPages {
 
         M3Ui.Group main = new M3Ui.Group(act);
         main.add(M3Ui.makeRow(act, "Wi-Fi",
-                hasWlan ? (wifiOn ? "On" : "Off") : "No wlan0 on emulator",
+                hasWlan ? (wifiOn ? "On" : "Off") : "No Wi-Fi hardware",
                 R.drawable.ic_wifi, C_NET, act.mBold, act.mNorm, true,
                 new View.OnClickListener() {
                     @Override public void onClick(View v) { act.navigateTo(SearchIndex.PAGE_WIFI, true); }
@@ -107,7 +115,7 @@ final class NetworkPages {
 
         M3Ui.Group master = new M3Ui.Group(act);
         master.add(M3Ui.makeToggleRow(act, "Use Wi-Fi",
-                hasWlan ? (wifiOn ? "On" : "Off") : "No wlan0 adapter on emulator",
+                hasWlan ? (wifiOn ? "On" : "Off") : "No Wi-Fi hardware",
                 R.drawable.ic_wifi, C_NET, wifiOn, act.mStore, act.mBold, act.mNorm,
                 new M3Ui.OnToggle() {
                     @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
@@ -116,7 +124,7 @@ final class NetworkPages {
                             if (on && hasWlan) try { wm.startScan(); } catch (Throwable ignored) {}
                             act.toast("Wi-Fi " + (on ? "turning on" : "off"));
                         }
-                        sub.setText(hasWlan ? (on ? "On" : "Off") : "No wlan0 adapter on emulator");
+                        sub.setText(hasWlan ? (on ? "On" : "Off") : "No Wi-Fi hardware");
                     }
                 }));
         M3Ui.addGroup(content, master);
@@ -125,7 +133,7 @@ final class NetworkPages {
         M3Ui.Group nets = new M3Ui.Group(act);
         if (!hasWlan) {
             nets.add(M3Ui.makeInfoRow(act, "No Wi-Fi hardware detected",
-                    "Emulator runs without wlan0. Real Galaxy Mini Plus hardware lists scanned networks here.",
+                    "No Wi-Fi adapter detected on this device.",
                     act.mBold, act.mNorm));
         } else if (wm == null || !wifiOn) {
             nets.add(M3Ui.makeInfoRow(act, "Wi-Fi is off",
@@ -307,7 +315,7 @@ final class NetworkPages {
                     @Override public void onToggle(boolean on, TextView sub, M3Switch sw) {
                         if (!hasWlan) {
                             sw.setChecked(false, true);
-                            act.toast("Hotspot unavailable without wlan0");
+                            act.toast("Hotspot unavailable");
                             return;
                         }
                         if (!setWifiApEnabled(wm, on)) {

@@ -315,7 +315,7 @@ final class ConnectivityPages {
         M3Ui.Group g = new M3Ui.Group(act);
         if (!hasWlan) {
             g.add(M3Ui.makeInfoRow(act, "Wi-Fi Direct unavailable",
-                    "Emulator runs without wlan0. GT-S5570I hardware supports peer-to-peer Wi-Fi Direct discovery.",
+                    "No Wi-Fi hardware detected for peer-to-peer Wi-Fi Direct discovery.",
                     act.mBold, act.mNorm));
         } else {
             final WifiP2pManager p2p = (WifiP2pManager) act.getSystemService(Context.WIFI_P2P_SERVICE);

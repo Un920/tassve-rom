@@ -18,10 +18,10 @@ Read this, then [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## State
 
-M3, M4.0–M4.8 (**AUDITED & LOCKED**), and **M5.1 (GT-S5570I CM11 Base, MTD Recovery & Odin Rescue Sourcing + Deep Audit)** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [docs/m5_1_hardware_sourcing_audit.md](docs/m5_1_hardware_sourcing_audit.md)). Hardware artifacts live strictly outside Git in `..\artifacts\m5_hardware\`. Rollbacks: `.\patches\m4_8\rollback_m4_8.ps1` (M4.8 audit/optimizations), `.\patches\m4_7e\rollback_m4_7e*.ps1`, `.\patches\m4_7f\rollback_m4_7f_bottom_sheets.ps1`, `.\patches\m4_7g\rollback_m4_7g.ps1` (Camera), `.\patches\m4_7g\rollback_m4_7g_settings.ps1` (Settings), `.\patches\fix_mono_icons\rollback_fix_mono_icons.ps1`, `.\patches\fix_volume_ringer\rollback_fix_volume_ringer.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
+M3, M4.0–M4.8 (**AUDITED & LOCKED**), **M5.1 (GT-S5570I CM11 Base, MTD Recovery & Odin Rescue Sourcing + Deep Audit)**, and **M5.2 (Automated GT-S5570I Flashable ROM ZIP & CWM 6.0.5.3 MTD Flasher Builder)** are **COMPLETE** (see [PROJECT_STATUS.md](PROJECT_STATUS.md) and [docs/m5_2_flashable_zip_builder.md](docs/m5_2_flashable_zip_builder.md)). Hardware artifacts live strictly outside Git in `..\artifacts\m5_hardware\out\`. Rollbacks: `.\patches\m4_8\rollback_m4_8.ps1` (M4.8 audit/optimizations), `.\patches\m4_7e\rollback_m4_7e*.ps1`, `.\patches\m4_7f\rollback_m4_7f_bottom_sheets.ps1`, `.\patches\m4_7g\rollback_m4_7g.ps1` (Camera), `.\patches\m4_7g\rollback_m4_7g_settings.ps1` (Settings), `.\patches\fix_mono_icons\rollback_fix_mono_icons.ps1`, `.\patches\fix_volume_ringer\rollback_fix_volume_ringer.ps1`. Benchmark: `.\scripts\bench_rom.ps1`.
 
 ## Next Atomic Step
 
-**Milestone 5.2** — Automated GT-S5570I Flashable ZIP Builder (incl. `CWM_6.0.5.3_tassve_MTD_flasher.zip` bridge, `wifi.interface=eth0` + `bcmdhd.ko` check, `sec_key.kl`/`sec_keypad.kl` key `139`, `framework.jar` `63,188/65,535` method budget, and CM11 rebase).
+**Milestone 5.3** — Physical Hardware Flash & Live Debug (followed by **Milestone 5.4** — MTD Repartition `230→170 MiB` `/system`, `+60 MiB` `/data` via `mtdparts`).
 
 Hardware limits: ARMv6 + VFP, 270 MB RAM, 240x320 LDPI.

@@ -1186,7 +1186,15 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
     private boolean hasWifiHardware() {
         WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
         if (wm == null) return false;
-        if (new File("/sys/class/net/wlan0").exists()) return true;
+        String iface = "wlan0";
+        try {
+            Class<?> sp = Class.forName("android.os.SystemProperties");
+            Object val = sp.getMethod("get", String.class, String.class).invoke(null, "wifi.interface", "wlan0");
+            if (val instanceof String && ((String) val).length() > 0) iface = (String) val;
+        } catch (Throwable ignored) {}
+        if (new File("/sys/class/net/" + iface).exists()
+                || new File("/sys/class/net/wlan0").exists()
+                || new File("/sys/class/net/eth0").exists()) return true;
         try {
             return mCtx.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI);
         } catch (Throwable ignored) {
@@ -1270,7 +1278,7 @@ public final class PixelShadeView extends FrameLayout implements Choreographer.F
         if ("wifi".equals(id)) {
             boolean hasNic = hasWifiHardware();
             WifiManager wm = (WifiManager) mCtx.getSystemService(Context.WIFI_SERVICE);
-            if (!hasNic) Toast.makeText(mCtx, "No Wi-Fi hardware (emulator eth0)", Toast.LENGTH_SHORT).show();
+            if (!hasNic) Toast.makeText(mCtx, "No Wi-Fi hardware", Toast.LENGTH_SHORT).show();
             else if (wm != null && !wm.setWifiEnabled(!wm.isWifiEnabled()))
                 Toast.makeText(mCtx, "Wi-Fi toggle unavailable", Toast.LENGTH_SHORT).show();
         } else if ("data".equals(id)) {
